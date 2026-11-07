@@ -1,0 +1,56 @@
+.content {
+  padding-top: 16px;
+}
+
+.card,
+.error {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.username,
+.description,
+.message {
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.message {
+  text-align: center;
+}
+
+.error {
+  color: #a12622;
+}
+
+.error p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.retry {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.retry:focus-visible {
+  outline: 2px solid var(--text-accent);
+  outline-offset: 2px;
+}

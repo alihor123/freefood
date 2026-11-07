@@ -1,0 +1,35 @@
+.viewport {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  padding-inline: 16px;
+}
+
+.toast {
+  max-width: min(360px, 100%);
+  border-radius: 999px;
+  padding: 11px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.neutral {
+  background: var(--text-main);
+  color: var(--surface);
+}
+
+.success {
+  background: #e9f7ef;
+  color: var(--text-accent);
+}
+
+.error {
+  background: #ffe8e9;
+  color: #98232d;
+}

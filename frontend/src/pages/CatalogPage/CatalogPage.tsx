@@ -1,11 +1,118 @@
+import { useEffect, useState } from "react"
 import logo from "../../assets/logo.svg"
+import { useToast } from "../../components/Toast/ToastProvider"
+import { loadCatalog } from "./catalog.api"
+import type { Product, Store } from "./catalog.api"
 import styles from "./CatalogPage.module.css"
 
+const priceFormatter = new Intl.NumberFormat("ru-RU", {
+  maximumFractionDigits: 2
+})
+
 export default function CatalogPage() {
+  const [products, setProducts] = useState<Product[]>([])
+  const [stores, setStores] = useState<Store[]>([])
+  const [isLoading, setIsLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [retryKey, setRetryKey] = useState(0)
+  const { showToast } = useToast()
+
+  useEffect(() => {
+    let isCurrent = true
+
+    setIsLoading(true)
+    setError(false)
+
+    loadCatalog()
+      .then((catalog) => {
+        if (isCurrent) {
+          setProducts(catalog.products)
+          setStores(catalog.stores)
+        }
+      })
+      .catch(() => {
+        if (isCurrent) {
+          setError(true)
+          if (retryKey > 0) showToast({ message: "Не удалось загрузить товары", type: "error" })
+        }
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [retryKey, showToast])
+
+  const storeNames = new Map(stores.map((store) => [store.id, store.name]))
+
   return (
-    <header className={styles.header}>
-      <img className={styles.logo} src={logo} alt="" />
-      <div className="page-title" role="heading" aria-level={1}>Продукты Даром</div>
-    </header>
+    <div className={styles.page}>
+      <header className={styles.header}>
+        <img className={styles.logo} src={logo} alt="" />
+        <div className="page-title" role="heading" aria-level={1}>Продукты Даром</div>
+      </header>
+
+      <section className={styles.catalog} aria-labelledby="catalog-title">
+        <div className={styles.sectionTitle} id="catalog-title" role="heading" aria-level={2}>
+          Товары со скидкой
+        </div>
+
+        {isLoading && <p className={styles.message} role="status">Загружаем товары…</p>}
+
+        {!isLoading && error && (
+          <div className={styles.message} role="alert">
+            <p>Не удалось загрузить товары. Проверьте подключение и попробуйте ещё раз.</p>
+            <button className={styles.retryButton} type="button" onClick={() => setRetryKey((key) => key + 1)}>
+              Попробовать снова
+            </button>
+          </div>
+        )}
+
+        {!isLoading && !error && products.length === 0 && (
+          <p className={styles.message}>Пока нет товаров со скидкой</p>
+        )}
+
+        {!isLoading && !error && products.length > 0 && (
+          <div className={styles.grid}>
+            {products.map((product) => (
+              <article className={styles.card} key={product.id}>
+                <div className={styles.imageFrame}>
+                  {product.image_url && (
+                    <img
+                      key={product.image_url}
+                      className={styles.productImage}
+                      src={product.image_url}
+                      alt={product.name}
+                      loading="lazy"
+                      onError={(event) => { event.currentTarget.hidden = true }}
+                    />
+                  )}
+                </div>
+                <div className={styles.details}>
+                  <div className={styles.name}>{product.name}</div>
+                  <div className={styles.prices}>
+                    <span className={styles.currentPrice}>
+                      {product.current_price === null ? "Цена не указана" : `${priceFormatter.format(product.current_price)} ₽`}
+                    </span>
+                    {product.previous_price !== null && (
+                      <span className={styles.oldPrice}>{priceFormatter.format(product.previous_price)} ₽</span>
+                    )}
+                    {product.discount_percent !== null && (
+                      <span className={styles.discount}>−{priceFormatter.format(product.discount_percent)}%</span>
+                    )}
+                  </div>
+                  <div className={styles.store}>{storeNames.get(product.store_id) ?? "Магазин"}</div>
+                  {product.price_location_address && (
+                    <div className={styles.address}>{product.price_location_address}</div>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
   )
 }
