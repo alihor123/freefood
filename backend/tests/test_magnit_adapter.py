@@ -1,0 +1,187 @@
+import asyncio
+import json
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from app.catalog.adapters import magnit
+
+
+def _category(category_id: int, name: str, children: list[dict] | None = None):
+    return {"id": category_id, "name": name, "children": children or []}
+
+
+TREE = {
+    "items": [
+        _category(1, "Полка находок", [_category(11, "Подборка", [_category(111, "x")])]),
+        _category(
+            2,
+            "Молочный прилавок",
+            [
+                _category(21, "Вкуснее с Фетакса"),
+                _category(22, "Йогурты", [_category(221, "Питьевые")]),
+            ],
+        ),
+    ]
+}
+
+
+def _item(product_id: str, **fields) -> dict:
+    return {
+        "productId": product_id,
+        "name": f"Товар {product_id}",
+        "storeCode": "860497",
+        "price": 5999,
+        "quantity": 5,
+        "promotion": {
+            "discountPercent": None,
+            "oldPrice": None,
+            "isPromotion": False,
+        },
+        "gallery": [{"type": "IMAGE", "url": f"https://img.example/{product_id}"}],
+        **fields,
+    }
+
+
+# Товары по категории и offset. Товар 1 лежит и на рекламной полке 21.
+GOODS = {
+    (22, 0): ([_item("1"), _item("2")], True, 2),
+    (22, 2): ([_item("3")], False, None),
+    (21, 0): ([_item("1"), _item("4")], False, None),
+}
+
+
+@pytest.fixture(autouse=True)
+def no_delays(monkeypatch):
+    async def instant(_seconds):
+        return None
+
+    monkeypatch.setattr(magnit.asyncio, "sleep", instant)
+
+
+def _catalog_handler(calls: list):
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        assert request.headers["x-client-name"] == "magnit"
+        if request.url.path.startswith("/webgate/v3/categories/store/860497"):
+            return httpx.Response(200, json=TREE)
+        body = json.loads(request.content)
+        category = body["categories"][0]
+        assert category not in (1, 11), "рекламный раздел не обходится"
+        items, has_more, next_offset = GOODS[(category, body["pagination"]["offset"])]
+        return httpx.Response(
+            200,
+            json={
+                "items": items,
+                "pagination": {"hasMore": has_more, "nextOffset": next_offset},
+            },
+        )
+
+    return handler
+
+
+async def _collect(transport) -> list[list[dict]]:
+    return [page async for page in magnit.request(transport=transport)]
+
+
+def test_request_skips_marketing_and_crawls_real_categories_first():
+    calls = []
+    pages = asyncio.run(_collect(httpx.MockTransport(_catalog_handler(calls))))
+
+    found = [(raw["productId"], raw["category"]["name"]) for page in pages for raw in page]
+    assert found == [
+        ("1", "Йогурты"),
+        ("2", "Йогурты"),
+        ("3", "Йогурты"),
+        ("4", "Вкуснее с Фетакса"),
+    ]
+    searched = [
+        json.loads(call.content)["categories"][0]
+        for call in calls
+        if call.method == "POST"
+    ]
+    assert searched == [22, 22, 21]
+
+
+def test_request_retries_temporary_errors_and_gives_up_after_three_attempts():
+    attempts = []
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        if len(attempts) < 3:
+            return httpx.Response(503)
+        return _catalog_handler([])(request)
+
+    pages = asyncio.run(_collect(httpx.MockTransport(flaky)))
+    assert sum(len(page) for page in pages) == 4
+
+    def broken(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("нет сети")
+
+    with pytest.raises(RuntimeError, match="Магнит не ответил"):
+        asyncio.run(_collect(httpx.MockTransport(broken)))
+
+
+def test_client_errors_are_not_retried():
+    attempts = []
+
+    def bad_request(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        return httpx.Response(400, json={"code": "validation_error"})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(_collect(httpx.MockTransport(bad_request)))
+    assert len(attempts) == 1
+
+
+def test_parse_product_with_percent_discount():
+    raw = _item(
+        "8000068049",
+        name="Йогурт Epica 130г",
+        quantity=5,
+        promotion={"discountPercent": 11, "oldPrice": 6799, "isPromotion": True},
+        category={"id": 22, "name": "Йогурты"},
+    )
+
+    product = magnit.parse_product(raw)
+
+    assert product.external_id == "8000068049"
+    assert product.external_category_id == "22"
+    assert product.category_name == "Йогурты"
+    assert product.current_price_kopecks == 5999
+    assert product.previous_price_kopecks == 6799
+    assert product.discount_percent == Decimal(11)
+    assert product.in_stock is True
+    assert product.image_url == "https://img.example/8000068049"
+    assert product.source_url == (
+        "https://magnit.ru/product/8000068049?shopCode=860497"
+    )
+    assert product.description is None
+
+
+@pytest.mark.parametrize(
+    ("promotion", "quantity", "expected_in_stock"),
+    [
+        # Акция «По карте» без процента и старой цены.
+        ({"discountPercent": None, "oldPrice": None, "isPromotion": True}, 0, False),
+        (None, None, None),
+    ],
+)
+def test_parse_product_without_percent_counts_as_zero_discount(
+    promotion, quantity, expected_in_stock
+):
+    raw = _item(
+        "1",
+        promotion=promotion,
+        quantity=quantity,
+        gallery=[],
+        category={"id": 22, "name": "Йогурты"},
+    )
+
+    product = magnit.parse_product(raw)
+
+    assert product.discount_percent == Decimal(0)
+    assert product.previous_price_kopecks is None
+    assert product.in_stock is expected_in_stock
+    assert product.image_url is None

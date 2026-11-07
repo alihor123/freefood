@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     SESSION_CLEANUP_ENABLED: bool = True
     SESSION_CLEANUP_INTERVAL_HOURS: int = 24
 
+    MAGNIT_STORE_CODE: str = "860497"
+    MAGNIT_REQUEST_DELAY_SECONDS: float = 0.5
+
     @property
     def get_database_url(self) -> str:
         """Строит URL SQLite независимо от папки, из которой запущен сервер."""
