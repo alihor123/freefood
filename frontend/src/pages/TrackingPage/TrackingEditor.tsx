@@ -94,7 +94,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
       <div className={styles.editor}>
         {targets[0] && (
           <div className={styles.editorTarget}>
-            {targets[0].imageUrl && <img src={targets[0].imageUrl ?? undefined} alt="" />}
+            {targets[0].imageUrl && <div className={styles.previewImage}><img src={targets[0].imageUrl} alt="" /></div>}
             <div>
               <div className={styles.targetName}>{targets[0].type === "product" ? targets[0].name : targets.find((target) => target.type === "product")?.name ?? targets[0].name}</div>
               <div className={styles.targetMeta}><img className={styles.storeLogo} src={magnitLogo} alt="" />{targets[0].storeName ?? "Магнит"}</div>

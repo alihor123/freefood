@@ -91,7 +91,9 @@ export default function TrackingPage() {
                   <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
                   <span className={styles.targetMeta}>{isProduct ? "Товар" : "Категория"} · скидка от {rule.min_discount_percent}%</span>
                 </button>
-                <ChevronRightIcon className={styles.chevron} aria-hidden="true" />
+                <button className={styles.editButton} type="button" aria-label={`Изменить отслеживание: ${product?.name ?? category?.name ?? "Категория"}`} onClick={() => edit(rule)}>
+                  <ChevronRightIcon className={styles.chevron} aria-hidden="true" />
+                </button>
                 <label className={styles.switch}>
                   <span className={styles.srOnly}>Отслеживание включено</span>
                   <input type="checkbox" checked={rule.is_active} disabled={updatingRuleIds.has(rule.id)} onChange={() => void toggleRule(rule)} />

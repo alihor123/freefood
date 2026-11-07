@@ -6,7 +6,6 @@ import magnitLogo from "../../assets/magnit.svg"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import FilterIcon from "../../assets/icons/filter.svg?react"
 import SearchIcon from "../../assets/icons/search.svg?react"
-import ChevronRight from "../../assets/icons/chevron-right.svg?react"
 import ChevronDown from "../../assets/icons/chevron-down.svg?react"
 import BottomLoader from "../../components/Loading/BottomLoader"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
@@ -158,21 +157,27 @@ export default function CatalogPage() {
     <div className={styles.page}>
       <div className={styles.heading}>
         <PageHeader title="Продукты Даром" brand leading={<img className={styles.logo} src={logo} alt="" />} />
-        <form className={styles.search} onSubmit={submitSearch} role="search">
-          <button type="submit" className={styles.clearSearch} aria-label="Найти">
-            <SearchIcon className={styles.searchIcon} aria-hidden="true" />
-          </button>
-          <input value={searchValue} onChange={(event) => { cancelCurrentRequest(); searchRequestCancelledRef.current = true; setSearchValue(event.target.value) }} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} />
-          {searchValue && <button type="button" className={styles.clearSearch} onClick={clearSearch} aria-label="Очистить поиск">
-            <CloseIcon className={styles.searchIcon} aria-hidden="true" />
-          </button>}
+        <div className={styles.searchRow}>
+          <form className={styles.search} onSubmit={submitSearch} role="search">
+            <button type="submit" className={styles.clearSearch} aria-label="Найти">
+              <SearchIcon className={styles.searchIcon} aria-hidden="true" />
+            </button>
+            <input value={searchValue} onChange={(event) => {
+              cancelCurrentRequest()
+              searchRequestCancelledRef.current = true
+              setSearchValue(event.target.value)
+            }} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} />
+            {searchValue && <button type="button" className={styles.clearSearch} onClick={clearSearch} aria-label="Очистить поиск">
+              <CloseIcon className={styles.searchIcon} aria-hidden="true" />
+            </button>}
+          </form>
           <button className={styles.filterButton} type="button" onClick={() => {
             setDraftFilters(filters)
             setIsFilterOpen(true)
           }} aria-label="Открыть фильтры">
             <FilterIcon aria-hidden="true" />
           </button>
-        </form>
+        </div>
       </div>
 
       <section className={styles.catalogBody} ref={scrollRef} onScroll={(event) => { scrollPositionRef.current = event.currentTarget.scrollTop }} aria-label="Каталог">
@@ -201,7 +206,6 @@ export default function CatalogPage() {
                     <div className={styles.store}>{storeName}</div>
                     {product.in_stock === false && <div className={styles.availability}>Нет в наличии</div>}
                   </div>
-                  <ChevronRight className={styles.cardChevron} aria-hidden="true" />
                 </button>
                 <button className={`${styles.trackButton} ${trackedProductIds.has(product.id) ? styles.trackedButton : ""}`} type="button" disabled={isTrackingLoading} onClick={() => setTrackingProduct(product)}>{trackedProductIds.has(product.id) ? "Отслеживается" : "Отслеживать"}</button>
               </article>

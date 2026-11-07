@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
-import PageHeader from "../../components/PageHeader/PageHeader"
+import magnitLogo from "../../assets/magnit.svg"
 import { useTrackingState } from "../../features/tracking/TrackingState"
 import { ApiError } from "../../services/api"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
@@ -38,6 +38,7 @@ export default function ProductPage() {
   const [trackOpen, setTrackOpen] = useState(false)
   const returnTo = (location.state as LocationState | null)?.returnTo
   const isTracked = product !== null && trackedProductIds.has(product.id)
+  const hasDiscount = (product?.discount_percent ?? 0) > 0
 
   useEffect(() => {
     const controller = new AbortController()
@@ -83,44 +84,60 @@ export default function ProductPage() {
   }
 
   return (
-    <section className={styles.sheet}>
-      <PageHeader
-        title="Товар"
-        leading={
-          <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
-            <ChevronDownIcon aria-hidden="true" />
-          </button>
-        }
-      />
-
-      {status === "loading" && (
-        <div className={styles.skeleton} aria-label="Загружаем товар">
-          <div className={styles.skeletonImage} />
-          <div className={styles.skeletonLine} />
-          <div className={styles.skeletonLineShort} />
-        </div>
-      )}
-      {status === "not-found" && <p className={styles.message}>Товар не найден</p>}
-      {status === "error" && <p className={styles.message}>Не удалось загрузить товар. Попробуйте вернуться и открыть его снова.</p>}
-
-      {status === "ready" && product && (
-        <div className={styles.content}>
-          <div className={styles.imageFrame}>
-            {product.image_url && <img className={styles.image} src={product.image_url} alt={product.name} />}
+    <main className={styles.sheet}>
+      <header className={styles.header}>
+        <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
+          <ChevronDownIcon aria-hidden="true" />
+        </button>
+        <div className={styles.headerTitle} role="heading" aria-level={1}>Товар</div>
+      </header>
+      <div className={styles.scrollArea}>
+        {status === "loading" && (
+          <div className={styles.skeleton} aria-label="Загружаем товар">
+            <div className={styles.skeletonImage} />
+            <div className={styles.skeletonLine} />
+            <div className={styles.skeletonLineShort} />
           </div>
-          <div className={styles.titleBlock}>
-            <div className={styles.meta}>{[storeName, categoryName].filter(Boolean).join(" · ")}</div>
-            <div className={styles.name} role="heading" aria-level={2}>{product.name}</div>
-            <div className={styles.prices}>
-              <strong className={styles.currentPrice}>{formatPrice(product.current_price)}</strong>
-              {product.previous_price !== null && product.previous_price > (product.current_price ?? 0) && (
-                <span className={styles.oldPrice}>{formatPrice(product.previous_price)}</span>
-              )}
-              {product.discount_percent !== null && product.discount_percent > 0 && (
-                <span className={styles.discount}>−{new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(product.discount_percent)}%</span>
-              )}
+        )}
+        {status === "not-found" && <p className={styles.message}>Товар не найден</p>}
+        {status === "error" && <p className={styles.message}>Не удалось загрузить товар. Попробуйте вернуться и открыть его снова.</p>}
+
+        {status === "ready" && product && (
+          <div className={styles.content}>
+            <div className={styles.imageFrame}>
+              {product.image_url && <img className={styles.image} src={product.image_url} alt={product.name} />}
             </div>
-            <div className={styles.checked}>{formatDate(product.last_checked)}</div>
+            <div className={styles.titleBlock}>
+              <div className={styles.name} role="heading" aria-level={2}>{product.name}</div>
+              <div className={styles.prices}>
+                <strong className={hasDiscount ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(product.current_price)}</strong>
+                {product.previous_price !== null && product.previous_price > (product.current_price ?? 0) && (
+                  <span className={styles.oldPrice}>{formatPrice(product.previous_price)}</span>
+                )}
+                {product.discount_percent !== null && product.discount_percent > 0 && (
+                  <span className={styles.discount}>−{new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(product.discount_percent)}%</span>
+                )}
+              </div>
+            </div>
+
+            <div className={styles.storeLine}>
+              {storeName && /магнит/i.test(storeName) && <img className={styles.storeLogo} src={magnitLogo} alt="" />}
+              <span>{storeName || "Магазин не указан"}</span>
+            </div>
+            <div className={styles.productStatus}>
+              <div className={styles.availability}>
+                {product.in_stock === true && <span className={styles.availabilityDot} />}
+                <span>{product.in_stock === true ? "В наличии" : product.in_stock === false ? "Нет в наличии" : "Наличие не указано"}</span>
+              </div>
+              <div className={styles.checked}>{formatDate(product.last_checked)}</div>
+            </div>
+            <div className={styles.category}>Категория: {categoryName || "Не указана"}</div>
+            {product.description && (
+              <section className={styles.section}>
+                <div className={styles.sectionTitle} role="heading" aria-level={2}>Описание</div>
+                <p className={styles.description}>{product.description}</p>
+              </section>
+            )}
             <button
               className={isTracked ? `${styles.trackButton} ${styles.tracked}` : styles.trackButton}
               type="button"
@@ -129,38 +146,32 @@ export default function ProductPage() {
             >
               {isTracked ? "Отслеживается" : "Отслеживать"}
             </button>
-          </div>
 
-          <section className={styles.section}>
-            <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
-            <p className={styles.coverage}>Проверены {product.checked_locations} из {product.total_locations} точек</p>
-            {product.offers.length > 0 ? product.offers.map((offer) => (
-              <div className={styles.offer} key={offer.location_id}>
-                <div className={styles.offerAddress}>{offer.address}</div>
-                <div className={styles.offerInfo}>
-                  <span>{formatPrice(offer.current_price)}</span>
-                  <span>{offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}</span>
-                </div>
-              </div>
-            )) : <p className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</p>}
-          </section>
-
-          {product.description && (
             <section className={styles.section}>
-              <div className={styles.sectionTitle} role="heading" aria-level={2}>Описание</div>
-              <p className={styles.description}>{product.description}</p>
+              <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
+              <p className={styles.coverage}>Проверены {product.checked_locations} из {product.total_locations} точек</p>
+              {product.offers.length > 0 ? product.offers.map((offer) => (
+                <div className={styles.offer} key={offer.location_id}>
+                  <div className={styles.offerAddress}>{offer.address}</div>
+                  <div className={styles.offerInfo}>
+                    <span>{formatPrice(offer.current_price)}</span>
+                    <span className={offer.in_stock === true ? styles.offerAvailable : undefined}>{offer.in_stock === true && <span className={styles.availabilityDot} />}{offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}</span>
+                  </div>
+                </div>
+              )) : <p className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</p>}
             </section>
-          )}
-        </div>
-      )}
 
-      {product && <TrackingEditor
-        open={trackOpen}
-        onOpenChange={setTrackOpen}
-        targets={targets}
-        rule={productRules.get(product.id)}
-        reactivateOnSave
-      />}
-    </section>
+          </div>
+        )}
+
+        {product && <TrackingEditor
+          open={trackOpen}
+          onOpenChange={setTrackOpen}
+          targets={targets}
+          rule={productRules.get(product.id)}
+          reactivateOnSave
+        />}
+      </div>
+    </main>
   )
 }

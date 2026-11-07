@@ -20,9 +20,17 @@
   object-fit: contain;
 }
 
+.searchRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .search {
   display: flex;
-  min-height: 46px;
+  height: 40px;
+  min-width: 0;
+  flex: 1 1 auto;
   align-items: center;
   gap: 10px;
   border: 1px solid var(--border);
@@ -107,7 +115,6 @@
 }
 
 .productButton {
-  position: relative;
   display: flex;
   min-width: 0;
   flex: 1 1 auto;
@@ -120,18 +127,18 @@
   font: inherit;
 }
 
-.cardChevron { position: absolute; right: 8px; bottom: 51px; width: 18px; height: 18px; color: var(--text-muted); }
-
 .imageFrame {
   display: grid;
   height: 132px;
   flex: 0 0 auto;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
   background: #f4f5f6;
 }
 
 .productImage {
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: contain;
@@ -351,7 +358,9 @@
   font-weight: 600;
 }
 
-.resetButton, .applyButton { flex: 1 1 50%; border: 0; background: var(--accent, #b82432); color: #fff; }
+.resetButton, .applyButton { flex: 1 1 0; border: 1px solid transparent; }
+.resetButton { background: #f1f3f5; color: var(--text-main); }
+.applyButton { background: var(--accent); color: #fff; }
 
 @media (min-width: 600px) {
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }

@@ -43,11 +43,11 @@ export default function RootRouter() {
             <Route element={<AuthGate />}>
               <Route element={<AppLayout />}>
                 <Route path="/" element={<CatalogPage />} />
-                <Route path="/products/:productId" element={<ProductPage />} />
                 <Route path="/tracking" element={<TrackingPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Route>
+              <Route path="/products/:productId" element={<ProductPage />} />
             </Route>
           </Routes>
         </TrackingStateProvider>

@@ -1,8 +1,31 @@
 .sheet {
-  min-height: 100%;
-  border-radius: 22px 22px 0 0;
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: env(safe-area-inset-top, 0px);
   background: var(--surface, #fff);
-  box-shadow: 0 -6px 24px rgb(20 31 48 / 7%);
+}
+
+.header {
+  display: flex;
+  min-height: 58px;
+  flex: 0 0 58px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border, #e8ebef);
+  background: var(--surface, #fff);
+}
+
+.headerTitle {
+  color: var(--text-primary, #18202b);
+  font-size: 17px;
+  font-weight: 700;
 }
 
 .back {
@@ -23,22 +46,26 @@
   height: 22px;
 }
 
-.back:focus-visible,
-.trackButton:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.scrollArea {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .content {
   display: grid;
-  gap: 22px;
-  margin-top: 12px;
+  gap: 18px;
+  width: min(100%, 680px);
+  margin: 0 auto;
+  padding: 16px 16px max(32px, env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
 }
 
 .imageFrame {
   display: grid;
-  min-height: 230px;
-  max-height: 340px;
+  height: clamp(220px, 38vh, 340px);
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
   border-radius: 18px;
@@ -48,7 +75,6 @@
 .image {
   width: 100%;
   height: 100%;
-  max-height: 340px;
   object-fit: contain;
 }
 
@@ -56,13 +82,6 @@
   display: grid;
   justify-items: start;
   gap: 9px;
-}
-
-.meta,
-.checked,
-.coverage {
-  color: var(--text-muted, #737b88);
-  font-size: 13px;
 }
 
 .name {
@@ -80,8 +99,12 @@
 }
 
 .currentPrice {
-  color: var(--text-primary, #18202b);
-  font-size: 24px;
+  color: var(--text-main);
+  font-size: 25px;
+}
+
+.salePrice {
+  color: var(--danger, #b82432);
 }
 
 .oldPrice {
@@ -93,19 +116,60 @@
 .discount {
   padding: 3px 7px;
   border-radius: 7px;
-  background: #fff0e8;
-  color: #d65318;
+  background: #e5f5eb;
+  color: #168344;
   font-size: 13px;
   font-weight: 700;
+}
+
+.storeLine,
+.availability {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary, #18202b);
+  font-size: 14px;
+}
+
+.productStatus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.storeLogo {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+
+.availabilityDot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: #27a866;
+}
+
+.availability:has(.availabilityDot) {
+  color: #21874f;
+}
+
+.checked,
+.category,
+.coverage {
+  color: var(--text-muted, #737b88);
+  font-size: 13px;
 }
 
 .trackButton {
   width: 100%;
   min-height: 48px;
-  margin-top: 5px;
   border: 0;
   border-radius: 14px;
-  background: var(--surface-muted);
+  background: #f1f3f5;
   color: var(--text-main);
   font: inherit;
   font-weight: 700;
@@ -120,6 +184,7 @@
 .section {
   display: grid;
   gap: 12px;
+  padding-top: 6px;
 }
 
 .sectionTitle {
@@ -153,6 +218,13 @@
   font-size: 13px;
 }
 
+.offerAvailable {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #21874f;
+}
+
 .noOffers,
 .description,
 .message {
@@ -165,7 +237,7 @@
 .skeleton {
   display: grid;
   gap: 16px;
-  padding-top: 4px;
+  padding: 16px;
 }
 
 .skeletonImage,
@@ -192,4 +264,21 @@
 .message {
   padding: 28px 8px;
   text-align: center;
+}
+
+.message,
+.skeleton {
+  margin: 0 auto;
+}
+
+.message {
+  display: grid;
+  min-height: 50vh;
+  place-items: center;
+}
+
+.back:focus-visible,
+.trackButton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

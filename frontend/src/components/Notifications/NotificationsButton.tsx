@@ -34,8 +34,6 @@ export default function NotificationsButton() {
   const [failed, setFailed] = useState(false)
   const [loadVersion, setLoadVersion] = useState(0)
   const userId = user?.id
-  const fromProduct = location.pathname.startsWith("/products/")
-  const returnTo = fromProduct ? location.state?.returnTo : location.pathname
 
   useEffect(() => {
     if (userId === undefined) return
@@ -70,12 +68,15 @@ export default function NotificationsButton() {
         {userId !== undefined && loading && <div className={styles.state} role="status">Загружаем уведомления…</div>}
         {userId !== undefined && !loading && failed && <div className={styles.state}>Не удалось загрузить уведомления</div>}
         {userId !== undefined && !loading && !failed && (items.length === 0
-          ? <div className={styles.state}>Уведомлений пока нет</div>
+          ? <div className={`${styles.state} ${styles.emptyState}`}>
+              <span className={`${styles.emptyIcon} ${styles.bellIcon}`} aria-hidden="true" />
+              <span>Уведомлений пока нет</span>
+            </div>
           : <div className={styles.list}>
               {items.map((item) => item.product_id === null
                 ? <div key={item.id} className={styles.item}><NotificationContent notification={item} /></div>
                 : <Link key={item.id} className={styles.item} to={`/products/${item.product_id}`}
-                    state={{ returnTo }} replace={fromProduct} onClick={() => setOpen(false)}>
+                    state={{ returnTo: location.pathname }} onClick={() => setOpen(false)}>
                     <NotificationContent notification={item} />
                     <ChevronIcon className={styles.icon} aria-hidden="true" />
                   </Link>)}
