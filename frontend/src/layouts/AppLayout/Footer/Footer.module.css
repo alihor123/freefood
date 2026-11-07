@@ -1,0 +1,68 @@
+.footer {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex: 0 0 auto;
+  padding: 8px 8px max(8px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.link {
+  display: flex;
+  min-width: 44px;
+  min-height: 44px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.active {
+  color: var(--accent);
+}
+
+.active .label {
+  color: var(--text-accent);
+}
+
+.icon {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  background-color: currentColor;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+}
+
+.homeIcon {
+  mask-image: url('../../../assets/navigation/home.svg');
+  -webkit-mask-image: url('../../../assets/navigation/home.svg');
+}
+
+.trackingIcon {
+  mask-image: url('../../../assets/navigation/notifications.svg');
+  -webkit-mask-image: url('../../../assets/navigation/notifications.svg');
+}
+
+.profileIcon {
+  mask-image: url('../../../assets/navigation/person.svg');
+  -webkit-mask-image: url('../../../assets/navigation/person.svg');
+}
+
+.label {
+  font-size: 11px;
+  line-height: 14px;
+}

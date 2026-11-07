@@ -1,0 +1,13 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header img {
+  flex-shrink: 0;
+}
+
+.header h1 {
+  font-size: clamp(20px, 6.2vw, 26px);
+}
