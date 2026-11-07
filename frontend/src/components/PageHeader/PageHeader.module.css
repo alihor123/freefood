@@ -1,7 +1,18 @@
 .header {
-  display: flex;
+  display: grid;
+  min-height: 44px;
   align-items: center;
+  text-align: center;
+}
+
+.withLogo {
+  display: flex;
   gap: 8px;
+  text-align: left;
+}
+
+.withBack {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
 }
 
 .logo {
@@ -18,8 +29,6 @@
   display: grid;
   width: 44px;
   height: 44px;
-  flex: 0 0 44px;
-  margin-left: auto;
   place-items: center;
   color: var(--text-muted);
 }
