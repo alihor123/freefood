@@ -6,7 +6,7 @@ from decimal import Decimal
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.models import Product
+from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.database import utc_now
 from app.notifications.models import Notification
 from app.notifications.schemas import NotificationCreate
@@ -18,66 +18,114 @@ def rule_matches(rule: TrackingRule, discount: Decimal | None) -> bool:
     return discount is not None and discount >= rule.min_discount_percent
 
 
-def build_notification(
-    product: Product, store_name: str, user_id: int, rule_id: int
+def build_offer_notification(
+    product: Product,
+    store_name: str,
+    user_id: int,
+    rule_id: int,
+    offers: list[tuple[ProductOffer, StoreLocation]],
 ) -> Notification:
-    """Событие со снимком товара, готовое к отправке."""
+    """Сохраняет подтверждённые адреса и цены для одной отправки."""
+    offers = sorted(
+        offers, key=lambda item: (item[0].current_price_kopecks, item[1].id)
+    )
+    best_offer = offers[0][0]
     data = NotificationCreate(
         user_id=user_id,
         rule_id=rule_id,
         product_id=product.id,
         product_name=product.name,
         store_name=store_name,
-        price_kopecks=product.current_price_kopecks,
-        discount_percent=product.discount_percent,
+        price_kopecks=best_offer.current_price_kopecks,
+        discount_percent=max(offer.discount_percent for offer, _ in offers),
     )
-    return Notification(**data.model_dump(), next_attempt_at=utc_now())
+    return Notification(
+        **data.model_dump(),
+        next_attempt_at=utc_now(),
+        offers=[
+            {
+                "location_id": location.id,
+                "address": location.address,
+                "price_kopecks": offer.current_price_kopecks,
+                "discount_percent": str(offer.discount_percent),
+            }
+            for offer, location in offers
+        ],
+    )
 
 
-async def create_discount_notifications(
-    db: AsyncSession, changed: list[Product], store_name: str
+async def create_offer_notifications(
+    db: AsyncSession,
+    store_name: str,
+    observations: list[tuple[Product, ProductOffer, StoreLocation, bool]],
 ) -> int:
-    """Создаёт события для товаров, у которых изменился процент скидки.
-
-    Правила всех товаров пачки читаются одним запросом. Если у пользователя
-    подходят и правило товара, и правило его категории, событие одно и
-    ссылается на правило товара. Товары должны уже иметь id (после flush).
-    """
+    """Объединяет проверенные точки товара в одно уведомление на пользователя."""
+    changed = {
+        product.id: product
+        for product, offer, _, updated in observations
+        if updated
+        and offer.in_stock is True
+        and offer.current_price_kopecks is not None
+    }
     if not changed:
         return 0
 
-    product_ids = {product.id for product in changed}
-    category_ids = {
-        product.category_id for product in changed if product.category_id is not None
-    }
     rules = (
         await db.scalars(
-            select(TrackingRule).where(
+            select(TrackingRule)
+            .where(
                 TrackingRule.is_active,
                 or_(
-                    TrackingRule.product_id.in_(product_ids),
-                    TrackingRule.category_id.in_(category_ids),
+                    TrackingRule.product_id.in_(changed),
+                    TrackingRule.category_id.in_(
+                        {product.category_id for product in changed.values()}
+                    ),
                 ),
             )
+            .order_by(TrackingRule.product_id.is_(None), TrackingRule.id)
         )
     ).all()
-    product_rules = defaultdict(list)
-    category_rules = defaultdict(list)
+    by_target = defaultdict(list)
     for rule in rules:
         if rule.product_id is not None:
-            product_rules[rule.product_id].append(rule)
+            by_target["product", rule.product_id].append(rule)
         else:
-            category_rules[rule.category_id].append(rule)
+            by_target["category", rule.category_id].append(rule)
 
-    created = 0
-    for product in changed:
-        notified_users = set()
-        for rule in product_rules[product.id] + category_rules[product.category_id]:
-            if rule.user_id in notified_users:
+    by_product = defaultdict(list)
+    for product, offer, location, updated in observations:
+        if (
+            product.id in changed
+            and offer.in_stock is True
+            and offer.current_price_kopecks is not None
+        ):
+            by_product[product.id].append((offer, location, updated))
+
+    count = 0
+    for product_id, product in changed.items():
+        notified = set()
+        matching_rules = (
+            by_target["product", product_id]
+            + by_target["category", product.category_id]
+        )
+        for rule in matching_rules:
+            if rule.user_id in notified:
                 continue
-            if not rule_matches(rule, product.discount_percent):
-                continue
-            notified_users.add(rule.user_id)
-            db.add(build_notification(product, store_name, rule.user_id, rule.id))
-            created += 1
-    return created
+            matches = [
+                (offer, location, updated)
+                for offer, location, updated in by_product[product_id]
+                if rule_matches(rule, offer.discount_percent)
+            ]
+            if any(updated for _, _, updated in matches):
+                db.add(
+                    build_offer_notification(
+                        product,
+                        store_name,
+                        rule.user_id,
+                        rule.id,
+                        [(offer, location) for offer, location, _ in matches],
+                    )
+                )
+                notified.add(rule.user_id)
+                count += 1
+    return count

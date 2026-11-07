@@ -7,7 +7,7 @@ import secrets
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
@@ -73,9 +73,7 @@ async def capture_auth_cookie_headers(request, call_next):
         "/api/auth/refresh",
         "/api/products",
     }:
-        REQUEST_COOKIE_HEADERS.append(
-            (request.url.path, request.headers.get("cookie"))
-        )
+        REQUEST_COOKIE_HEADERS.append((request.url.path, request.headers.get("cookie")))
     return await call_next(request)
 
 
@@ -189,6 +187,12 @@ async def _create_catalog() -> dict[str, int]:
                 catalog_models_module.Store.code == "magnit"
             )
         )
+        location_id = await db.scalar(
+            select(catalog_models_module.StoreLocation.id).where(
+                catalog_models_module.StoreLocation.external_id == "860497"
+            )
+        )
+        now = database_module.utc_now()
         sweets = Category(store_id=store_id, external_id="cat-sweets", name="Сладости")
         dairy = Category(store_id=store_id, external_id="cat-dairy", name="Молочное")
         db.add_all([sweets, dairy])
@@ -203,7 +207,8 @@ async def _create_catalog() -> dict[str, int]:
                 previous_price_kopecks=19999,
                 discount_percent=Decimal("35"),
                 in_stock=True,
-                last_checked=datetime(2026, 11, 7, 10, tzinfo=timezone.utc),
+                last_checked=now - timedelta(hours=2),
+                catalog_location_id=location_id,
             ),
             "candy": Product(
                 store_id=store_id,
@@ -213,7 +218,8 @@ async def _create_catalog() -> dict[str, int]:
                 current_price_kopecks=35000,
                 discount_percent=Decimal("0"),
                 in_stock=False,
-                last_checked=datetime(2026, 11, 7, 12, tzinfo=timezone.utc),
+                last_checked=now - timedelta(hours=1),
+                catalog_location_id=location_id,
             ),
             "milk": Product(
                 store_id=store_id,
@@ -224,6 +230,8 @@ async def _create_catalog() -> dict[str, int]:
                 previous_price_kopecks=9950,
                 discount_percent=Decimal("10"),
                 in_stock=True,
+                last_checked=now - timedelta(hours=3),
+                catalog_location_id=location_id,
             ),
             "unknown": Product(
                 store_id=store_id,

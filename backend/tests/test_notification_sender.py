@@ -1,3 +1,4 @@
+import asyncio
 import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -6,6 +7,7 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
+from app.catalog.models import ProductOffer, StoreLocation
 from app.database import AsyncSessionLocal, utc_now
 from app.notifications import sender
 from app.notifications.models import Notification
@@ -19,6 +21,25 @@ def no_send_delay(monkeypatch):
 @pytest.fixture
 def notification(client, catalog, login):
     """Правило на шоколад со скидкой 35% сразу создаёт событие."""
+
+    async def add_offer():
+        async with AsyncSessionLocal() as db:
+            location_id = await db.scalar(
+                select(StoreLocation.id).where(StoreLocation.external_id == "860497")
+            )
+            db.add(
+                ProductOffer(
+                    product_id=catalog["chocolate"],
+                    location_id=location_id,
+                    current_price_kopecks=12999,
+                    discount_percent=Decimal("35"),
+                    in_stock=True,
+                    last_checked=utc_now(),
+                )
+            )
+            await db.commit()
+
+    client.portal.call(add_offer)
     headers = login()
     rule = client.post(
         "/api/tracking",
@@ -75,7 +96,8 @@ def test_pending_notification_is_sent(client, notification, run_sender):
     assert requests[0]["chat_id"] == 123456789
     assert requests[0]["parse_mode"] == "HTML"
     assert requests[0]["text"] == (
-        "Скидка 35% в Магнит\n<b>Тёмный ШОКОЛАД 70%</b>\nЦена 129,99 ₽"
+        "Скидка 35% в Магнит\n<b>Тёмный ШОКОЛАД 70%</b>\n"
+        "ул. Энгельса, 1 — 129,99 ₽, −35%"
     )
     assert _stored(client).status == "sent"
     assert run_sender() == []
@@ -119,10 +141,57 @@ def test_outdated_rule_cancels_notification(
 
 
 def test_changed_discount_cancels_stale_notification(client, notification, run_sender):
-    _change(client, discount_percent=50)
+    async def change_offer():
+        async with AsyncSessionLocal() as db:
+            await db.execute(update(ProductOffer).values(discount_percent=50))
+            await db.commit()
+
+    client.portal.call(change_offer)
 
     assert run_sender() == []
     assert _stored(client).status == "cancelled"
+
+
+def test_unavailable_offer_is_not_sent(client, notification, run_sender):
+    async def change_offer():
+        async with AsyncSessionLocal() as db:
+            await db.execute(update(ProductOffer).values(in_stock=False))
+            await db.commit()
+
+    client.portal.call(change_offer)
+    assert run_sender() == []
+    assert _stored(client).status == "cancelled"
+
+
+def test_telegram_retry_after_sets_earliest_retry(client, notification):
+    def handler(_request):
+        return httpx.Response(429, json={"parameters": {"retry_after": 600}})
+
+    before = utc_now()
+    client.portal.call(sender.send_pending_notifications, httpx.MockTransport(handler))
+    stored = _stored(client)
+    assert stored.status == "pending"
+    assert stored.next_attempt_at >= before + timedelta(seconds=600)
+
+
+def test_concurrent_senders_send_one_message(client, notification):
+    calls = []
+
+    async def handler(request):
+        calls.append(request)
+        await asyncio.sleep(0.05)
+        return httpx.Response(200, json={"ok": True})
+
+    async def send_both():
+        transport = httpx.MockTransport(handler)
+        await asyncio.gather(
+            sender.send_pending_notifications(transport),
+            sender.send_pending_notifications(transport),
+        )
+
+    client.portal.call(send_both)
+    assert len(calls) == 1
+    assert _stored(client).status == "sent"
 
 
 def test_notification_older_than_day_fails(client, notification, run_sender):

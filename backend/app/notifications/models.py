@@ -5,6 +5,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     Numeric,
     String,
     text,
@@ -44,3 +45,5 @@ class Notification(Base):
     )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     next_attempt_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    offers: Mapped[list[dict] | None] = mapped_column(JSON)
+    claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

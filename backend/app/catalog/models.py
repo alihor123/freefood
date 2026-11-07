@@ -11,6 +11,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column, validates
@@ -41,6 +42,54 @@ class Store(Base):
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true(), nullable=False
     )
+
+
+class StoreLocation(Base):
+    """Точка сети, для которой загружаются цены и наличие."""
+
+    __tablename__ = "store_locations"
+    __table_args__ = (
+        UniqueConstraint("store_id", "external_id", name="uq_store_locations_external"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[int] = mapped_column(
+        ForeignKey("stores.id", ondelete="RESTRICT"), nullable=False
+    )
+    city_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    address: Mapped[str] = mapped_column(String(255), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    store_type: Mapped[str] = mapped_column(
+        String(16), default="1", server_default=text("'1'"), nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
+
+
+class ProductOffer(Base):
+    """Состояние товара в отдельной точке сети."""
+
+    __tablename__ = "product_offers"
+    __table_args__ = (
+        UniqueConstraint(
+            "product_id", "location_id", name="uq_product_offers_product_location"
+        ),
+        Index("ix_product_offers_location", "location_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), nullable=False
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("store_locations.id", ondelete="CASCADE"), nullable=False
+    )
+    current_price_kopecks: Mapped[int | None] = mapped_column(Integer)
+    previous_price_kopecks: Mapped[int | None] = mapped_column(Integer)
+    discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    in_stock: Mapped[bool | None] = mapped_column(Boolean)
+    last_checked: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
 
 class Category(Base):
@@ -93,6 +142,13 @@ class Product(Base):
     discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     in_stock: Mapped[bool | None] = mapped_column(Boolean)
     last_checked: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    catalog_location_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "store_locations.id",
+            ondelete="SET NULL",
+            name="fk_products_catalog_location",
+        )
+    )
 
     @validates("name")
     def _update_search_name(self, _key: str, name: str) -> str:

@@ -27,6 +27,15 @@ CATALOG_TYPE = "1"
 PAGE_SIZE = 50  # Больший limit API отклоняет.
 MAX_ATTEMPTS = 3
 
+
+class MagnitRateLimitError(RuntimeError):
+    """Обход нужно отложить из-за ограничения частоты запросов."""
+
+    def __init__(self, path: str, retry_after: str | None):
+        super().__init__(f"Магнит ограничил запросы на {path}")
+        self.retry_after = retry_after
+
+
 # Верхние разделы с подборками товаров из других разделов.
 MARKETING_SECTIONS = {
     "Только у нас",
@@ -50,15 +59,15 @@ def _headers() -> dict[str, str]:
     }
 
 
-async def _call(
-    client: httpx.AsyncClient, method: str, path: str, **kwargs
-) -> dict:
+async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs) -> dict:
     """Выполняет запрос с паузой и повторяет его при временной ошибке."""
     for attempt in range(1, MAX_ATTEMPTS + 1):
         await asyncio.sleep(settings.MAGNIT_REQUEST_DELAY_SECONDS)
         try:
             response = await client.request(method, path, **kwargs)
-            if response.status_code != 429 and response.status_code < 500:
+            if response.status_code in (403, 429):
+                raise MagnitRateLimitError(path, response.headers.get("Retry-After"))
+            if response.status_code < 500:
                 response.raise_for_status()
                 return response.json()
             error = f"HTTP {response.status_code}"
@@ -86,16 +95,20 @@ def _categories_to_crawl(tree: list[dict]) -> list[dict]:
 
 
 async def request(
+    store_code: str,
+    *,
+    categories: list[str] | None = None,
+    store_type: str = STORE_TYPE,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[list[dict]]:
     """Отдаёт товары магазина по страницам за один полный обход каталога.
 
     К каждой исходной карточке добавляется ключ category с id и name категории,
     по которой товар найден: в самой карточке списка категории нет.
-    Товар, найденный в нескольких категориях, отдаётся один раз.
+    Дубликаты остаются до разбора карточек, чтобы некорректная первая запись
+    не скрыла следующую валидную.
     transport нужен только тестам.
     """
-    store_code = settings.MAGNIT_STORE_CODE
     async with httpx.AsyncClient(
         base_url=BASE_URL, headers=_headers(), timeout=20, transport=transport
     ) as client:
@@ -103,10 +116,17 @@ async def request(
             client,
             "GET",
             f"/v3/categories/store/{store_code}",
-            params={"storetype": STORE_TYPE, "catalogtype": CATALOG_TYPE},
+            params={"storetype": store_type, "catalogtype": CATALOG_TYPE},
         )
-        seen_ids: set[str] = set()
-        for category in _categories_to_crawl(tree["items"]):
+        category_list = _categories_to_crawl(tree["items"])
+        if categories is not None:
+            selected_ids = {str(category_id) for category_id in categories}
+            category_list = [
+                category
+                for category in category_list
+                if str(category["id"]) in selected_ids
+            ]
+        for category in category_list:
             offset = 0
             while True:
                 page = await _call(
@@ -119,26 +139,51 @@ async def request(
                         "categories": [category["id"]],
                         "includeAdultGoods": True,
                         "storeCode": store_code,
-                        "storeType": STORE_TYPE,
+                        "storeType": store_type,
                         "catalogType": CATALOG_TYPE,
                     },
                 )
                 items = []
                 for raw in page["items"]:
-                    if raw["productId"] in seen_ids:
-                        continue
-                    seen_ids.add(raw["productId"])
-                    raw["category"] = {"id": category["id"], "name": category["name"]}
-                    items.append(raw)
+                    items.append(
+                        {
+                            **raw,
+                            "category": {
+                                "id": category["id"],
+                                "name": category["name"],
+                            },
+                        }
+                    )
                 if items:
                     yield items
 
                 pagination = page["pagination"]
                 if not pagination["hasMore"]:
                     break
-                offset = pagination["nextOffset"]
+                next_offset = pagination["nextOffset"]
+                if next_offset <= offset:
+                    raise ValueError("Магнит вернул повторяющийся номер страницы")
+                offset = next_offset
 
-        logger.info("Магнит: обход завершён, товаров %s", len(seen_ids))
+        logger.info("Магнит: обход завершён")
+
+
+async def fetch_product(
+    store_code: str,
+    external_id: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+    store_type: str = STORE_TYPE,
+) -> dict:
+    """Возвращает исходную карточку товара; 404 оставляется неопределённым."""
+    async with httpx.AsyncClient(
+        base_url=BASE_URL, headers=_headers(), timeout=20, transport=transport
+    ) as client:
+        return await _call(
+            client,
+            "GET",
+            f"/v2/goods/{external_id}/stores/{store_code}",
+            params={"storetype": store_type, "catalogtype": CATALOG_TYPE},
+        )
 
 
 def parse_product(raw: dict) -> ProductData:
@@ -150,19 +195,29 @@ def parse_product(raw: dict) -> ProductData:
     discount = promotion.get("discountPercent")
     has_discount = bool(discount)
     quantity = raw.get("quantity")
-    images = [item["url"] for item in raw.get("gallery") or [] if item["type"] == "IMAGE"]
+    images = [
+        item["url"]
+        for item in raw.get("gallery") or []
+        if item.get("url") and item.get("type", "IMAGE") == "IMAGE"
+    ]
+    category = raw.get("category")
+    product_id = raw.get("productId", raw.get("id"))
+    if product_id is None:
+        raise KeyError("productId")
 
     return ProductData(
-        external_id=str(raw["productId"]),
-        external_category_id=str(raw["category"]["id"]),
-        category_name=raw["category"]["name"],
+        external_id=str(product_id),
+        external_category_id=str(category["id"]) if category else None,
+        category_name=category["name"] if category else None,
         name=raw["name"],
         image_url=images[0] if images else None,
         source_url=PRODUCT_URL.format(
-            product_id=raw["productId"], store_code=raw["storeCode"]
+            product_id=product_id, store_code=raw["storeCode"]
         ),
         current_price_kopecks=raw.get("price"),
         previous_price_kopecks=promotion.get("oldPrice") if has_discount else None,
         discount_percent=Decimal(discount) if has_discount else Decimal(0),
-        in_stock=quantity > 0 if quantity is not None else None,
+        in_stock=False
+        if raw.get("isMissing") is True
+        else (quantity > 0 if quantity is not None else None),
     )

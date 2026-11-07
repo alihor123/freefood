@@ -14,7 +14,9 @@ def _category(category_id: int, name: str, children: list[dict] | None = None):
 
 TREE = {
     "items": [
-        _category(1, "Полка находок", [_category(11, "Подборка", [_category(111, "x")])]),
+        _category(
+            1, "Полка находок", [_category(11, "Подборка", [_category(111, "x")])]
+        ),
         _category(
             2,
             "Молочный прилавок",
@@ -82,18 +84,21 @@ def _catalog_handler(calls: list):
 
 
 async def _collect(transport) -> list[list[dict]]:
-    return [page async for page in magnit.request(transport=transport)]
+    return [page async for page in magnit.request("860497", transport=transport)]
 
 
 def test_request_skips_marketing_and_crawls_real_categories_first():
     calls = []
     pages = asyncio.run(_collect(httpx.MockTransport(_catalog_handler(calls))))
 
-    found = [(raw["productId"], raw["category"]["name"]) for page in pages for raw in page]
+    found = [
+        (raw["productId"], raw["category"]["name"]) for page in pages for raw in page
+    ]
     assert found == [
         ("1", "Йогурты"),
         ("2", "Йогурты"),
         ("3", "Йогурты"),
+        ("1", "Вкуснее с Фетакса"),
         ("4", "Вкуснее с Фетакса"),
     ]
     searched = [
@@ -114,7 +119,7 @@ def test_request_retries_temporary_errors_and_gives_up_after_three_attempts():
         return _catalog_handler([])(request)
 
     pages = asyncio.run(_collect(httpx.MockTransport(flaky)))
-    assert sum(len(page) for page in pages) == 4
+    assert sum(len(page) for page in pages) == 5
 
     def broken(_request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("нет сети")
@@ -133,6 +138,69 @@ def test_client_errors_are_not_retried():
     with pytest.raises(httpx.HTTPStatusError):
         asyncio.run(_collect(httpx.MockTransport(bad_request)))
     assert len(attempts) == 1
+
+
+def test_request_accepts_store_and_category_selection():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        if "/categories/store/123" in request.url.path:
+            return httpx.Response(200, json=TREE)
+        return httpx.Response(200, json={"items": [], "pagination": {"hasMore": False}})
+
+    asyncio.run(_collect_selected(httpx.MockTransport(handler)))
+    assert calls[0].url.path.endswith("/categories/store/123")
+    assert json.loads(calls[1].content)["categories"] == [22]
+
+
+async def _collect_selected(transport):
+    return [
+        page
+        async for page in magnit.request(
+            transport=transport, store_code="123", categories=[22]
+        )
+    ]
+
+
+def test_fetch_product_uses_documented_lookup_and_preserves_404():
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(404)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        asyncio.run(magnit.fetch_product("123", "456", httpx.MockTransport(handler)))
+    assert calls[0].url.path.endswith("/v2/goods/456/stores/123")
+    assert calls[0].url.params["storetype"] == "1"
+
+
+def test_rate_limit_exposes_retry_after():
+    def limited(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"Retry-After": "15"})
+
+    with pytest.raises(magnit.MagnitRateLimitError) as error:
+        asyncio.run(_collect(httpx.MockTransport(limited)))
+    assert error.value.retry_after == "15"
+
+
+def test_parse_detail_reads_numeric_categories_and_explicit_missing():
+    item = magnit.parse_product(
+        {
+            "id": "8000068049",
+            "name": "Йогурт Epica",
+            "storeCode": "508957",
+            "categories": [115419],
+            "quantity": 2,
+            "isMissing": True,
+            "price": 5999,
+            "promotion": {"discountPercent": 11},
+        }
+    )
+    assert item.external_id == "8000068049"
+    assert item.external_category_id is None
+    assert item.in_stock is False
 
 
 def test_parse_product_with_percent_discount():

@@ -90,16 +90,39 @@ class ProductSummary(BaseModel):
     last_checked: datetime | None = None
 
 
-class ProductDetail(ProductSummary):
+class CatalogProductSummary(ProductSummary):
+    """Карточка в списке с адресом выбранного предложения."""
+
+    price_location_id: int | None = None
+    price_location_address: str | None = None
+
+
+class ProductDetail(CatalogProductSummary):
     """Подробная карточка товара."""
 
     description: str | None = None
+    catalog_location_id: int | None = None
+    catalog_location_address: str | None = None
+    offers: list["ProductOfferRead"] = Field(default_factory=list)
+    checked_locations: int = Field(ge=0)
+    total_locations: int = Field(ge=0)
+
+
+class ProductOfferRead(BaseModel):
+    """Снимок цены и наличия товара в точке сети."""
+
+    location_id: int = Field(gt=0)
+    address: str = Field(min_length=1)
+    current_price: Decimal | None = Field(default=None, ge=0)
+    discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    in_stock: bool | None = None
+    last_checked: datetime | None = None
 
 
 class ProductListResponse(BaseModel):
     """Страница каталога с общим количеством найденных товаров."""
 
-    items: list[ProductSummary]
+    items: list[CatalogProductSummary]
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)

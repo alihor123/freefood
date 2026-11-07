@@ -10,7 +10,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 
 from app.auth.models import AuthSession, Base, User
-from app.catalog.models import Category, Product, Store
+from app.catalog.models import Category, Product, ProductOffer, Store, StoreLocation
 from app.config import BACKEND_DIR, settings
 from app.notifications.models import Notification
 from app.tracking.models import TrackingRule
@@ -24,6 +24,8 @@ APP_TABLES = {
     "products",
     "tracking_rules",
     "notifications",
+    "store_locations",
+    "product_offers",
 }
 EXPECTED_DATABASE_TABLES = APP_TABLES | {"alembic_version"}
 MODEL_CLASSES = (
@@ -34,6 +36,8 @@ MODEL_CLASSES = (
     Product,
     TrackingRule,
     Notification,
+    StoreLocation,
+    ProductOffer,
 )
 
 
@@ -81,6 +85,12 @@ def test_fresh_migration_creates_product_tables_and_only_magnit_seed(
         ).fetchall() == [("magnit", "Магнит", "https://magnit.ru", None, 1)]
         assert db.execute("SELECT COUNT(*) FROM categories").fetchone() == (0,)
         assert db.execute("SELECT COUNT(*) FROM products").fetchone() == (0,)
+        assert db.execute(
+            "SELECT COUNT(*) FROM store_locations WHERE is_active"
+        ).fetchone() == (24,)
+        assert db.execute(
+            "SELECT external_id, address FROM store_locations ORDER BY id LIMIT 1"
+        ).fetchone() == ("860497", "ул. Энгельса, 1")
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
 
@@ -384,7 +394,7 @@ def test_validation_migration_preserves_catalog_rules_and_notifications(
         )
         before = {
             table: db.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
-            for table in APP_TABLES
+            for table in APP_TABLES - {"store_locations", "product_offers"}
         }
 
     for revision in ("20261025_0004", "20261025_0003", "20261025_0004"):
@@ -396,7 +406,7 @@ def test_validation_migration_preserves_catalog_rules_and_notifications(
         with closing(sqlite3.connect(database_path)) as db:
             after = {
                 table: db.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
-                for table in APP_TABLES
+                for table in before
             }
             assert after == before
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
@@ -495,14 +505,15 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                 f"INSERT INTO {table} ({columns}) VALUES ({parameters})",
                 tuple(values.values()),
             )
-        # search_name появляется только в следующей ревизии 0006.
+        # Исключаем поля и таблицы, появившиеся после ревизии 0005.
         remaining = {
             name: ", ".join(
                 column
                 for column in Base.metadata.tables[name].columns.keys()
-                if column != "search_name"
+                if column
+                not in {"search_name", "catalog_location_id", "offers", "claimed_at"}
             )
-            for name in APP_TABLES
+            for name in APP_TABLES - {"store_locations", "product_offers"}
         }
         before = {
             name: db.execute(f"SELECT {columns} FROM {name} ORDER BY id").fetchall()

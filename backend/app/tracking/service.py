@@ -7,10 +7,16 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.models import Category, Product, Store
+from app.catalog.models import (
+    Category,
+    Product,
+    ProductOffer,
+    Store,
+    StoreLocation,
+)
 from app.catalog.schemas import CategoryRead
 from app.catalog.service import product_summary
-from app.notifications.service import build_notification, rule_matches
+from app.notifications.service import build_offer_notification
 from app.tracking.models import TrackingRule
 from app.tracking.schemas import (
     TrackingCreate,
@@ -125,13 +131,28 @@ async def create_rule(
             status_code=409, detail="Отслеживание этой цели уже существует"
         ) from None
 
-    if (
-        product is not None
-        and rule.is_active
-        and rule_matches(rule, product.discount_percent)
-    ):
-        store = await db.get(Store, product.store_id)
-        db.add(build_notification(product, store.name, user_id, rule.id))
+    if product is not None and rule.is_active:
+        confirmed_offers = (
+            await db.execute(
+                select(ProductOffer, StoreLocation)
+                .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
+                .where(
+                    ProductOffer.product_id == product.id,
+                    ProductOffer.in_stock.is_(True),
+                    ProductOffer.current_price_kopecks.is_not(None),
+                    ProductOffer.discount_percent.is_not(None),
+                    ProductOffer.discount_percent >= rule.min_discount_percent,
+                )
+                .order_by(StoreLocation.id)
+            )
+        ).all()
+        if confirmed_offers:
+            store = await db.get(Store, product.store_id)
+            db.add(
+                build_offer_notification(
+                    product, store.name, user_id, rule.id, confirmed_offers
+                )
+            )
     await db.commit()
     # Значения из БД, а не из запроса: порог возвращается в едином формате.
     await db.refresh(rule)
