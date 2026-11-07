@@ -19,7 +19,12 @@ class UserDTO(BaseModel):
     username: str | None
     first_name: str
     last_name: str | None
+    telegram_notifications_enabled: bool = True
     created_at: datetime
+
+
+class UserSettingsUpdate(BaseModel):
+    telegram_notifications_enabled: bool
 
 
 class AccessRefreshDTO(BaseModel):

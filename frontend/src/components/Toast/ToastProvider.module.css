@@ -2,7 +2,7 @@
   position: fixed;
   inset-inline: 0;
   bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-  z-index: 2;
+  z-index: 20;
   display: flex;
   justify-content: center;
   pointer-events: none;

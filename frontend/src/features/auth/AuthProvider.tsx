@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useToast } from "../../components/Toast/ToastProvider"
-import { Api, ApiError } from "../../services/api"
+import { Api, ApiError, subscribeApiUnavailable } from "../../services/api"
 import { getTelegramInitData, waitForTelegram } from "../../services/helpers"
 import { parseApiResponse, throwApiResponseError } from "../../services/response"
 import { authUserSchema, telegramAuthResponseSchema, type AuthUser } from "./authSchema"
@@ -13,7 +13,10 @@ type AuthState = {
   error: string | null
 }
 
-type AuthContextValue = AuthState & { retry: () => Promise<void> }
+type AuthContextValue = AuthState & {
+  retry: () => Promise<void>
+  updateUser: (user: AuthUser) => void
+}
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 const loadingState: AuthState = { status: "loading", user: null, error: null }
@@ -69,6 +72,8 @@ function loadAuth() {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(loadingState)
+  const stateRef = useRef(state)
+  const requestInProgress = useRef(false)
   const retryTimer = useRef<number | null>(null)
   const attemptRef = useRef(0)
   const lastToastKey = useRef("")
@@ -77,6 +82,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Показываем одно уведомление на эпизод: таймерные повторы не должны спамить пользователя.
   const runAuth = useCallback(async (manual = false) => {
+    if (requestInProgress.current) return
+    requestInProgress.current = true
     const attempt = ++attemptRef.current
     if (retryTimer.current !== null) {
       window.clearTimeout(retryTimer.current)
@@ -86,6 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const result = await loadAuth()
     if (attempt !== attemptRef.current) return
+    requestInProgress.current = false
+    stateRef.current = result
     setState(result)
 
     if (result.status === "authenticated" || result.status === "guest") {
@@ -119,11 +128,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await runAuth(true)
   }, [runAuth])
 
+  const updateUser = useCallback((user: AuthUser) => {
+    const next: AuthState = { status: "authenticated", user, error: null }
+    stateRef.current = next
+    setState(next)
+  }, [])
+
   useEffect(() => {
     void runAuth()
+    const unsubscribe = subscribeApiUnavailable(() => {
+      if (stateRef.current.status === "authenticated" || stateRef.current.status === "guest") {
+        void runAuth()
+      }
+    })
 
     return () => {
+      unsubscribe()
       attemptRef.current += 1
+      requestInProgress.current = false
       if (retryTimer.current !== null) {
         window.clearTimeout(retryTimer.current)
         retryTimer.current = null
@@ -131,7 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [runAuth])
 
-  return <AuthContext.Provider value={{ ...state, retry }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ ...state, retry, updateUser }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

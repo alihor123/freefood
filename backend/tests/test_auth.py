@@ -102,8 +102,26 @@ def test_telegram_profile_keeps_names_without_language_code(client, init_data_fa
     assert profile["first_name"] == "Тестовый пользователь"
     assert profile["last_name"] == "Проверка"
     assert profile["username"] == "freefood_test"
+    assert profile["telegram_notifications_enabled"] is True
     assert profile["created_at"]
     assert "language_code" not in profile
+
+
+def test_user_can_update_telegram_notification_setting(client, init_data_factory):
+    tokens = _login(client, init_data_factory())
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    response = client.patch(
+        "/api/auth/me",
+        json={"telegram_notifications_enabled": False},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["telegram_notifications_enabled"] is False
+    assert client.get("/api/auth/me", headers=headers).json()[
+        "telegram_notifications_enabled"
+    ] is False
 
 
 async def _count_sessions() -> int:

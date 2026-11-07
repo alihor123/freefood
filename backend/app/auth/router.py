@@ -8,6 +8,7 @@ from app.auth.models import User
 from app.auth.schemas import (
     AccessRefreshDTO,
     TelegramAuthRequest,
+    UserSettingsUpdate,
     UserDTO,
 )
 from app.auth.service import login_with_telegram, refresh_tokens
@@ -62,4 +63,17 @@ async def refresh(
 @auth_router.get("/me", response_model=UserDTO)
 async def me(user: User = Depends(get_current_user)) -> User:
     """Возвращает профиль текущей сессии."""
+    return user
+
+
+@auth_router.patch("/me", response_model=UserDTO)
+async def update_me(
+    body: UserSettingsUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Обновляет настройки текущего пользователя."""
+    user.telegram_notifications_enabled = body.telegram_notifications_enabled
+    await db.commit()
+    await db.refresh(user)
     return user

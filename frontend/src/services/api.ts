@@ -37,24 +37,52 @@ const defaultErrors: Errors = {
 
 const requestTimeout = 15000
 const slowRequestTimeout = 30000
-const getRetryDelays = [500, 1000]
+const getRetryDelays = [1500, 3000, 4500, 6000]
+const unavailableListeners = new Set<() => void>()
+
+// Даёт маршрутам возможность проверить соединение после исчерпания повторов.
+export function subscribeApiUnavailable(listener: () => void) {
+  unavailableListeners.add(listener)
+  return () => { unavailableListeners.delete(listener) }
+}
+
+function isUnavailable(status: number | "network") {
+  return status === "network" || status === 502 || status === 503 || status === 504
+}
 
 // Отличает истечение таймаута запроса от остальных ошибок браузера.
 function isTimeout(error: unknown) {
   return error instanceof DOMException && error.name === "TimeoutError"
 }
 
-// Временный сбой чтения допускает два повтора с растущей паузой.
-async function retryGet(fetchResponse: () => Promise<Response>): Promise<Response> {
+// При отмене запроса не ждём таймер до следующей попытки.
+function waitForRetry(delay: number, signal?: AbortSignal | null) {
+  signal?.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const abort = () => {
+      window.clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    const timer = window.setTimeout(() => {
+      signal?.removeEventListener("abort", abort)
+      resolve()
+    }, delay)
+    signal?.addEventListener("abort", abort, { once: true })
+  })
+}
+
+// Как в «Кампусе», сбой чтения допускает четыре повтора с растущей паузой.
+async function retryGet(fetchResponse: () => Promise<Response>, signal?: AbortSignal | null): Promise<Response> {
   for (const delay of getRetryDelays) {
     try {
       const response = await fetchResponse()
-      if (![502, 503, 504].includes(response.status)) return response
+      if (response.status < 500) return response
+      void response.body?.cancel().catch(() => undefined)
     } catch (error) {
       if (!(error instanceof TypeError) && !isTimeout(error)) throw error
     }
 
-    await new Promise<void>((resolve) => window.setTimeout(resolve, delay))
+    await waitForRetry(delay, signal)
   }
 
   return fetchResponse()
@@ -155,18 +183,28 @@ export class Api {
       ? slowRequestTimeout
       : requestTimeout
 
-    const fetchResponse = () => fetch(path, {
-      ...init,
-      credentials: "same-origin",
-      headers: Api.getHeaders(requestType),
-      signal: AbortSignal.timeout(timeout)
-    })
-    const doFetch = () => method === "GET" ? retryGet(fetchResponse) : fetchResponse()
+    const fetchResponse = () => {
+      const timeoutSignal = AbortSignal.timeout(timeout)
+      return fetch(path, {
+        ...init,
+        credentials: "same-origin",
+        headers: Api.getHeaders(requestType),
+        signal: init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
+      })
+    }
+    const doFetch = () => method === "GET" ? retryGet(fetchResponse, init.signal) : fetchResponse()
+    const fail = (status: number | "network"): never => {
+      if (isUnavailable(status) && !path.startsWith("/api/auth/")) {
+        unavailableListeners.forEach((listener) => listener())
+      }
+      throw new ApiError(Api.getErrorMessage(status, errors, errorsReplace), status)
+    }
 
     let response: Response
     try {
       response = await doFetch()
 
+      init.signal?.throwIfAborted()
       if (withAuth && response.status === 401) {
         if (await Api.fetchRefresh()) {
           response = await doFetch()
@@ -174,18 +212,15 @@ export class Api {
       }
     }
     catch (error) {
-      if (isTimeout(error)) {
-        throw new ApiError(Api.getErrorMessage(504, errors, errorsReplace), 504)
-      }
-      if (error instanceof TypeError) {
-        throw new ApiError(Api.getErrorMessage("network", errors, errorsReplace), "network")
-      }
+      init.signal?.throwIfAborted()
+      if (isTimeout(error)) fail(504)
+      if (error instanceof TypeError) fail("network")
+      if (error instanceof ApiError && isUnavailable(error.status ?? 500)) fail(error.status ?? 500)
       throw error
     }
 
-    if (!response.ok) {
-      throw new ApiError(Api.getErrorMessage(response.status, errors, errorsReplace), response.status)
-    }
+    init.signal?.throwIfAborted()
+    if (!response.ok) fail(response.status)
 
     return response
   }
@@ -195,9 +230,10 @@ export class Api {
     path: string,
     errors: Errors = {},
     errorsReplace = false,
-    withAuth = true
+    withAuth = true,
+    signal?: AbortSignal
   ): Promise<Response> {
-    return Api.request(path, { method: "GET" }, errors, errorsReplace, withAuth)
+    return Api.request(path, { method: "GET", signal }, errors, errorsReplace, withAuth)
   }
 
   // Отправляет JSON через POST.

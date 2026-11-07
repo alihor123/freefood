@@ -13,6 +13,7 @@ from app.catalog.sync import catalog_next_run_at, update_catalog, update_tracked
 from app.config import BACKEND_DIR, settings
 from app.database import engine
 from app.exceptions import register_exception_handlers
+from app.notifications.router import notifications_router
 from app.logging_config import setup_logging
 from app.notifications.sender import send_pending_notifications
 from app.tasks.cleanup import cleanup_old_sessions
@@ -87,6 +88,7 @@ api_router = APIRouter(prefix="/api")
 
 api_router.include_router(auth_router)
 api_router.include_router(catalog_router)
+api_router.include_router(notifications_router)
 api_router.include_router(tracking_router)
 
 app.include_router(api_router)

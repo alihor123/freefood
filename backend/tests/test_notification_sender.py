@@ -103,6 +103,19 @@ def test_pending_notification_is_sent(client, notification, run_sender):
     assert run_sender() == []
 
 
+def test_disabled_telegram_notifications_cancel_pending_event(
+    client, notification, run_sender
+):
+    client.patch(
+        "/api/auth/me",
+        json={"telegram_notifications_enabled": False},
+        headers=notification["headers"],
+    )
+
+    assert run_sender() == []
+    assert _stored(client).status == "cancelled"
+
+
 def test_blocked_bot_fails_at_once(client, notification, run_sender):
     run_sender(403)
 

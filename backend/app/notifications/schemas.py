@@ -1,7 +1,8 @@
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class NotificationCreate(BaseModel):
@@ -15,3 +16,17 @@ class NotificationCreate(BaseModel):
     price_kopecks: int | None = Field(default=None, ge=0)
     discount_percent: Decimal = Field(ge=0, le=100)
     status: Literal["pending", "sent", "failed", "cancelled"] = "pending"
+
+
+class NotificationRead(BaseModel):
+    """Отправленное уведомление для истории пользователя."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    product_id: int | None
+    product_name: str
+    store_name: str
+    price_kopecks: int | None
+    discount_percent: Decimal
+    created_at: datetime

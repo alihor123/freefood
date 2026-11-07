@@ -1,0 +1,57 @@
+.heading,
+.limits {
+  display: flex;
+  justify-content: space-between;
+}
+
+.heading {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.value {
+  color: var(--text-accent);
+}
+
+.slider {
+  position: relative;
+  display: flex;
+  height: 36px;
+  align-items: center;
+  touch-action: none;
+  user-select: none;
+}
+
+.track {
+  position: relative;
+  height: 4px;
+  flex: 1;
+  border-radius: 4px;
+  background: var(--border);
+}
+
+.range {
+  position: absolute;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.thumb {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.thumb:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.limits {
+  color: var(--text-muted);
+  font-size: 12px;
+}

@@ -1,13 +1,153 @@
-import { Link } from "react-router-dom"
+import { useEffect, useState } from "react"
+import { useLocation, useNavigate, useParams } from "react-router-dom"
+import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
+import NotificationsButton from "../../components/Notifications/NotificationsButton"
+import { ApiError } from "../../services/api"
+import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
+import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
+import { fetchProduct, type ProductDetail } from "./product.api"
 import styles from "./ProductPage.module.css"
 
+type LocationState = { returnTo?: string }
+
+function formatPrice(price: number | null) {
+  return price === null ? "Нет данных о цене" : `${new Intl.NumberFormat("ru-RU").format(price)} ₽`
+}
+
+function formatDate(value: string | null) {
+  if (!value) return "Время проверки неизвестно"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "Время проверки неизвестно"
+  return `Проверено ${new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(date)}`
+}
+
+function isSafeReturnPath(path: string | undefined) {
+  return path === "/" || path === "/tracking" || path === "/profile"
+}
+
 export default function ProductPage() {
+  const { productId = "" } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [product, setProduct] = useState<ProductDetail | null>(null)
+  const [storeName, setStoreName] = useState("")
+  const [categoryName, setCategoryName] = useState("")
+  const [status, setStatus] = useState<"loading" | "ready" | "not-found" | "error">("loading")
+  const [trackOpen, setTrackOpen] = useState(false)
+  const returnTo = (location.state as LocationState | null)?.returnTo
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    setStatus("loading")
+    setProduct(null)
+
+    void fetchProduct(productId, controller.signal)
+      .then(async (item) => {
+        const [storesResult, categoriesResult] = await Promise.allSettled([
+          fetchStores(controller.signal),
+          fetchCategories([item.store_id], controller.signal)
+        ])
+        if (!active) return
+        setProduct(item)
+        const stores = storesResult.status === "fulfilled" ? storesResult.value : []
+        const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : []
+        setStoreName(stores.find((store) => store.id === item.store_id)?.name ?? "")
+        setCategoryName(categories.find((category) => category.id === item.category_id)?.name ?? "")
+        setStatus("ready")
+      })
+      .catch((error: unknown) => {
+        if (!active || controller.signal.aborted) return
+        setStatus(error instanceof ApiError && error.status === 404 ? "not-found" : "error")
+      })
+
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [productId])
+
+  // Переход из списка закрывает карточку по истории, прямой вход ведёт в каталог.
+  const goBack = () => {
+    if (isSafeReturnPath(returnTo)) navigate(-1)
+    else navigate("/", { replace: true })
+  }
+  const targets: TrackingTarget[] = product
+    ? [{ type: "product", id: product.id, name: product.name, storeName, imageUrl: product.image_url }]
+    : []
+  if (product?.category_id && categoryName) {
+    targets.push({ type: "category", id: product.category_id, name: categoryName, storeName })
+  }
+
   return (
-    <header className={styles.header}>
-      <Link className={styles.back} to="/" aria-label="Вернуться в каталог">
-        <span className={styles.arrow} aria-hidden="true" />
-      </Link>
-      <div className="page-title page-title--centered" role="heading" aria-level={1}>Товар</div>
-    </header>
+    <section className={styles.sheet}>
+      <header className={styles.header}>
+        <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
+          <ChevronDownIcon aria-hidden="true" />
+        </button>
+        <div className={styles.heading} role="heading" aria-level={1}>Товар</div>
+        <NotificationsButton />
+      </header>
+
+      {status === "loading" && (
+        <div className={styles.skeleton} aria-label="Загружаем товар">
+          <div className={styles.skeletonImage} />
+          <div className={styles.skeletonLine} />
+          <div className={styles.skeletonLineShort} />
+        </div>
+      )}
+      {status === "not-found" && <p className={styles.message}>Товар не найден</p>}
+      {status === "error" && <p className={styles.message}>Не удалось загрузить товар. Попробуйте вернуться и открыть его снова.</p>}
+
+      {status === "ready" && product && (
+        <div className={styles.content}>
+          <div className={styles.imageFrame}>
+            {product.image_url && <img className={styles.image} src={product.image_url} alt={product.name} />}
+          </div>
+          <div className={styles.titleBlock}>
+            <div className={styles.meta}>{[storeName, categoryName].filter(Boolean).join(" · ")}</div>
+            <div className={styles.name} role="heading" aria-level={2}>{product.name}</div>
+            <div className={styles.prices}>
+              <strong className={styles.currentPrice}>{formatPrice(product.current_price)}</strong>
+              {product.previous_price !== null && product.previous_price > (product.current_price ?? 0) && (
+                <span className={styles.oldPrice}>{formatPrice(product.previous_price)}</span>
+              )}
+              {product.discount_percent !== null && product.discount_percent > 0 && (
+                <span className={styles.discount}>−{new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(product.discount_percent)}%</span>
+              )}
+            </div>
+            <div className={styles.checked}>{formatDate(product.last_checked)}</div>
+            <button className={styles.trackButton} type="button" onClick={() => setTrackOpen(true)}>Отслеживать</button>
+          </div>
+
+          <section className={styles.section}>
+            <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
+            <p className={styles.coverage}>Проверены {product.checked_locations} из {product.total_locations} точек</p>
+            {product.offers.length > 0 ? product.offers.map((offer) => (
+              <div className={styles.offer} key={offer.location_id}>
+                <div className={styles.offerAddress}>{offer.address}</div>
+                <div className={styles.offerInfo}>
+                  <span>{formatPrice(offer.current_price)}</span>
+                  <span>{offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}</span>
+                </div>
+              </div>
+            )) : <p className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</p>}
+          </section>
+
+          {product.description && (
+            <section className={styles.section}>
+              <div className={styles.sectionTitle} role="heading" aria-level={2}>Описание</div>
+              <p className={styles.description}>{product.description}</p>
+            </section>
+          )}
+        </div>
+      )}
+
+      {product && <TrackingEditor
+        open={trackOpen}
+        onOpenChange={setTrackOpen}
+        targets={targets}
+      />}
+    </section>
   )
 }

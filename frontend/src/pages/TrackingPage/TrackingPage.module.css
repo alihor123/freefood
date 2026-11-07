@@ -1,0 +1,242 @@
+.page {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px 16px 28px;
+}
+
+.header {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.heading {
+  color: var(--text-main);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.list {
+  display: grid;
+  gap: 12px;
+}
+
+.card {
+  display: flex;
+  min-height: 86px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.image {
+  width: 56px;
+  height: 56px;
+  flex: 0 0 56px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: #f2f4f5;
+}
+
+.cardContent {
+  display: grid;
+  flex: 1;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.targetName {
+  overflow: hidden;
+  color: var(--text-main);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+}
+
+.targetMeta {
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  width: 44px;
+  height: 28px;
+  flex: 0 0 44px;
+  align-items: center;
+  cursor: pointer;
+}
+
+.switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.switchTrack {
+  width: 44px;
+  height: 26px;
+  border-radius: 20px;
+  background: #cbd2d7;
+  transition: none;
+}
+
+.switchTrack::after {
+  display: block;
+  width: 20px;
+  height: 20px;
+  margin: 3px;
+  border-radius: 50%;
+  background: white;
+  content: "";
+}
+
+.switch input:checked + .switchTrack {
+  background: var(--accent);
+}
+
+.switch input:checked + .switchTrack::after {
+  margin-left: 21px;
+}
+
+.switch input:focus-visible + .switchTrack,
+.primaryButton:focus-visible,
+.deleteButton:focus-visible,
+.targetChoice:focus-visible,
+.targetChoiceActive:focus-visible {
+  outline: 3px solid #81cba4;
+  outline-offset: 2px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.state {
+  display: flex;
+  min-height: 280px;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.stateTitle {
+  color: var(--text-main);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.stateText {
+  max-width: 320px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.primaryButton {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  color: white;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.primaryButton:disabled,
+.deleteButton:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.skeleton {
+  height: 86px;
+  border-radius: 16px;
+  background: var(--skeleton-base);
+}
+
+.editor {
+  display: grid;
+  gap: 20px;
+  padding-bottom: 8px;
+}
+
+.editorTarget {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f5f7f8;
+}
+
+.editorTarget img {
+  width: 52px;
+  height: 52px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+
+.targetChoices {
+  display: grid;
+  gap: 8px;
+}
+
+.targetChoice,
+.targetChoiceActive {
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: white;
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+}
+
+.targetChoiceActive {
+  border-color: var(--accent);
+  background: #effaf4;
+}
+
+.deleteButton {
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: #c0392b;
+  font-weight: 600;
+  cursor: pointer;
+}

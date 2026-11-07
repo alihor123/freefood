@@ -1,0 +1,85 @@
+import { useEffect, useState } from "react"
+import { Link, useLocation } from "react-router-dom"
+import BellIcon from "../../assets/icons/bell.svg?react"
+import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
+import { useAuth } from "../../features/auth/AuthProvider"
+import BottomSheet from "../BottomSheet/BottomSheet"
+import { getNotifications, type Notification } from "./notifications.api"
+import styles from "./NotificationsButton.module.css"
+
+const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 })
+const timeFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" })
+
+function NotificationContent({ notification }: { notification: Notification }) {
+  return (
+    <div className={styles.details}>
+      <div className={styles.discount}>Скидка {priceFormatter.format(notification.discount_percent)}%</div>
+      <div className={styles.name}>{notification.product_name}</div>
+      <div className={styles.meta}>
+        {notification.store_name}
+        {notification.price_kopecks !== null && ` · ${priceFormatter.format(notification.price_kopecks / 100)} ₽`}
+      </div>
+      <time className={styles.meta} dateTime={notification.created_at}>
+        {timeFormatter.format(new Date(notification.created_at))}
+      </time>
+    </div>
+  )
+}
+
+export default function NotificationsButton() {
+  const { user } = useAuth()
+  const location = useLocation()
+  const [open, setOpen] = useState(false)
+  const [items, setItems] = useState<Notification[]>([])
+  const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const userId = user?.id
+  const fromProduct = location.pathname.startsWith("/products/")
+  const returnTo = fromProduct ? location.state?.returnTo : location.pathname
+
+  useEffect(() => {
+    if (!open || userId === undefined) return
+    const controller = new AbortController()
+    getNotifications(controller.signal)
+      .then((items) => {
+        if (!controller.signal.aborted) setItems(items)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false)
+      })
+    return () => controller.abort()
+  }, [open, userId])
+
+  function openNotifications() {
+    setLoading(true)
+    setFailed(false)
+    setOpen(true)
+  }
+
+  return (
+    <>
+      <button type="button" className={styles.button} aria-label="Уведомления" onClick={openNotifications}>
+        <BellIcon className={styles.icon} aria-hidden="true" />
+      </button>
+      <BottomSheet open={open} onOpenChange={setOpen} title="Уведомления">
+        {userId === undefined && <div className={styles.state}>Откройте приложение через Telegram, чтобы увидеть уведомления</div>}
+        {userId !== undefined && loading && <div className={styles.state} role="status">Загружаем уведомления…</div>}
+        {userId !== undefined && !loading && failed && <div className={styles.state}>Не удалось загрузить уведомления</div>}
+        {userId !== undefined && !loading && !failed && (items.length === 0
+          ? <div className={styles.state}>Уведомлений пока нет</div>
+          : <div className={styles.list}>
+              {items.map((item) => item.product_id === null
+                ? <div key={item.id} className={styles.item}><NotificationContent notification={item} /></div>
+                : <Link key={item.id} className={styles.item} to={`/products/${item.product_id}`}
+                    state={{ returnTo }} replace={fromProduct} onClick={() => setOpen(false)}>
+                    <NotificationContent notification={item} />
+                    <ChevronIcon className={styles.icon} aria-hidden="true" />
+                  </Link>)}
+            </div>)}
+      </BottomSheet>
+    </>
+  )
+}

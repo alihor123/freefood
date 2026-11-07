@@ -64,6 +64,13 @@ def test_filters_convert_rubles_to_kopecks(client, catalog):
     ) == ["Конфеты_ассорти"]
 
 
+def test_filters_accept_multiple_store_ids(client, catalog):
+    params = [("store_ids", 999), ("store_ids", catalog["store"])]
+    assert len(_names(client.get("/api/products", params=params))) == 4
+    assert len(_names(client.get("/api/categories", params=params))) == 2
+    assert client.get("/api/products", params={"store_ids": 0}).status_code == 422
+
+
 def test_sorting_keeps_unknown_values_last_and_paginates(client, catalog):
     assert _names(client.get("/api/products")) == [
         "Тёмный ШОКОЛАД 70%",

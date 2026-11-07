@@ -2,7 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -11,6 +11,7 @@ class CategoryFilters(BaseModel):
     """Фильтры списка категорий."""
 
     store_id: int | None = Field(default=None, gt=0)
+    store_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
 
 
 class ProductFilters(BaseModel):
@@ -18,6 +19,7 @@ class ProductFilters(BaseModel):
 
     search: str | None = Field(default=None, min_length=1, max_length=200)
     store_id: int | None = Field(default=None, gt=0)
+    store_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
     category_id: int | None = Field(default=None, gt=0)
     min_discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
     min_price: Decimal | None = Field(default=None, ge=0)

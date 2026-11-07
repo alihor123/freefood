@@ -86,6 +86,8 @@ async def list_categories(
     )
     if filters.store_id is not None:
         query = query.where(Category.store_id == filters.store_id)
+    if filters.store_ids:
+        query = query.where(Category.store_id.in_(filters.store_ids))
 
     rows = (await db.execute(query)).all()
     items = [
@@ -223,6 +225,8 @@ def _filtered_products(filters: ProductFilters, best_offer) -> Select:
         )
     if filters.store_id is not None:
         query = query.where(Product.store_id == filters.store_id)
+    if filters.store_ids:
+        query = query.where(Product.store_id.in_(filters.store_ids))
     if filters.category_id is not None:
         query = query.where(Product.category_id == filters.category_id)
     return query

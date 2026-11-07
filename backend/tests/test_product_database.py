@@ -511,7 +511,13 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                 column
                 for column in Base.metadata.tables[name].columns.keys()
                 if column
-                not in {"search_name", "catalog_location_id", "offers", "claimed_at"}
+                not in {
+                    "search_name",
+                    "catalog_location_id",
+                    "offers",
+                    "claimed_at",
+                    "telegram_notifications_enabled",
+                }
             )
             for name in APP_TABLES - {"store_locations", "product_offers"}
         }

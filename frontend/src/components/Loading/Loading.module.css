@@ -31,13 +31,41 @@
   animation: rotate 1.4s linear infinite;
 }
 
-.spinnerCircle {
+.spinner circle,
+.bottomSpinner circle {
   stroke: var(--accent);
   stroke-width: 3.5;
   stroke-linecap: butt;
   stroke-dasharray: 90, 150;
   stroke-dashoffset: 0;
   animation: dash 1.8s ease-in-out infinite;
+}
+
+.bottomArea {
+  display: grid;
+  min-height: 70px;
+  place-items: center;
+  padding: 12px 0 8px;
+}
+
+.bottomShell {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.bottomSpinner {
+  width: 28px;
+  height: 28px;
+  animation: rotate 1.4s linear infinite;
+}
+
+.bottomSpinner circle {
+  stroke-width: 6;
 }
 
 @keyframes rotate {
@@ -65,7 +93,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .spinner,
-  .spinnerCircle {
+  .spinner circle,
+  .bottomSpinner,
+  .bottomSpinner circle {
     animation: none;
   }
 }

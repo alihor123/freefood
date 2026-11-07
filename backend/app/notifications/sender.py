@@ -257,7 +257,13 @@ async def send_pending_notifications(
                     continue
                 row = (
                     await db.execute(
-                        select(Notification, User.telegram_id, TrackingRule, Product)
+                        select(
+                            Notification,
+                            User.telegram_id,
+                            User.telegram_notifications_enabled,
+                            TrackingRule,
+                            Product,
+                        )
                         .join(User, User.id == Notification.user_id)
                         .outerjoin(
                             TrackingRule, TrackingRule.id == Notification.rule_id
@@ -268,7 +274,15 @@ async def send_pending_notifications(
                 ).one_or_none()
             if row is None:
                 continue
-            notification, telegram_id, rule, product = row
+            notification, telegram_id, notifications_enabled, rule, product = row
+            if not notifications_enabled:
+                logger.info(
+                    "Уведомление %s отменено: пользователь отключил уведомления",
+                    notification.id,
+                )
+                await _set_status(notification.id, claim, "cancelled")
+                cancelled += 1
+                continue
             reason = _skip_reason(notification, rule, product)
             offers = None
             if reason is None and notification.offers is not None:
@@ -289,6 +303,19 @@ async def send_pending_notifications(
                 logger.warning("Уведомление %s не доставлено за сутки", notification.id)
                 await _set_status(notification.id, claim, "failed")
                 failed += 1
+                continue
+
+            # Скидки по точкам требуют повторной проверки, пользователь мог
+            # выключить уведомления пока выполнялся запрос к каталогу.
+            async with AsyncSessionLocal() as db:
+                notifications_enabled = await db.scalar(
+                    select(User.telegram_notifications_enabled).where(
+                        User.id == notification.user_id
+                    )
+                )
+            if not notifications_enabled:
+                await _set_status(notification.id, claim, "cancelled")
+                cancelled += 1
                 continue
 
             text = format_message(
