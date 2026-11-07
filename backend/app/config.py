@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     MAGNIT_STORE_CODE: str = "860497"
     MAGNIT_REQUEST_DELAY_SECONDS: float = 0.5
 
+    NOTIFICATIONS_SEND_ENABLED: bool = True
+    NOTIFICATIONS_SEND_INTERVAL_SECONDS: int = 60
+
     @property
     def get_database_url(self) -> str:
         """Строит URL SQLite независимо от папки, из которой запущен сервер."""

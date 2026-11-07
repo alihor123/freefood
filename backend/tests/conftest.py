@@ -43,6 +43,7 @@ os.environ.update(
         "TELEGRAM_CLOCK_SKEW_SECONDS": "30",
         "SESSION_CLEANUP_ENABLED": "false",
         "CATALOG_UPDATE_ENABLED": "false",
+        "NOTIFICATIONS_SEND_ENABLED": "false",
         "MAX_ACTIVE_SESSIONS": "5",
     }
 )

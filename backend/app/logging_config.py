@@ -23,3 +23,5 @@ def setup_logging() -> None:
         ],
         force=True,
     )
+    # httpx пишет каждый запрос на INFO, а адрес Telegram содержит токен бота.
+    logging.getLogger("httpx").setLevel(logging.WARNING)

@@ -15,6 +15,7 @@ from app.config import BACKEND_DIR, settings
 from app.database import engine
 from app.exceptions import register_exception_handlers
 from app.logging_config import setup_logging
+from app.notifications.sender import send_pending_notifications
 from app.tasks.cleanup import cleanup_old_sessions
 from app.tracking.router import tracking_router
 
@@ -48,6 +49,15 @@ async def lifespan(app: FastAPI):
                 hours=settings.CATALOG_UPDATE_INTERVAL_HOURS,
                 next_run_time=datetime.now(timezone.utc),
                 id="update_catalog",
+                max_instances=1,
+                coalesce=True,
+            )
+        if settings.NOTIFICATIONS_SEND_ENABLED:
+            scheduler.add_job(
+                send_pending_notifications,
+                "interval",
+                seconds=settings.NOTIFICATIONS_SEND_INTERVAL_SECONDS,
+                id="send_notifications",
                 max_instances=1,
                 coalesce=True,
             )
