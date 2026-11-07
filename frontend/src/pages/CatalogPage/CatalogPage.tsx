@@ -14,14 +14,10 @@ export default function CatalogPage() {
   const [stores, setStores] = useState<Store[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(false)
-  const [retryKey, setRetryKey] = useState(0)
   const { showToast } = useToast()
 
   useEffect(() => {
     let isCurrent = true
-
-    setIsLoading(true)
-    setError(false)
 
     loadCatalog()
       .then((catalog) => {
@@ -33,7 +29,7 @@ export default function CatalogPage() {
       .catch(() => {
         if (isCurrent) {
           setError(true)
-          if (retryKey > 0) showToast({ message: "Не удалось загрузить товары", type: "error" })
+          showToast({ message: "Не удалось загрузить товары", type: "error" })
         }
       })
       .finally(() => {
@@ -43,7 +39,7 @@ export default function CatalogPage() {
     return () => {
       isCurrent = false
     }
-  }, [retryKey, showToast])
+  }, [showToast])
 
   const storeNames = new Map(stores.map((store) => [store.id, store.name]))
   const showCenteredState = !isLoading && (error || products.length === 0)
@@ -60,7 +56,7 @@ export default function CatalogPage() {
         </div>
       </div>
 
-      <section aria-labelledby="catalog-title">
+      <section className={styles.catalogBody} aria-labelledby="catalog-title">
         {isLoading && (
           <>
             <p className={styles.loadingStatus} role="status">Загружаем товары…</p>
@@ -82,12 +78,7 @@ export default function CatalogPage() {
 
         {!isLoading && error && (
           <div className={styles.state}>
-            <p className={styles.message} role="alert">
-              Не удалось загрузить товары. Проверьте подключение и попробуйте ещё раз.
-            </p>
-            <button className={styles.retryButton} type="button" onClick={() => setRetryKey((key) => key + 1)}>
-              Попробовать снова
-            </button>
+            <p className={styles.message}>Каталог недоступен</p>
           </div>
         )}
 

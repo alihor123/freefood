@@ -37,6 +37,28 @@ const defaultErrors: Errors = {
 
 const requestTimeout = 15000
 const slowRequestTimeout = 30000
+const getRetryDelays = [500, 1000]
+
+// Отличает истечение таймаута запроса от остальных ошибок браузера.
+function isTimeout(error: unknown) {
+  return error instanceof DOMException && error.name === "TimeoutError"
+}
+
+// Временный сбой чтения допускает два повтора с растущей паузой.
+async function retryGet(fetchResponse: () => Promise<Response>): Promise<Response> {
+  for (const delay of getRetryDelays) {
+    try {
+      const response = await fetchResponse()
+      if (![502, 503, 504].includes(response.status)) return response
+    } catch (error) {
+      if (!(error instanceof TypeError) && !isTimeout(error)) throw error
+    }
+
+    await new Promise<void>((resolve) => window.setTimeout(resolve, delay))
+  }
+
+  return fetchResponse()
+}
 
 export class Api {
   private static refreshPromise: Promise<boolean> | null = null
@@ -133,12 +155,13 @@ export class Api {
       ? slowRequestTimeout
       : requestTimeout
 
-    const doFetch = () => fetch(path, {
+    const fetchResponse = () => fetch(path, {
       ...init,
       credentials: "same-origin",
       headers: Api.getHeaders(requestType),
       signal: AbortSignal.timeout(timeout)
     })
+    const doFetch = () => method === "GET" ? retryGet(fetchResponse) : fetchResponse()
 
     let response: Response
     try {
@@ -151,7 +174,7 @@ export class Api {
       }
     }
     catch (error) {
-      if (error instanceof DOMException && error.name === "TimeoutError") {
+      if (isTimeout(error)) {
         throw new ApiError(Api.getErrorMessage(504, errors, errorsReplace), 504)
       }
       if (error instanceof TypeError) {

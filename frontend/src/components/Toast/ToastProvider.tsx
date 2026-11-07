@@ -9,8 +9,10 @@ type Toast = {
   persistent?: boolean
 }
 
+type ToastRequest = Toast | { clear: true }
+
 type ToastContextValue = {
-  showToast: (toast: Toast) => () => void
+  showToast: (toast: ToastRequest) => (() => void) | undefined
   closeToast: () => void
 }
 
@@ -30,7 +32,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // Новый тост заменяет старый. Постоянный тост не запускает таймер.
-  const showToast = useCallback((nextToast: Toast) => {
+  const showToast = useCallback((nextToast: ToastRequest) => {
+    if ("clear" in nextToast) {
+      closeToast()
+      return
+    }
+
     window.clearTimeout(closeTimer.current)
     const id = Symbol()
     activeToast.current = id
