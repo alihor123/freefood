@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
+import autorenewIcon from "../../assets/icons/autorenew.svg"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
 import magnitLogo from "../../assets/magnit.svg"
 import { useTrackingState } from "../../features/tracking/TrackingState"
@@ -11,15 +12,24 @@ import styles from "./ProductPage.module.css"
 
 type LocationState = { returnTo?: string }
 
+const relativeTime = new Intl.RelativeTimeFormat("ru-RU", { numeric: "always" })
+
 function formatPrice(price: number | null) {
   return price === null ? "Нет данных о цене" : `${new Intl.NumberFormat("ru-RU").format(price)} ₽`
 }
 
-function formatDate(value: string | null) {
+function formatUpdatedAt(value: string | null) {
   if (!value) return "Время проверки неизвестно"
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "Время проверки неизвестно"
-  return `Проверено ${new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" }).format(date)}`
+  const timestamp = Date.parse(value)
+  if (Number.isNaN(timestamp)) return "Время проверки неизвестно"
+
+  const minutes = Math.floor((Date.now() - timestamp) / 60_000)
+  if (minutes < 1) return "Обновлено только что"
+  if (minutes < 60) return `Обновлено ${relativeTime.format(-minutes, "minute")}`
+
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `Обновлено ${relativeTime.format(-hours, "hour")}`
+  return `Обновлено ${relativeTime.format(-Math.floor(hours / 24), "day")}`
 }
 
 function isSafeReturnPath(path: string | undefined) {
@@ -129,7 +139,10 @@ export default function ProductPage() {
                 {product.in_stock === true && <span className={styles.availabilityDot} />}
                 <span>{product.in_stock === true ? "В наличии" : product.in_stock === false ? "Нет в наличии" : "Наличие не указано"}</span>
               </div>
-              <div className={styles.checked}>{formatDate(product.last_checked)}</div>
+              <div className={styles.checked}>
+                <img className={styles.refreshIcon} src={autorenewIcon} alt="" />
+                <span>{formatUpdatedAt(product.last_checked)}</span>
+              </div>
             </div>
             <div className={styles.category}>Категория: {categoryName || "Не указана"}</div>
             {product.description && (
@@ -152,11 +165,14 @@ export default function ProductPage() {
               <p className={styles.coverage}>Проверены {product.checked_locations} из {product.total_locations} точек</p>
               {product.offers.length > 0 ? product.offers.map((offer) => (
                 <div className={styles.offer} key={offer.location_id}>
-                  <div className={styles.offerAddress}>{offer.address}</div>
-                  <div className={styles.offerInfo}>
-                    <span>{formatPrice(offer.current_price)}</span>
-                    <span className={offer.in_stock === true ? styles.offerAvailable : undefined}>{offer.in_stock === true && <span className={styles.availabilityDot} />}{offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}</span>
+                  <div className={styles.offerDetails}>
+                    <div className={styles.offerAddress}>{offer.address}</div>
+                    <div className={styles.offerPrice}>{formatPrice(offer.current_price)}</div>
                   </div>
+                  <span className={styles.offerStock} data-available={offer.in_stock === true}>
+                    {offer.in_stock === true && <span className={styles.availabilityDot} />}
+                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}
+                  </span>
                 </div>
               )) : <p className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</p>}
             </section>

@@ -18,7 +18,6 @@
   justify-content: flex-start;
   gap: 8px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--border, #e8ebef);
   background: var(--surface, #fff);
 }
 
@@ -164,6 +163,18 @@
   font-size: 13px;
 }
 
+.checked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.refreshIcon {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+}
+
 .trackButton {
   width: 100%;
   min-height: 48px;
@@ -199,9 +210,16 @@
 
 .offer {
   display: grid;
-  gap: 7px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
   padding: 13px 0;
   border-bottom: 1px solid var(--border, #e8ebef);
+}
+
+.offerDetails {
+  display: grid;
+  gap: 7px;
 }
 
 .offerAddress {
@@ -210,18 +228,19 @@
   font-weight: 600;
 }
 
-.offerInfo {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.offerPrice,
+.offerStock {
   color: var(--text-muted, #737b88);
   font-size: 13px;
 }
 
-.offerAvailable {
+.offerStock {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.offerStock[data-available="true"] {
   color: #21874f;
 }
 
