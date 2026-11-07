@@ -1,3 +1,4 @@
+import Loading from "../../components/Loading/Loading"
 import { useAuth } from "../../features/auth/AuthProvider"
 import styles from "./ProfilePage.module.css"
 
@@ -8,7 +9,7 @@ export default function ProfilePage() {
     : ""
 
   return (
-    <>
+    <div className={styles.page}>
       <header>
         <div className="page-title page-title--centered" role="heading" aria-level={1}>Профиль</div>
       </header>
@@ -44,19 +45,15 @@ export default function ProfilePage() {
         )}
 
         {(status === "error" || status === "reconnecting") && (
-          <div className={styles.connection} role="status" aria-live="polite">
-            <span className={styles.spinner} aria-hidden="true" />
-            <p className={styles.message}>
-              {status === "reconnecting" ? "Ждём ответа сервера…" : "Не удалось войти. Попробуйте ещё раз."}
-            </p>
+          <Loading message={status === "reconnecting" ? "Ждём ответа сервера…" : "Не удалось войти. Попробуйте ещё раз."}>
             {status === "error" && (
               <button className={styles.retry} type="button" onClick={() => void retry()}>
                 Повторить
               </button>
             )}
-          </div>
+          </Loading>
         )}
       </section>
-    </>
+    </div>
   )
 }

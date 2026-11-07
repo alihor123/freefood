@@ -17,6 +17,7 @@ const productSchema = z.object({
   current_price: nullableNumber,
   previous_price: nullableNumber,
   discount_percent: nullableNumber,
+  in_stock: z.boolean().nullable(),
   price_location_address: z.string().nullable()
 })
 
@@ -38,6 +39,7 @@ export type Store = z.infer<typeof storeSchema>
 
 let catalogRequest: ReturnType<typeof fetchCatalog> | null = null
 
+// Переиспользуем запрос, если загрузка каталога уже началась.
 export function loadCatalog() {
   if (!catalogRequest) {
     catalogRequest = fetchCatalog().finally(() => {
@@ -47,10 +49,11 @@ export function loadCatalog() {
   return catalogRequest
 }
 
+// Загружаем первую страницу каталога и справочник магазинов.
 async function fetchCatalog() {
   try {
     const [productsResponse, storesResponse] = await Promise.all([
-      Api.fetchGet("/api/products?min_discount_percent=0.01&in_stock=true&sort=discount_desc", {}, false, false),
+      Api.fetchGet("/api/products", {}, false, false),
       Api.fetchGet("/api/stores", {}, false, false)
     ])
     const [products, stores] = await Promise.all([
