@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
-import { Button as AriaButton, ComboBox, Input as AriaInput, ListBox, ListBoxItem, Popover } from "react-aria-components"
+import {
+  Autocomplete, Button as AriaButton, Input as AriaInput, Label, ListBox,
+  ListBoxItem, Popover, SearchField, Select, SelectValue, useFilter
+} from "react-aria-components"
 import logo from "../../assets/logo.svg"
 import magnitLogo from "../../assets/magnit.svg"
 import CloseIcon from "../../assets/icons/close.svg?react"
@@ -22,6 +25,7 @@ const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2
 
 export default function CatalogPage() {
   const navigate = useNavigate()
+  const { contains } = useFilter({ sensitivity: "base" })
   const { trackedProductIds, productRules, isLoading: isTrackingLoading } = useTrackingState()
   const {
     products, stores, categories, filters, isLoading, isLoadingMore,
@@ -30,7 +34,6 @@ export default function CatalogPage() {
   const [isFilterOpen, setIsFilterOpen] = useState(false)
   const [draftFilters, setDraftFilters] = useState<CatalogFilters>(filters)
   const [searchValue, setSearchValue] = useState(filters.search)
-  const [categorySearch, setCategorySearch] = useState("")
   const [trackingProduct, setTrackingProduct] = useState<Product | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
@@ -151,8 +154,6 @@ export default function CatalogPage() {
     return () => window.clearTimeout(timer)
   }, [filters.search, searchValue, scrollPositionRef, setSearch])
 
-  const filteredCategories = categoryList.filter(({ name }) => name.toLocaleLowerCase("ru").includes(categorySearch.toLocaleLowerCase("ru")))
-
   return (
     <div className={styles.page}>
       <div className={styles.heading}>
@@ -220,10 +221,32 @@ export default function CatalogPage() {
       <BottomSheet open={isFilterOpen} onOpenChange={setIsFilterOpen} title="Фильтры">
         <div className={styles.filters}>
           <fieldset className={styles.filterGroup}><legend>Магазины</legend>{stores.map((store) => <label className={styles.checkbox} key={store.id}><input type="checkbox" checked={draftFilters.storeIds.includes(store.id)} onChange={() => changeStore(store.id)} />{store.name.toLocaleLowerCase("ru").includes("магнит") ? <img className={styles.storeLogo} src={magnitLogo} alt="" /> : null}{store.name}</label>)}</fieldset>
-          <div className={styles.filterGroup}><span>Категория</span><ComboBox className={styles.categoryCombo} aria-label="Категория" inputValue={categorySearch} onInputChange={setCategorySearch} selectedKey={draftFilters.categoryId === null ? "all" : String(draftFilters.categoryId)} onSelectionChange={(key) => setDraftFilters((current) => ({ ...current, categoryId: key === "all" || key === null ? null : Number(key) }))}>
-            <div className={styles.categoryControl}><AriaInput className={styles.categorySearch} placeholder={categoryList.find(({ id }) => id === draftFilters.categoryId)?.name ?? "Все категории"} /><AriaButton className={styles.categoryArrow} aria-label="Показать категории"><ChevronDown aria-hidden="true" /></AriaButton></div>
-            <Popover placement="bottom" className={styles.categoryMenu}><ListBox className={styles.categoryOptions} aria-label="Категории"><ListBoxItem id="all" textValue="Все категории">Все категории</ListBoxItem>{filteredCategories.map((category) => <ListBoxItem key={category.id} id={String(category.id)} textValue={category.name}>{category.name}</ListBoxItem>)}</ListBox></Popover>
-          </ComboBox></div>
+          <Select
+            className={styles.filterGroup}
+            value={draftFilters.categoryId ?? "all"}
+            onChange={(key) => setDraftFilters((current) => ({ ...current, categoryId: typeof key === "number" ? key : null }))}
+          >
+            <Label>Категория</Label>
+            <AriaButton className={styles.categoryControl}>
+              <SelectValue className={styles.categoryValue} />
+              <ChevronDown className={styles.categoryArrow} aria-hidden="true" />
+            </AriaButton>
+            <Popover placement="bottom" className={styles.categoryMenu}>
+              <Autocomplete filter={contains}>
+                <SearchField aria-label="Поиск по категориям" autoFocus>
+                  <AriaInput className={styles.categorySearch} placeholder="Поиск по категориям" />
+                </SearchField>
+                <ListBox
+                  className={styles.categoryOptions}
+                  aria-label="Категории"
+                  renderEmptyState={() => <div className={styles.categoryEmpty}>Категории не найдены</div>}
+                >
+                  <ListBoxItem id="all">Все категории</ListBoxItem>
+                  {categoryList.map((category) => <ListBoxItem key={category.id} id={category.id}>{category.name}</ListBoxItem>)}
+                </ListBox>
+              </Autocomplete>
+            </Popover>
+          </Select>
           <div className={styles.filterGroup}><DiscountSlider value={draftFilters.minDiscountPercent ?? 0} onChange={(value) => setDraftFilters((current) => ({ ...current, minDiscountPercent: value || null }))} min={0} label="Скидка от" /></div>
           <fieldset className={styles.filterGroup}><legend>Сортировка</legend>{([["discount_desc", "Сначала с большей скидкой"], ["price_asc", "Сначала дешевле"], ["price_desc", "Сначала дороже"], ["recently_checked", "Недавно проверенные"]] as const).map(([value, label]) => <label className={styles.sortOption} key={value}><input type="radio" name="catalog-sort" checked={draftFilters.sort === value} onChange={() => setDraftFilters((current) => ({ ...current, sort: value }))} />{label}</label>)}</fieldset>
           <div className={styles.filterActions}><button type="button" className={styles.resetButton} onClick={reset}>Сбросить</button><button type="button" className={styles.applyButton} onClick={apply}>Показать товары</button></div>

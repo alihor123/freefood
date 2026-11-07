@@ -14,8 +14,8 @@
 }
 
 .logo {
-  width: 42px;
-  height: 42px;
+  width: 50px;
+  height: 50px;
   flex: 0 0 auto;
   object-fit: contain;
 }
@@ -292,27 +292,53 @@
 .categoryControl {
   display: flex;
   min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   border: 1px solid var(--border);
   border-radius: 10px;
+  padding: 0 10px;
   background: var(--surface);
+  color: var(--text-main);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
 }
 
 .categorySearch {
   width: 100%;
   min-width: 0;
-  border: 0;
+  min-height: 38px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
   padding: 0 10px;
   background: transparent;
   color: var(--text-main);
-  font: inherit;
-  font-weight: 400;
-  text-align: left;
+  font-size: 16px;
 }
 
-.categoryArrow { display: grid; width: 42px; flex: 0 0 auto; place-items: center; border: 0; background: transparent; color: var(--text-muted); }
-.categoryArrow svg { width: 20px; height: 20px; }
-.categoryMenu { z-index: 3; width: var(--trigger-width); border: 1px solid var(--border); border-radius: 10px; padding: 6px; background: var(--surface); box-shadow: 0 8px 20px #0002; }
-.categoryOptions { display: flex; max-height: 150px; flex-direction: column; overflow-y: auto; outline: none; }
+.categoryControl[data-focus-visible],
+.categorySearch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.categoryValue { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.categoryArrow { width: 20px; height: 20px; flex: 0 0 20px; color: var(--text-muted); }
+.categoryMenu {
+  display: flex;
+  width: var(--trigger-width);
+  flex-direction: column;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 6px;
+  background: var(--surface);
+  box-shadow: 0 8px 20px #0002;
+}
+.categoryOptions { display: flex; min-height: 0; max-height: 150px; flex-direction: column; overflow-y: auto; outline: none; }
+.categoryEmpty { padding: 9px 8px; color: var(--text-muted); font-size: 14px; }
 .categoryOptions [role="option"] { min-height: 38px; border-radius: 6px; padding: 9px 8px; color: var(--text-main); font-size: 14px; font-weight: 400; }
 .categoryOptions [role="option"][data-focused], .categoryOptions [role="option"][data-selected] { background: color-mix(in srgb, var(--accent, #b82432) 10%, transparent); }
 .sortOption { display: flex; min-height: 36px; align-items: center; gap: 10px; font-weight: 400; }
