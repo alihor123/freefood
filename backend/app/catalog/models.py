@@ -13,9 +13,18 @@ from sqlalchemy import (
     UniqueConstraint,
     true,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.database import Base, UTCDateTime
+
+
+def normalize_search_text(text: str) -> str:
+    """Приводит текст к виду для поиска без учёта регистра и буквы ё.
+
+    LIKE и lower() в SQLite не меняют регистр кириллицы, поэтому название
+    товара заранее сохраняется в нормализованном виде.
+    """
+    return text.casefold().replace("ё", "е")
 
 
 class Store(Base):
@@ -75,6 +84,7 @@ class Product(Base):
     category_id: Mapped[int | None] = mapped_column(Integer)
     external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    search_name: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     image_url: Mapped[str | None] = mapped_column(Text)
     source_url: Mapped[str | None] = mapped_column(Text)
@@ -83,3 +93,9 @@ class Product(Base):
     discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     in_stock: Mapped[bool | None] = mapped_column(Boolean)
     last_checked: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+    @validates("name")
+    def _update_search_name(self, _key: str, name: str) -> str:
+        """Обновляет поисковое название вместе с основным."""
+        self.search_name = normalize_search_text(name)
+        return name

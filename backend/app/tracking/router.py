@@ -2,10 +2,13 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, Path, Query
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
+from app.database import get_db
+from app.tracking import service
 from app.tracking.schemas import (
     TrackingCreate,
     TrackingFilters,
@@ -21,50 +24,42 @@ tracking_router = APIRouter(prefix="/tracking", tags=["Отслеживание"
 @tracking_router.get("", response_model=TrackingListResponse)
 async def get_tracking(
     filters: Annotated[TrackingFilters, Query()],
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> TrackingListResponse:
     """Список правил текущего пользователя."""
-    raise HTTPException(
-        status_code=501,
-        detail="Получение правил отслеживания пока не реализовано.",
-    )
+    return await service.list_rules(filters, user.id, db)
 
 
 @tracking_router.post("", response_model=TrackingRead, status_code=201)
 async def create_tracking(
     payload: TrackingCreate,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> TrackingRead:
     """Создать правило текущего пользователя."""
-    raise HTTPException(
-        status_code=501,
-        detail="Создание правила отслеживания пока не реализовано.",
-    )
+    return await service.create_rule(payload, user.id, db)
 
 
 @tracking_router.get("/{tracking_id}", response_model=TrackingRead)
 async def get_tracking_by_id(
     tracking_id: int = Path(gt=0),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> TrackingRead:
     """Одно правило текущего пользователя."""
-    raise HTTPException(
-        status_code=501,
-        detail="Получение правила отслеживания пока не реализовано.",
-    )
+    return await service.get_rule(tracking_id, user.id, db)
 
 
 @tracking_router.patch("/{tracking_id}", response_model=TrackingRead)
 async def update_tracking(
     payload: TrackingPatch,
     tracking_id: int = Path(gt=0),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> TrackingRead:
     """Обновить порог или активность правила."""
-    raise HTTPException(
-        status_code=501,
-        detail="Изменение правила отслеживания пока не реализовано.",
-    )
+    return await service.update_rule(tracking_id, payload, user.id, db)
 
 
 @tracking_router.delete(
@@ -74,10 +69,8 @@ async def update_tracking(
 )
 async def delete_tracking(
     tracking_id: int = Path(gt=0),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
 ) -> None:
     """Удалить правило текущего пользователя."""
-    raise HTTPException(
-        status_code=501,
-        detail="Удаление правила отслеживания пока не реализовано.",
-    )
+    await service.delete_rule(tracking_id, user.id, db)

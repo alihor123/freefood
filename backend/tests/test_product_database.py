@@ -258,22 +258,23 @@ def test_database_constraints_protect_targets_scope_and_notification_history(
         )
         product_id = db.execute(
             "INSERT INTO products "
-            "(store_id, category_id, external_id, name, current_price_kopecks, "
-            "discount_percent) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (store_id, category_id, "prod-1", "Товар", 1999, 20),
+            "(store_id, category_id, external_id, name, search_name, "
+            "current_price_kopecks, discount_percent) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (store_id, category_id, "prod-1", "Товар", "товар", 1999, 20),
         ).lastrowid
 
         with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
             db.execute(
                 "INSERT INTO products "
-                "(store_id, category_id, external_id, name) "
-                "VALUES (?, ?, ?, ?)",
+                "(store_id, category_id, external_id, name, search_name) "
+                "VALUES (?, ?, ?, ?, ?)",
                 (
                     other_store_id,
                     category_id,
                     "cross-store",
                     "Чужая категория",
+                    "чужая категория",
                 ),
             )
 
@@ -494,8 +495,13 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                 f"INSERT INTO {table} ({columns}) VALUES ({parameters})",
                 tuple(values.values()),
             )
+        # search_name появляется только в следующей ревизии 0006.
         remaining = {
-            name: ", ".join(Base.metadata.tables[name].columns.keys())
+            name: ", ".join(
+                column
+                for column in Base.metadata.tables[name].columns.keys()
+                if column != "search_name"
+            )
             for name in APP_TABLES
         }
         before = {
@@ -503,13 +509,12 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
             for name, columns in remaining.items()
         }
 
-    _run_migration(monkeypatch, database_path)
+    _run_migration(monkeypatch, database_path, "20261025_0005")
     config = Config(str(BACKEND_DIR / "alembic.ini"))
-    for revision in ("head", "20261025_0004", "head"):
+    for revision in ("20261025_0005", "20261025_0004", "20261025_0005"):
         with patch("logging.config.fileConfig"):
-            if revision == "head":
+            if revision == "20261025_0005":
                 command.upgrade(config, revision)
-                command.check(config)
             else:
                 command.downgrade(config, revision)
         with closing(sqlite3.connect(database_path)) as db:
@@ -520,3 +525,33 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
             assert after == before
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+
+def test_search_name_migration_fills_existing_products(tmp_path, monkeypatch):
+    database_path = tmp_path / "search_name.db"
+    _run_migration(monkeypatch, database_path, "20261025_0005")
+    with closing(sqlite3.connect(database_path)) as db, db:
+        db.execute(
+            "INSERT INTO categories (id, store_id, external_id, name) "
+            "VALUES (1, 1, 'cat-1', 'Сладости')"
+        )
+        db.execute(
+            "INSERT INTO products (id, store_id, category_id, external_id, name) "
+            "VALUES (1, 1, 1, 'prod-1', 'Тёмный ШОКОЛАД Ёлка')"
+        )
+
+    _run_migration(monkeypatch, database_path)
+    with closing(sqlite3.connect(database_path)) as db:
+        assert db.execute("SELECT search_name FROM products").fetchone() == (
+            "темный шоколад елка",
+        )
+        columns = db.execute("PRAGMA table_info(products)").fetchall()
+        assert next(column for column in columns if column[1] == "search_name")[3] == 1
+
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    with patch("logging.config.fileConfig"):
+        command.downgrade(config, "20261025_0005")
+    with closing(sqlite3.connect(database_path)) as db:
+        assert db.execute("SELECT name FROM products").fetchone() == (
+            "Тёмный ШОКОЛАД Ёлка",
+        )

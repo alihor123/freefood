@@ -5,6 +5,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.catalog.schemas import CategoryRead, ProductSummary
+
 
 class TrackingFilters(BaseModel):
     """Параметры страницы отслеживаний."""
@@ -18,7 +20,7 @@ class TrackingCreate(BaseModel):
 
     product_id: int | None = Field(default=None, gt=0)
     category_id: int | None = Field(default=None, gt=0)
-    min_discount_percent: Decimal = Field(ge=0, le=100)
+    min_discount_percent: Decimal = Field(gt=0, le=100)
     is_active: bool = True
 
     @model_validator(mode="after")
@@ -34,7 +36,7 @@ class TrackingCreate(BaseModel):
 class TrackingPatch(BaseModel):
     """Порог скидки и состояние правила для изменения."""
 
-    min_discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    min_discount_percent: Decimal | None = Field(default=None, gt=0, le=100)
     is_active: bool | None = None
 
     @model_validator(mode="after")
@@ -53,7 +55,10 @@ class TrackingPatch(BaseModel):
 
 
 class TrackingRead(BaseModel):
-    """Правило с магазином, вычисленным по целевому товару или категории."""
+    """Правило с магазином и данными цели для показа в списке.
+
+    Заполнено ровно одно из полей product или category, в зависимости от цели.
+    """
 
     id: int = Field(gt=0)
     store_id: int = Field(gt=0)
@@ -62,6 +67,8 @@ class TrackingRead(BaseModel):
     min_discount_percent: Decimal = Field(ge=0, le=100)
     is_active: bool
     created_at: datetime
+    product: ProductSummary | None = None
+    category: CategoryRead | None = None
 
     @model_validator(mode="after")
     def validate_target(self) -> "TrackingRead":
@@ -80,3 +87,4 @@ class TrackingListResponse(BaseModel):
     total: int = Field(ge=0)
     page: int = Field(ge=1)
     page_size: int = Field(ge=1)
+    pages: int = Field(ge=0)

@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class CategoryFilters(BaseModel):
@@ -43,6 +43,8 @@ class ProductFilters(BaseModel):
 
 class StoreRead(BaseModel):
     """Магазин, доступный в каталоге."""
+
+    model_config = ConfigDict(from_attributes=True)
 
     id: int = Field(gt=0)
     name: str = Field(min_length=1)

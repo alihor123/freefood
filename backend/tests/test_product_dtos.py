@@ -105,4 +105,4 @@ def test_get_contracts_use_query_parameters_and_reject_invalid_ranges(client):
 
     assert invalid_category.status_code == 422
     assert invalid_range.status_code == 422
-    assert valid_query.status_code == 501
+    assert valid_query.status_code == 200

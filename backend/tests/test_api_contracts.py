@@ -22,7 +22,7 @@ def test_openapi_documents_bearer_auth_and_has_no_logout(client):
         assert any(bearer_name in requirement for requirement in operation["security"])
 
 
-def test_tracking_requires_authentication_before_not_implemented_response(
+def test_tracking_requires_authentication(
     client,
     init_data_factory,
 ):
@@ -40,4 +40,4 @@ def test_tracking_requires_authentication_before_not_implemented_response(
         headers={"Authorization": f"Bearer {login.json()['access_token']}"},
     )
 
-    assert authorized.status_code == 501
+    assert authorized.status_code == 200

@@ -43,9 +43,16 @@ AsyncSessionLocal = async_sessionmaker(engine, expire_on_commit=False)
 
 
 @event.listens_for(engine.sync_engine, "connect")
-def enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
-    """SQLite требует включать внешние ключи отдельно для каждого соединения."""
+def configure_sqlite_connection(dbapi_connection, _connection_record) -> None:
+    """Настраивает каждое новое соединение SQLite.
+
+    Внешние ключи SQLite включает отдельно для каждого соединения. WAL позволяет
+    читать каталог, пока фоновое обновление пишет в БД, а busy_timeout ждёт
+    освобождения блокировки вместо мгновенной ошибки database is locked.
+    """
     dbapi_connection.execute("PRAGMA foreign_keys=ON")
+    dbapi_connection.execute("PRAGMA journal_mode=WAL")
+    dbapi_connection.execute("PRAGMA busy_timeout=5000")
 
 
 async def get_db() -> AsyncIterator[AsyncSession]:

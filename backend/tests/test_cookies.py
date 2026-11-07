@@ -138,7 +138,7 @@ def test_cookiejar_sends_refresh_only_to_refresh_route(
 
     assert me_response.status_code == 200
     assert me_response.json() == login.json()["user"]
-    assert products_response.status_code == 501
+    assert products_response.status_code == 200
     assert refresh_response.status_code == 200
     assert "access_token_cookie" in _request_cookie_names(
         request_cookie_headers, "/api/auth/me"

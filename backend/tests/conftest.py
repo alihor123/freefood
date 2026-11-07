@@ -7,6 +7,8 @@ import secrets
 import sys
 import tempfile
 import time
+from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
 from unittest.mock import patch
@@ -16,7 +18,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -158,6 +160,90 @@ def isolate_database(client: TestClient):
 @pytest.fixture
 def init_data_factory():
     return build_init_data
+
+
+@pytest.fixture
+def login(client: TestClient):
+    """Входит пользователем Telegram и возвращает заголовок с его access."""
+
+    def _login(telegram_id: int = 123456789) -> dict[str, str]:
+        response = client.post(
+            "/api/auth/telegram",
+            json={"init_data": build_init_data(telegram_id=telegram_id)},
+        )
+        assert response.status_code == 200
+        # Cookies проверяются раньше заголовка, поэтому разные пользователи
+        # в одном клиенте различаются только по Bearer.
+        client.cookies.clear()
+        return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+    return _login
+
+
+async def _create_catalog() -> dict[str, int]:
+    async with AsyncSessionLocal() as db:
+        store_id = await db.scalar(
+            select(catalog_models_module.Store.id).where(
+                catalog_models_module.Store.code == "magnit"
+            )
+        )
+        sweets = Category(store_id=store_id, external_id="cat-sweets", name="Сладости")
+        dairy = Category(store_id=store_id, external_id="cat-dairy", name="Молочное")
+        db.add_all([sweets, dairy])
+        await db.flush()
+        products = {
+            "chocolate": Product(
+                store_id=store_id,
+                category_id=sweets.id,
+                external_id="p-1",
+                name="Тёмный ШОКОЛАД 70%",
+                current_price_kopecks=12999,
+                previous_price_kopecks=19999,
+                discount_percent=Decimal("35"),
+                in_stock=True,
+                last_checked=datetime(2026, 11, 7, 10, tzinfo=timezone.utc),
+            ),
+            "candy": Product(
+                store_id=store_id,
+                category_id=sweets.id,
+                external_id="p-2",
+                name="Конфеты_ассорти",
+                current_price_kopecks=35000,
+                discount_percent=Decimal("0"),
+                in_stock=False,
+                last_checked=datetime(2026, 11, 7, 12, tzinfo=timezone.utc),
+            ),
+            "milk": Product(
+                store_id=store_id,
+                category_id=dairy.id,
+                external_id="p-3",
+                name="Молоко 3,2%",
+                current_price_kopecks=8950,
+                previous_price_kopecks=9950,
+                discount_percent=Decimal("10"),
+                in_stock=True,
+            ),
+            "unknown": Product(
+                store_id=store_id,
+                category_id=dairy.id,
+                external_id="p-4",
+                name="Кефир",
+            ),
+        }
+        db.add_all(products.values())
+        await db.commit()
+        return {
+            "store": store_id,
+            "sweets": sweets.id,
+            "dairy": dairy.id,
+            **{name: product.id for name, product in products.items()},
+        }
+
+
+@pytest.fixture
+def catalog(client: TestClient) -> dict[str, int]:
+    """Небольшой каталог Магнита, ID записей доступны по коротким именам."""
+    return client.portal.call(_create_catalog)
 
 
 @pytest.fixture

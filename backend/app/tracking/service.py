@@ -1,0 +1,141 @@
+"""Правила отслеживания текущего пользователя."""
+
+import math
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.catalog.models import Category, Product
+from app.catalog.schemas import CategoryRead
+from app.catalog.service import product_summary
+from app.tracking.models import TrackingRule
+from app.tracking.schemas import (
+    TrackingCreate,
+    TrackingFilters,
+    TrackingListResponse,
+    TrackingPatch,
+    TrackingRead,
+)
+
+
+def _tracking_read(
+    rule: TrackingRule, product: Product | None, category: Category | None
+) -> TrackingRead:
+    """Собирает ответ из правила и его цели, магазин берётся из цели."""
+    target = product if product is not None else category
+    return TrackingRead(
+        id=rule.id,
+        store_id=target.store_id,
+        product_id=rule.product_id,
+        category_id=rule.category_id,
+        min_discount_percent=rule.min_discount_percent,
+        is_active=rule.is_active,
+        created_at=rule.created_at,
+        product=product_summary(product) if product is not None else None,
+        category=(
+            CategoryRead(id=category.id, store_id=category.store_id, name=category.name)
+            if category is not None
+            else None
+        ),
+    )
+
+
+def _rules_with_targets(user_id: int):
+    """Правила пользователя вместе с целью одним запросом, без запроса на строку."""
+    return (
+        select(TrackingRule, Product, Category)
+        .outerjoin(Product, Product.id == TrackingRule.product_id)
+        .outerjoin(Category, Category.id == TrackingRule.category_id)
+        .where(TrackingRule.user_id == user_id)
+    )
+
+
+async def _get_rule_with_target(
+    tracking_id: int, user_id: int, db: AsyncSession
+) -> tuple[TrackingRule, Product | None, Category | None]:
+    """Чужое и несуществующее правило неотличимы для клиента, обоим нужен 404."""
+    row = (
+        await db.execute(
+            _rules_with_targets(user_id).where(TrackingRule.id == tracking_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Правило не найдено")
+    rule, product, category = row
+    return rule, product, category
+
+
+async def list_rules(
+    filters: TrackingFilters, user_id: int, db: AsyncSession
+) -> TrackingListResponse:
+    total = await db.scalar(
+        select(func.count(TrackingRule.id)).where(TrackingRule.user_id == user_id)
+    )
+    rows = (
+        await db.execute(
+            _rules_with_targets(user_id)
+            .order_by(TrackingRule.created_at.desc(), TrackingRule.id.desc())
+            .offset((filters.page - 1) * filters.page_size)
+            .limit(filters.page_size)
+        )
+    ).all()
+    return TrackingListResponse(
+        items=[_tracking_read(*row) for row in rows],
+        total=total,
+        page=filters.page,
+        page_size=filters.page_size,
+        pages=math.ceil(total / filters.page_size),
+    )
+
+
+async def get_rule(tracking_id: int, user_id: int, db: AsyncSession) -> TrackingRead:
+    return _tracking_read(*await _get_rule_with_target(tracking_id, user_id, db))
+
+
+async def create_rule(
+    payload: TrackingCreate, user_id: int, db: AsyncSession
+) -> TrackingRead:
+    """Создаёт правило на существующий товар или категорию."""
+    product = category = None
+    if payload.product_id is not None:
+        product = await db.get(Product, payload.product_id)
+        if product is None:
+            raise HTTPException(status_code=404, detail="Товар не найден")
+    else:
+        category = await db.get(Category, payload.category_id)
+        if category is None:
+            raise HTTPException(status_code=404, detail="Категория не найдена")
+
+    rule = TrackingRule(user_id=user_id, **payload.model_dump())
+    db.add(rule)
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Уникальность пары пользователь и цель проверяет БД.
+        await db.rollback()
+        raise HTTPException(
+            status_code=409, detail="Отслеживание этой цели уже существует"
+        ) from None
+    # Значения из БД, а не из запроса: порог возвращается в едином формате.
+    await db.refresh(rule)
+    return _tracking_read(rule, product, category)
+
+
+async def update_rule(
+    tracking_id: int, payload: TrackingPatch, user_id: int, db: AsyncSession
+) -> TrackingRead:
+    """Меняет порог или активность, цель правила не меняется."""
+    rule, product, category = await _get_rule_with_target(tracking_id, user_id, db)
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(rule, field, value)
+    await db.commit()
+    await db.refresh(rule)
+    return _tracking_read(rule, product, category)
+
+
+async def delete_rule(tracking_id: int, user_id: int, db: AsyncSession) -> None:
+    rule, _, _ = await _get_rule_with_target(tracking_id, user_id, db)
+    await db.delete(rule)
+    await db.commit()
