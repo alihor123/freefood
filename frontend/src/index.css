@@ -33,6 +33,19 @@ body {
   min-height: 100dvh;
 }
 
+.page-title {
+  display: grid;
+  min-height: 44px;
+  align-items: center;
+  font-size: clamp(20px, 6.2vw, 26px);
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.page-title--centered {
+  text-align: center;
+}
+
 button,
 input,
 select,

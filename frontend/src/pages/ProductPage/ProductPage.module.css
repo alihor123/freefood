@@ -1,28 +1,7 @@
 .header {
   display: grid;
-  min-height: 44px;
-  align-items: center;
-  text-align: center;
-}
-
-.withLogo {
-  display: flex;
-  gap: 8px;
-  text-align: left;
-}
-
-.withBack {
   grid-template-columns: 44px minmax(0, 1fr) 44px;
-}
-
-.logo {
-  flex-shrink: 0;
-}
-
-.title {
-  margin: 0;
-  font-size: clamp(20px, 6.2vw, 26px);
-  line-height: 1.2;
+  align-items: center;
 }
 
 .back {
@@ -33,15 +12,15 @@
   color: var(--text-muted);
 }
 
+.back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .arrow {
   width: 12px;
   height: 12px;
   border-bottom: 2px solid currentColor;
   border-left: 2px solid currentColor;
   transform: rotate(45deg);
-}
-
-.back:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
 }

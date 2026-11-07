@@ -1,5 +1,7 @@
-import PageHeader from "../../components/PageHeader/PageHeader"
-
 export default function TrackingPage() {
-  return <PageHeader title="Мои отслеживания" />
+  return (
+    <header>
+      <div className="page-title page-title--centered" role="heading" aria-level={1}>Мои отслеживания</div>
+    </header>
+  )
 }
