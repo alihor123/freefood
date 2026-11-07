@@ -12,6 +12,10 @@ type BottomSheetProps = {
 }
 
 export default function BottomSheet({ open, onOpenChange, title, children, size }: BottomSheetProps) {
+  function closeSheet() {
+    onOpenChange(false)
+  }
+
   return (
     <ModalOverlay
       isOpen={open}
@@ -24,7 +28,7 @@ export default function BottomSheet({ open, onOpenChange, title, children, size 
           <div className={styles.handle} aria-hidden="true" />
           <div className={styles.header}>
             <Heading slot="title" className={styles.title}>{title}</Heading>
-            <Button className={styles.close} aria-label="Закрыть" onPress={() => onOpenChange(false)}>
+            <Button className={styles.close} aria-label="Закрыть" onPress={closeSheet}>
               <CloseIcon className={styles.icon} aria-hidden="true" />
             </Button>
           </div>

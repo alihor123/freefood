@@ -7,7 +7,7 @@ import { telegramWebAppReady, waitForTelegram } from "./services/helpers"
 import "./index.css"
 
 function Main() {
-  useEffect(() => {
+  useEffect(function notifyTelegramWhenReady() {
     void waitForTelegram().then(telegramWebAppReady)
   }, [])
 

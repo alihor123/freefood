@@ -43,7 +43,9 @@ const unavailableListeners = new Set<() => void>()
 // Даёт маршрутам возможность проверить соединение после исчерпания повторов.
 export function subscribeApiUnavailable(listener: () => void) {
   unavailableListeners.add(listener)
-  return () => { unavailableListeners.delete(listener) }
+  return function unsubscribeApiUnavailable() {
+    unavailableListeners.delete(listener)
+  }
 }
 
 function isUnavailable(status: number | "network") {
@@ -59,7 +61,7 @@ function isTimeout(error: unknown) {
 function waitForRetry(delay: number, signal?: AbortSignal | null) {
   signal?.throwIfAborted()
   return new Promise<void>((resolve, reject) => {
-    const abort = () => {
+    function abort() {
       window.clearTimeout(timer)
       reject(signal?.reason)
     }
@@ -161,7 +163,7 @@ export class Api {
   // Параллельные запросы с 401 ждут одно обновление сессии.
   private static fetchRefresh(): Promise<boolean> {
     if (!Api.refreshPromise) {
-      Api.refreshPromise = Api.runRefresh().finally(() => {
+      Api.refreshPromise = Api.runRefresh().finally(function clearRefreshPromise() {
         Api.refreshPromise = null
       })
     }
@@ -183,7 +185,7 @@ export class Api {
       ? slowRequestTimeout
       : requestTimeout
 
-    const fetchResponse = () => {
+    function fetchResponse() {
       const timeoutSignal = AbortSignal.timeout(timeout)
       return fetch(path, {
         ...init,
@@ -192,8 +194,10 @@ export class Api {
         signal: init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
       })
     }
-    const doFetch = () => method === "GET" ? retryGet(fetchResponse, init.signal) : fetchResponse()
-    const fail = (status: number | "network"): never => {
+    async function doFetch() {
+      return method === "GET" ? retryGet(fetchResponse, init.signal) : fetchResponse()
+    }
+    function fail(status: number | "network"): never {
       if (isUnavailable(status) && !path.startsWith("/api/auth/")) {
         unavailableListeners.forEach((listener) => listener())
       }

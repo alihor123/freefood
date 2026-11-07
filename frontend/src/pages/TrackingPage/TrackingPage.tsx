@@ -17,7 +17,7 @@ export default function TrackingPage() {
   const [updatingRuleIds, setUpdatingRuleIds] = useState<Set<number>>(() => new Set())
   const { showToast } = useToast()
 
-  const toggleRule = async (rule: TrackingRule) => {
+  async function toggleRule(rule: TrackingRule) {
     if (updatingRuleIds.has(rule.id)) return
     const nextState = !rule.is_active
     setUpdatingRuleIds((current) => new Set(current).add(rule.id))
@@ -35,7 +35,7 @@ export default function TrackingPage() {
     }
   }
 
-  const edit = (rule: TrackingRule) => {
+  function edit(rule: TrackingRule) {
     setEditingRule(rule)
     setIsEditorOpen(true)
   }

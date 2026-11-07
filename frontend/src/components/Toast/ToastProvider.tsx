@@ -24,7 +24,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const activeToast = useRef<symbol | undefined>(undefined)
 
   // Сбрасывает текущее уведомление вместе с таймером.
-  const closeToast = useCallback(() => {
+  const closeToast = useCallback(function closeToast() {
     window.clearTimeout(closeTimer.current)
     closeTimer.current = undefined
     activeToast.current = undefined
@@ -32,7 +32,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [])
 
   // Новый тост заменяет старый. Постоянный тост не запускает таймер.
-  const showToast = useCallback((nextToast: ToastRequest) => {
+  const showToast = useCallback(function showToast(nextToast: ToastRequest) {
     if ("clear" in nextToast) {
       closeToast()
       return

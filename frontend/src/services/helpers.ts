@@ -34,11 +34,13 @@ declare global {
   }
 }
 
-const webApp = () => window.Telegram?.WebApp
+function webApp() {
+  return window.Telegram?.WebApp
+}
 const browserTestMode = import.meta.env.DEV && import.meta.env.VITE_BROWSER_TEST_MODE === "true"
 
 // Запоминаем параметры запуска, пока SDK или роутер не изменили адрес.
-const launchInitData = (() => {
+const launchInitData = (function getLaunchInitData() {
   try {
     return new URLSearchParams(window.location.hash.slice(1)).get("tgWebAppData") ?? undefined
   }

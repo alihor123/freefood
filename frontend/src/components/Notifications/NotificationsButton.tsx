@@ -35,19 +35,22 @@ export default function NotificationsButton() {
   const [loadVersion, setLoadVersion] = useState(0)
   const userId = user?.id
 
-  useEffect(() => {
+  useEffect(function loadNotificationsOnOpen() {
     if (userId === undefined) return
     const controller = new AbortController()
-    getNotifications(controller.signal)
-      .then((items) => {
-        if (!controller.signal.aborted) setItems(items)
-      })
-      .catch(() => {
+
+    async function loadNotifications() {
+      try {
+        const notifications = await getNotifications(controller.signal)
+        if (!controller.signal.aborted) setItems(notifications)
+      } catch {
         if (!controller.signal.aborted) setFailed(true)
-      })
-      .finally(() => {
+      } finally {
         if (!controller.signal.aborted) setLoading(false)
-      })
+      }
+    }
+
+    void loadNotifications()
     return () => controller.abort()
   }, [loadVersion, userId])
 
@@ -56,6 +59,10 @@ export default function NotificationsButton() {
     setFailed(false)
     setOpen(true)
     setLoadVersion((version) => version + 1)
+  }
+
+  function closeNotifications() {
+    setOpen(false)
   }
 
   return (
@@ -76,7 +83,7 @@ export default function NotificationsButton() {
               {items.map((item) => item.product_id === null
                 ? <div key={item.id} className={styles.item}><NotificationContent notification={item} /></div>
                 : <Link key={item.id} className={styles.item} to={`/products/${item.product_id}`}
-                    state={{ returnTo: location.pathname }} onClick={() => setOpen(false)}>
+                    state={{ returnTo: location.pathname }} onClick={closeNotifications}>
                     <NotificationContent notification={item} />
                     <ChevronIcon className={styles.icon} aria-hidden="true" />
                   </Link>)}

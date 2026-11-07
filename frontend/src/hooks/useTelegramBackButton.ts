@@ -6,14 +6,17 @@ export function useTelegramBackButton(isVisible: boolean, onBack: () => void): b
   const onBackRef = useRef(onBack)
 
   // Свежий колбэк без повторного скрытия и показа кнопки.
-  useEffect(() => {
+  useEffect(function keepLatestBackHandler() {
     onBackRef.current = onBack
   }, [onBack])
 
-  useEffect(() => {
+  useEffect(function syncTelegramBackButton() {
     if (!backButton || !isVisible) return
 
-    const handleBack = () => onBackRef.current()
+    function handleBack() {
+      onBackRef.current()
+    }
+
     backButton.show()
     backButton.onClick(handleBack)
     return () => {

@@ -34,14 +34,14 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
   const { user } = useAuth()
   const { applyRule, removeRule } = useTrackingState()
 
-  useEffect(() => {
+  useEffect(function resetTrackingFormOnOpen() {
     if (open) {
       setSelectedIndex(0)
       setThreshold(rule?.min_discount_percent ?? 10)
     }
   }, [open, rule])
 
-  const save = async () => {
+  async function save() {
     const target = targets[selectedIndex]
     if (!target || isSaving) return
     setIsSaving(true)
@@ -67,7 +67,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
     }
   }
 
-  const remove = async () => {
+  async function remove() {
     if (!rule || isSaving) return
     setIsSaving(true)
     try {

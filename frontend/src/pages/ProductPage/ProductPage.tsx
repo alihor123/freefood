@@ -50,27 +50,29 @@ export default function ProductPage() {
   const isTracked = product !== null && trackedProductIds.has(product.id)
   const hasDiscount = (product?.discount_percent ?? 0) > 0
 
-  useEffect(() => {
+  useEffect(function loadProduct() {
     const controller = new AbortController()
     let active = true
     setStatus("loading")
     setProduct(null)
 
+    async function loadRelatedProductInfo(item: ProductDetail) {
+      const [storesResult, categoriesResult] = await Promise.allSettled([
+        fetchStores(controller.signal),
+        fetchCategories([item.store_id], controller.signal)
+      ])
+      if (!active) return
+      setProduct(item)
+      const stores = storesResult.status === "fulfilled" ? storesResult.value : []
+      const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : []
+      setStoreName(stores.find((store) => store.id === item.store_id)?.name ?? "")
+      setCategoryName(categories.find((category) => category.id === item.category_id)?.name ?? "")
+      setStatus("ready")
+    }
+
     void fetchProduct(productId, controller.signal)
-      .then(async (item) => {
-        const [storesResult, categoriesResult] = await Promise.allSettled([
-          fetchStores(controller.signal),
-          fetchCategories([item.store_id], controller.signal)
-        ])
-        if (!active) return
-        setProduct(item)
-        const stores = storesResult.status === "fulfilled" ? storesResult.value : []
-        const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : []
-        setStoreName(stores.find((store) => store.id === item.store_id)?.name ?? "")
-        setCategoryName(categories.find((category) => category.id === item.category_id)?.name ?? "")
-        setStatus("ready")
-      })
-      .catch((error: unknown) => {
+      .then(loadRelatedProductInfo)
+      .catch(function handleProductLoadError(error: unknown) {
         if (!active || controller.signal.aborted) return
         setStatus(error instanceof ApiError && error.status === 404 ? "not-found" : "error")
       })
@@ -82,7 +84,7 @@ export default function ProductPage() {
   }, [productId])
 
   // Переход из списка закрывает карточку по истории, прямой вход ведёт в каталог.
-  const goBack = () => {
+  function goBack() {
     if (isSafeReturnPath(returnTo)) navigate(-1)
     else navigate("/", { replace: true })
   }

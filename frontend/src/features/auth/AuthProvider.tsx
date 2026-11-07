@@ -60,8 +60,10 @@ async function getSessionUser(): Promise<AuthUser | null> {
 function loadAuth() {
   if (!authRequest) {
     authRequest = getSessionUser()
-      .then<AuthState>((user) => ({ status: user ? "authenticated" : "guest", user, error: null }))
-      .catch((error: unknown): AuthState => {
+      .then<AuthState>(function createAuthState(user) {
+        return { status: user ? "authenticated" : "guest", user, error: null }
+      })
+      .catch(function handleAuthError(error: unknown): AuthState {
         const recoverable = error instanceof ApiError && (
           error.status === "network" || error.status === 502 || error.status === 503 || error.status === 504
         )
@@ -72,7 +74,7 @@ function loadAuth() {
           error: error instanceof ApiError ? error.message : "Не удалось проверить авторизацию"
         }
       })
-      .finally(() => {
+      .finally(function clearAuthRequest() {
         authRequest = null
       })
   }
@@ -82,7 +84,9 @@ function loadAuth() {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(loadingState)
-  const [avatarVersion, setAvatarVersion] = useState(() => Date.now())
+  const [avatarVersion, setAvatarVersion] = useState(function getInitialAvatarVersion() {
+    return Date.now()
+  })
   const stateRef = useRef(state)
   const requestInProgress = useRef(false)
   const retryTimer = useRef<number | null>(null)
@@ -92,7 +96,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { showToast } = useToast()
 
   // Показываем одно уведомление на эпизод: таймерные повторы не должны спамить пользователя.
-  const runAuth = useCallback(async (manual = false) => {
+  const runAuth = useCallback(async function runAuth(manual = false) {
     if (requestInProgress.current) return
     requestInProgress.current = true
     const attempt = ++attemptRef.current
@@ -127,7 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (result.status === "reconnecting") {
       // Новый запрос запускается только после завершения предыдущего, затем выдерживается пауза 5 секунд.
-      retryTimer.current = window.setTimeout(() => {
+      retryTimer.current = window.setTimeout(function retryAuth() {
         retryTimer.current = null
         void runAuth()
       }, 5000)
@@ -135,20 +139,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [showToast])
 
   // Ручной повтор обходит таймер и может снова показать ошибку.
-  const retry = useCallback(async () => {
+  const retry = useCallback(async function retryAuthManually() {
     await runAuth(true)
   }, [runAuth])
 
-  const updateUser = useCallback((user: AuthUser) => {
+  const updateUser = useCallback(function updateAuthenticatedUser(user: AuthUser) {
     const next: AuthState = { status: "authenticated", user, error: null }
     stateRef.current = next
     setState(next)
     setAvatarVersion(Date.now())
   }, [])
 
-  useEffect(() => {
+  useEffect(function initializeAuth() {
     void runAuth()
-    const unsubscribe = subscribeApiUnavailable(() => {
+    const unsubscribe = subscribeApiUnavailable(function handleApiUnavailable() {
       if (stateRef.current.status === "authenticated" || stateRef.current.status === "guest") {
         void runAuth()
       }

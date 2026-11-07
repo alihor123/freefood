@@ -22,7 +22,7 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
   const request = useRef<Promise<void> | null>(null)
   const generation = useRef(0)
 
-  const refreshTrackedProducts = useCallback(() => {
+  const refreshTrackedProducts = useCallback(function refreshTrackedProducts() {
     if (status !== "authenticated") return Promise.resolve()
     if (request.current) return request.current
 
@@ -30,13 +30,13 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
     setIsLoading(true)
     setHasError(false)
     const pending = loadTracking()
-      .then(({ items }) => {
+      .then(function storeTrackingRules({ items }) {
         if (generation.current === currentGeneration) setRules(items)
       })
-      .catch(() => {
+      .catch(function handleTrackingLoadError() {
         if (generation.current === currentGeneration) setHasError(true)
       })
-      .finally(() => {
+      .finally(function finishTrackingLoad() {
         if (generation.current === currentGeneration) setIsLoading(false)
         if (request.current === pending) request.current = null
       })
@@ -44,7 +44,7 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
     return pending
   }, [status])
 
-  const applyRule = useCallback((rule: TrackingRule) => {
+  const applyRule = useCallback(function applyRule(rule: TrackingRule) {
     generation.current += 1
     request.current = null
     setIsLoading(false)
@@ -53,14 +53,14 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
       : [...current, rule])
   }, [])
 
-  const removeRule = useCallback((id: number) => {
+  const removeRule = useCallback(function removeRule(id: number) {
     generation.current += 1
     request.current = null
     setIsLoading(false)
     setRules((current) => current.filter((item) => item.id !== id))
   }, [])
 
-  useEffect(() => {
+  useEffect(function loadRulesForSession() {
     generation.current += 1
     request.current = null
     if (status === "authenticated") void refreshTrackedProducts()
@@ -71,7 +71,7 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshTrackedProducts, status])
 
-  const value = useMemo<TrackingStateValue>(() => {
+  const value = useMemo<TrackingStateValue>(function createTrackingState() {
     const productRules = new Map<number, TrackingRule>()
     const trackedProductIds = new Set<number>()
     for (const rule of rules) {

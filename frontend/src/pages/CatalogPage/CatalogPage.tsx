@@ -44,7 +44,7 @@ export default function CatalogPage() {
   useEffect(() => setSearchValue(filters.search), [filters.search])
   useEffect(() => { void initialize() }, [initialize])
 
-  useLayoutEffect(() => {
+  useLayoutEffect(function restoreCatalogScroll() {
     const root = scrollRef.current
     if (!root) return
 
@@ -54,12 +54,12 @@ export default function CatalogPage() {
   // После успешной страницы разрешаем догрузку, даже если маркер ещё в области видимости.
   useEffect(() => { canLoadAfterEndExitRef.current = true }, [page])
 
-  useEffect(() => {
+  useEffect(function observeEndOfCatalog() {
     const root = scrollRef.current
     const target = endRef.current
     if (!root || !target || isLoading || page >= pages) return
 
-    const observer = new IntersectionObserver((entries) => {
+    function handleEntries(entries: IntersectionObserverEntry[]) {
       for (const entry of entries) {
         if (!entry.isIntersecting) {
           canLoadAfterEndExitRef.current = true
@@ -71,7 +71,9 @@ export default function CatalogPage() {
           void loadNextPage()
         }
       }
-    }, { root, rootMargin: "0px 0px 240px 0px" })
+    }
+
+    const observer = new IntersectionObserver(handleEntries, { root, rootMargin: "0px 0px 240px 0px" })
     observer.observe(target)
     return () => observer.disconnect()
   }, [isLoading, isLoadingMore, page, pages, loadNextPage])
@@ -87,7 +89,7 @@ export default function CatalogPage() {
     trackingTargets.push({ type: "category", id: trackingCategory.id, name: trackingCategory.name, storeName: storeNames.get(trackingCategory.store_id) })
   }
 
-  const submitSearch = (event: React.FormEvent<HTMLFormElement>) => {
+  function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     scrollPositionRef.current = 0
@@ -96,7 +98,18 @@ export default function CatalogPage() {
     void setSearch(searchValue.trim())
   }
 
-  const changeStore = (storeId: number) => {
+  function changeSearch(event: React.ChangeEvent<HTMLInputElement>) {
+    cancelCurrentRequest()
+    searchRequestCancelledRef.current = true
+    setSearchValue(event.target.value)
+  }
+
+  function openFilters() {
+    setDraftFilters(filters)
+    setIsFilterOpen(true)
+  }
+
+  function changeStore(storeId: number) {
     setDraftFilters((current) => {
       const storeIds = current.storeIds.includes(storeId)
         ? current.storeIds.filter((id) => id !== storeId)
@@ -110,7 +123,7 @@ export default function CatalogPage() {
     })
   }
 
-  const apply = () => {
+  function apply() {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     scrollPositionRef.current = 0
     canLoadAfterEndExitRef.current = true
@@ -118,7 +131,7 @@ export default function CatalogPage() {
     setIsFilterOpen(false)
   }
 
-  const reset = () => {
+  function reset() {
     setDraftFilters(defaultCatalogFilters)
     setSearchValue("")
     if (scrollRef.current) scrollRef.current.scrollTop = 0
@@ -128,7 +141,7 @@ export default function CatalogPage() {
     setIsFilterOpen(false)
   }
 
-  const clearSearch = () => {
+  function clearSearch() {
     setSearchValue("")
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     scrollPositionRef.current = 0
@@ -137,8 +150,8 @@ export default function CatalogPage() {
     void setSearch("")
   }
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
+  useEffect(function scheduleCatalogSearch() {
+    function runSearchDebounce() {
       if (searchValue.trim() !== filters.search) {
         if (scrollRef.current) scrollRef.current.scrollTop = 0
         scrollPositionRef.current = 0
@@ -150,7 +163,9 @@ export default function CatalogPage() {
         searchRequestCancelledRef.current = false
         void setSearch(searchValue.trim())
       }
-    }, 200)
+    }
+
+    const timer = window.setTimeout(runSearchDebounce, 200)
     return () => window.clearTimeout(timer)
   }, [filters.search, searchValue, scrollPositionRef, setSearch])
 
@@ -163,19 +178,12 @@ export default function CatalogPage() {
             <button type="submit" className={styles.clearSearch} aria-label="Найти">
               <SearchIcon className={styles.searchIcon} aria-hidden="true" />
             </button>
-            <input value={searchValue} onChange={(event) => {
-              cancelCurrentRequest()
-              searchRequestCancelledRef.current = true
-              setSearchValue(event.target.value)
-            }} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} />
+            <input value={searchValue} onChange={changeSearch} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} />
             {searchValue && <button type="button" className={styles.clearSearch} onClick={clearSearch} aria-label="Очистить поиск">
               <CloseIcon className={styles.searchIcon} aria-hidden="true" />
             </button>}
           </form>
-          <button className={styles.filterButton} type="button" onClick={() => {
-            setDraftFilters(filters)
-            setIsFilterOpen(true)
-          }} aria-label="Открыть фильтры">
+          <button className={styles.filterButton} type="button" onClick={openFilters} aria-label="Открыть фильтры">
             <FilterIcon aria-hidden="true" />
           </button>
         </div>
@@ -233,7 +241,7 @@ export default function CatalogPage() {
             </AriaButton>
             <Popover placement="bottom" className={styles.categoryMenu}>
               <Autocomplete filter={contains}>
-                <SearchField aria-label="Поиск по категориям" autoFocus>
+                <SearchField aria-label="Поиск по категориям">
                   <AriaInput className={styles.categorySearch} placeholder="Поиск по категориям" />
                 </SearchField>
                 <ListBox

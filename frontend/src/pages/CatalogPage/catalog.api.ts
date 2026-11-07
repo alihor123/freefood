@@ -2,12 +2,14 @@ import { z } from "zod"
 import { Api } from "../../services/api"
 import { parseApiResponse, throwApiResponseError } from "../../services/response"
 
-export const nullableNumber = z.preprocess((value) => {
+function preprocessNullableNumber(value: unknown) {
   if (value === null || value === undefined) return value
   if (typeof value === "number") return value
   if (typeof value === "string" && value.trim() !== "") return Number(value)
   return value
-}, z.number().finite().nullable())
+}
+
+export const nullableNumber = z.preprocess(preprocessNullableNumber, z.number().finite().nullable())
 
 export const productSchema = z.object({
   id: z.number(),
