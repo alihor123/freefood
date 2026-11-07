@@ -2,7 +2,7 @@ import { useAuth } from "../../features/auth/AuthProvider"
 import styles from "./ProfilePage.module.css"
 
 export default function ProfilePage() {
-  const { status, user, retry, error } = useAuth()
+  const { status, user, retry } = useAuth()
   const displayName = user
     ? [user.first_name, user.last_name].filter(Boolean).join(" ")
     : ""
@@ -15,9 +15,12 @@ export default function ProfilePage() {
 
       <section className={styles.content} aria-label="Профиль пользователя">
         {status === "loading" && (
-          <p className={styles.message} role="status" aria-live="polite">
-            Загружаем профиль…
-          </p>
+          <div className={styles.loading} role="status" aria-label="Загружаем профиль" aria-busy="true">
+            <div className={styles.skeleton} aria-hidden="true">
+              <div className={styles.skeletonName} />
+              <div className={styles.skeletonDetails} />
+            </div>
+          </div>
         )}
 
         {status === "authenticated" && user && (
@@ -40,12 +43,17 @@ export default function ProfilePage() {
           </div>
         )}
 
-        {status === "error" && (
-          <div className={styles.error} role="alert">
-            <p>{error || "Не удалось загрузить профиль."}</p>
-            <button className={styles.retry} type="button" onClick={() => void retry()}>
-              Повторить
-            </button>
+        {(status === "error" || status === "reconnecting") && (
+          <div className={styles.connection} role="status" aria-live="polite">
+            <span className={styles.spinner} aria-hidden="true" />
+            <p className={styles.message}>
+              {status === "reconnecting" ? "Ждём ответа сервера…" : "Не удалось войти. Попробуйте ещё раз."}
+            </p>
+            {status === "error" && (
+              <button className={styles.retry} type="button" onClick={() => void retry()}>
+                Повторить
+              </button>
+            )}
           </div>
         )}
       </section>

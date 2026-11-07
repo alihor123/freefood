@@ -30,6 +30,7 @@ const defaultErrors: Errors = {
   422: "Не удалось обработать отправленные данные",
   429: "Слишком много запросов. Попробуйте немного позже",
   500: "На сервере произошла ошибка. Попробуйте позже",
+  502: "Не удалось связаться с сервером. Ждём восстановления соединения",
   503: "Сервис временно недоступен. Попробуйте позже",
   504: "Сервер не ответил вовремя. Попробуйте позже",
 }
@@ -41,6 +42,7 @@ export class Api {
   private static refreshPromise: Promise<boolean> | null = null
   private static deviceId: string | undefined
 
+  // Добавляет сообщения конкретного запроса к общим текстам ошибок.
   private static getErrorMessage(
     status: number | "network",
     errors: Errors = {},
@@ -50,6 +52,7 @@ export class Api {
     return messages[status as keyof Errors] ?? messages.default ?? defaultErrors.default!
   }
 
+  // Переиспользует UUID устройства для входа с того же браузера.
   public static getDeviceId(): string {
     if (Api.deviceId) return Api.deviceId
 
@@ -69,6 +72,7 @@ export class Api {
     return Api.deviceId
   }
 
+  // Запасной UUID для окружений, где нет crypto.randomUUID.
   private static generateFallbackUuid(): string {
     return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
       const random = Math.floor(Math.random() * 16)
@@ -77,6 +81,7 @@ export class Api {
     })
   }
 
+  // Для FormData браузер сам добавляет Content-Type с границей частей.
   private static getHeaders(requestType: "json" | "file" = "json"): Record<string, string> {
     const headers: Record<string, string> = {
       "X-Device-Id": Api.getDeviceId()
@@ -89,6 +94,7 @@ export class Api {
     return headers
   }
 
+  // Отправляет refresh cookie и отличает истёкшую сессию от сбоя сервера.
   private static async runRefresh(): Promise<boolean> {
     const response = await fetch("/api/auth/refresh", {
       method: "POST",
@@ -102,6 +108,7 @@ export class Api {
     return true
   }
 
+  // Параллельные запросы с 401 ждут одно обновление сессии.
   private static fetchRefresh(): Promise<boolean> {
     if (!Api.refreshPromise) {
       Api.refreshPromise = Api.runRefresh().finally(() => {
@@ -112,6 +119,7 @@ export class Api {
     return Api.refreshPromise
   }
 
+  // Отправляет запрос с cookies, таймаутом и одним повтором после обновления сессии.
   private static async request(
     path: string,
     init: RequestInit,
@@ -159,6 +167,7 @@ export class Api {
     return response
   }
 
+  // Запрашивает данные без тела.
   static async fetchGet(
     path: string,
     errors: Errors = {},
@@ -168,6 +177,7 @@ export class Api {
     return Api.request(path, { method: "GET" }, errors, errorsReplace, withAuth)
   }
 
+  // Отправляет JSON через POST.
   static async fetchPost(
     path: string,
     body: unknown,
@@ -181,6 +191,7 @@ export class Api {
     }, errors, errorsReplace, withAuth)
   }
 
+  // Отправляет файлы и поля через FormData.
   static async fetchPostFile(
     path: string,
     body: FormData,
@@ -191,6 +202,7 @@ export class Api {
     return Api.request(path, { method: "POST", body }, errors, errorsReplace, withAuth, "file")
   }
 
+  // Удаляет ресурс по его адресу.
   static async fetchDelete(
     path: string,
     errors: Errors = {},
@@ -200,6 +212,7 @@ export class Api {
     return Api.request(path, { method: "DELETE" }, errors, errorsReplace, withAuth)
   }
 
+  // Отправляет полную замену ресурса.
   static async fetchPut(
     path: string,
     body: unknown,
@@ -213,6 +226,7 @@ export class Api {
     }, errors, errorsReplace, withAuth)
   }
 
+  // Отправляет только изменённые поля ресурса.
   static async fetchPatch(
     path: string,
     body: unknown,

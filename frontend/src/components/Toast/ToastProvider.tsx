@@ -6,10 +6,11 @@ type Toast = {
   message: string
   type?: "neutral" | "success" | "error"
   duration?: number
+  persistent?: boolean
 }
 
 type ToastContextValue = {
-  showToast: (toast: Toast) => void
+  showToast: (toast: Toast) => () => void
   closeToast: () => void
 }
 
@@ -18,17 +19,30 @@ const ToastContext = createContext<ToastContextValue | null>(null)
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<Toast | null>(null)
   const closeTimer = useRef<number | undefined>(undefined)
+  const activeToast = useRef<symbol | undefined>(undefined)
 
+  // Сбрасывает текущее уведомление вместе с таймером.
   const closeToast = useCallback(() => {
     window.clearTimeout(closeTimer.current)
+    closeTimer.current = undefined
+    activeToast.current = undefined
     setToast(null)
   }, [])
 
+  // Новый тост заменяет старый. Постоянный тост не запускает таймер.
   const showToast = useCallback((nextToast: Toast) => {
-    // Предыдущее уведомление не должно закрыть новое своим таймером.
     window.clearTimeout(closeTimer.current)
+    const id = Symbol()
+    activeToast.current = id
     setToast(nextToast)
-    closeTimer.current = window.setTimeout(closeToast, nextToast.duration ?? 3000)
+    closeTimer.current = nextToast.persistent
+      ? undefined
+      : window.setTimeout(closeToast, nextToast.duration ?? 3000)
+
+    // Закрываем только это уведомление, если его ещё не заменило другое.
+    return () => {
+      if (activeToast.current === id) closeToast()
+    }
   }, [closeToast])
 
   useEffect(() => () => window.clearTimeout(closeTimer.current), [])

@@ -13,6 +13,7 @@
   --text-accent: #008043;
   --border: #e6e9ec;
   --surface: #fff;
+  --skeleton-base: #e9edf0;
 }
 
 * {

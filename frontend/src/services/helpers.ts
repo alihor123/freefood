@@ -60,6 +60,7 @@ export function getTelegramInitData(): string | undefined {
   return undefined
 }
 
+// Отделяет настоящий WebApp от браузерного тестового режима.
 // Тестовый initData не включает нативные функции Telegram в браузере.
 export function isTelegramWebApp(): boolean {
   return Boolean(webApp()?.initData)
@@ -122,11 +123,13 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
+// Проверяет поддержку обоих способов загрузки до показа действия пользователю.
 export function canDownloadFile(): boolean {
   if (isTelegramWebApp() && typeof webApp()?.downloadFile === "function") return true
   return typeof HTMLAnchorElement !== "undefined" && "download" in HTMLAnchorElement.prototype
 }
 
+// Использует загрузчик Telegram, а в обычном браузере временную ссылку.
 export function downloadFile(url: string, fileName: string) {
   const absoluteUrl = new URL(url, window.location.origin).href
   const app = webApp()
@@ -147,6 +150,7 @@ export function telegramWebAppReady() {
   webApp()?.ready?.()
 }
 
+// Даёт скрипту Telegram время загрузиться до вызова ready().
 export function waitForTelegram(timeoutMs = 1500): Promise<void> {
   if (webApp()) return Promise.resolve()
   return new Promise((resolve) => {

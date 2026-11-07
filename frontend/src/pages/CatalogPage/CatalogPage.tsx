@@ -59,7 +59,24 @@ export default function CatalogPage() {
           Товары со скидкой
         </div>
 
-        {isLoading && <p className={styles.message} role="status">Загружаем товары…</p>}
+        {isLoading && (
+          <>
+            <p className={styles.loadingStatus} role="status">Загружаем товары…</p>
+            {/* Карточки скелетона скрыты от скринридера: состояние уже озвучивает role=status. */}
+            <div className={styles.grid} aria-hidden="true">
+              {Array.from({ length: 8 }, (_, index) => (
+                <article className={styles.card} key={index}>
+                  <div className={`${styles.imageFrame} ${styles.skeletonImage}`} />
+                  <div className={styles.details}>
+                    <div className={`${styles.skeletonLine} ${styles.skeletonName}`} />
+                    <div className={`${styles.skeletonLine} ${styles.skeletonPrice}`} />
+                    <div className={`${styles.skeletonLine} ${styles.skeletonStore}`} />
+                  </div>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
 
         {!isLoading && error && (
           <div className={styles.message} role="alert">

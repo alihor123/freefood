@@ -564,12 +564,12 @@ def test_telegram_login_rejects_invalid_init_data(
     assert client.portal.call(_count_users) == 0
 
 
-def test_disabling_age_check_still_requires_valid_signed_data(
+def test_dev_mode_accepts_stale_data_but_keeps_other_init_data_checks(
     client,
     init_data_factory,
     monkeypatch,
 ):
-    monkeypatch.setattr(settings, "TELEGRAM_CHECK_INIT_DATA_AGE", False)
+    monkeypatch.setattr(settings, "DEV_MODE", True)
 
     old_but_signed = client.post(
         "/api/auth/telegram",
@@ -582,6 +582,12 @@ def test_disabling_age_check_still_requires_valid_signed_data(
         json={"init_data": init_data_factory(auth_date="not-a-date")},
     )
     assert malformed_date.status_code == 401
+
+    future_date = client.post(
+        "/api/auth/telegram",
+        json={"init_data": init_data_factory(auth_date=int(time.time()) + 90)},
+    )
+    assert future_date.status_code == 401
 
     bad_signature = init_data_factory(auth_date=1)
     hash_start = bad_signature.index("hash=") + len("hash=")

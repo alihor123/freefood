@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     JWT_COOKIE_SECURE: bool = True
     JWT_COOKIE_SAMESITE: str = "lax"
 
-    TELEGRAM_CHECK_INIT_DATA_AGE: bool = True
+    DEV_MODE: bool = False
     TELEGRAM_INIT_DATA_TTL_SECONDS: int = 300
     TELEGRAM_CLOCK_SKEW_SECONDS: int = 30
 

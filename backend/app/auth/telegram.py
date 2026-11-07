@@ -47,12 +47,13 @@ def verify_telegram_init_data(
     auth_date = int(auth_date_value)
     if auth_date <= 0:
         return None
-    if settings.TELEGRAM_CHECK_INIT_DATA_AGE:
-        now = int(time.time())
-        if auth_date < now - settings.TELEGRAM_INIT_DATA_TTL_SECONDS:
-            return None
-        if auth_date > now + settings.TELEGRAM_CLOCK_SKEW_SECONDS:
-            return None
+    now = int(time.time())
+    # В DEV_MODE пропускаем только срок действия старых данных.
+    if not settings.DEV_MODE and auth_date < now - settings.TELEGRAM_INIT_DATA_TTL_SECONDS:
+        return None
+    # Данные из будущего отклоняем в любом режиме.
+    if auth_date > now + settings.TELEGRAM_CLOCK_SKEW_SECONDS:
+        return None
 
     try:
         telegram_user = json.loads(data.get("user", ""))

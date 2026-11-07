@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import { isTelegramWebApp } from "../services/telegram"
+import { isTelegramWebApp } from "../services/helpers"
 
 export function useTelegramBackButton(isVisible: boolean, onBack: () => void): boolean {
   const backButton = isTelegramWebApp() ? window.Telegram?.WebApp?.BackButton : undefined

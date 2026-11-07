@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client"
 import RootRouter from "./RootRouter"
 import { ToastProvider } from "./components/Toast/ToastProvider"
 import { AuthProvider } from "./features/auth/AuthProvider"
-import { telegramWebAppReady, waitForTelegram } from "./services/telegram"
+import { telegramWebAppReady, waitForTelegram } from "./services/helpers"
 import "./index.css"
 
 function Main() {

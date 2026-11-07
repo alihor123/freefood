@@ -1,9 +1,11 @@
 .content {
+  width: 100%;
   padding-top: 16px;
 }
 
 .card,
-.error {
+.skeleton {
+  width: 100%;
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -26,22 +28,57 @@
   overflow-wrap: anywhere;
 }
 
-.message {
+.loading {
+  width: 100%;
+}
+
+.skeleton {
+  display: grid;
+  gap: 12px;
+}
+
+.skeletonName,
+.skeletonDetails {
+  height: 18px;
+  border-radius: 6px;
+  background: var(--skeleton-base);
+}
+
+.skeletonName {
+  width: 48%;
+}
+
+.skeletonDetails {
+  width: 36%;
+  height: 14px;
+}
+
+.connection {
+  display: flex;
+  min-height: 180px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   text-align: center;
 }
 
-.error {
-  color: #a12622;
+.message {
+  margin: 0;
 }
 
-.error p {
-  margin: 0;
-  line-height: 1.5;
+.spinner {
+  width: 28px;
+  height: 28px;
+  border: 3px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
 }
 
 .retry {
   min-height: 44px;
-  margin-top: 12px;
+  margin-top: 4px;
   padding: 0 16px;
   border: 0;
   border-radius: 10px;
@@ -53,4 +90,16 @@
 .retry:focus-visible {
   outline: 2px solid var(--text-accent);
   outline-offset: 2px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 1.6s;
+  }
 }

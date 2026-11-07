@@ -42,12 +42,44 @@
   background: var(--surface);
 }
 
+.skeletonLine {
+  background: var(--skeleton-base);
+  height: 14px;
+  border-radius: 4px;
+}
+
+.skeletonName {
+  width: 88%;
+  height: 36px;
+}
+
+.skeletonPrice {
+  width: 58%;
+}
+
+.skeletonStore {
+  width: 42%;
+}
+
+.loadingStatus {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .imageFrame {
   display: grid;
   height: 150px;
   place-items: center;
   overflow: hidden;
   background: #f4f5f6;
+}
+
+.imageFrame.skeletonImage {
+  background: var(--skeleton-base);
 }
 
 .productImage {
