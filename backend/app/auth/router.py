@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
@@ -64,6 +64,24 @@ async def refresh(
 async def me(user: User = Depends(get_current_user)) -> User:
     """Возвращает профиль текущей сессии."""
     return user
+
+
+@auth_router.get("/avatar")
+async def avatar(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Возвращает аватар текущего пользователя, если он есть."""
+    if user.avatar_content_type is None:
+        raise HTTPException(status_code=404, detail="Аватар не найден")
+    await db.refresh(user, ["avatar_bytes"])
+    if user.avatar_bytes is None:
+        raise HTTPException(status_code=404, detail="Аватар не найден")
+    return Response(
+        content=user.avatar_bytes,
+        media_type=user.avatar_content_type,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @auth_router.patch("/me", response_model=UserDTO)

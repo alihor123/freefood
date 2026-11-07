@@ -1,14 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
+import { Button as AriaButton, ComboBox, Input as AriaInput, ListBox, ListBoxItem, Popover } from "react-aria-components"
 import logo from "../../assets/logo.svg"
+import magnitLogo from "../../assets/magnit.svg"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import FilterIcon from "../../assets/icons/filter.svg?react"
 import SearchIcon from "../../assets/icons/search.svg?react"
+import ChevronRight from "../../assets/icons/chevron-right.svg?react"
+import ChevronDown from "../../assets/icons/chevron-down.svg?react"
 import BottomLoader from "../../components/Loading/BottomLoader"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
-import NotificationsButton from "../../components/Notifications/NotificationsButton"
+import PageHeader from "../../components/PageHeader/PageHeader"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
+import { useTrackingState } from "../../features/tracking/TrackingState"
 import { defaultCatalogFilters, useCatalog } from "./CatalogContext"
 import type { CatalogFilters } from "./catalog.api"
 import type { Product } from "./catalog.api"
@@ -18,17 +23,20 @@ const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2
 
 export default function CatalogPage() {
   const navigate = useNavigate()
+  const { trackedProductIds, productRules, isLoading: isTrackingLoading } = useTrackingState()
   const {
     products, stores, categories, filters, isLoading, isLoadingMore,
-    loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize
+    loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize, cancelCurrentRequest
   } = useCatalog()
   const [isFilterOpen, setIsFilterOpen] = useState(false)
   const [draftFilters, setDraftFilters] = useState<CatalogFilters>(filters)
   const [searchValue, setSearchValue] = useState(filters.search)
+  const [categorySearch, setCategorySearch] = useState("")
   const [trackingProduct, setTrackingProduct] = useState<Product | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const canLoadAfterEndExitRef = useRef(true)
+  const searchRequestCancelledRef = useRef(false)
 
   useEffect(() => setDraftFilters(filters), [filters])
   useEffect(() => setSearchValue(filters.search), [filters.search])
@@ -82,6 +90,7 @@ export default function CatalogPage() {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     scrollPositionRef.current = 0
     canLoadAfterEndExitRef.current = true
+    searchRequestCancelledRef.current = false
     void setSearch(searchValue.trim())
   }
 
@@ -122,38 +131,51 @@ export default function CatalogPage() {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
     scrollPositionRef.current = 0
     canLoadAfterEndExitRef.current = true
+    searchRequestCancelledRef.current = false
     void setSearch("")
   }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (searchValue.trim() !== filters.search) {
+        if (scrollRef.current) scrollRef.current.scrollTop = 0
+        scrollPositionRef.current = 0
+        canLoadAfterEndExitRef.current = true
+        searchRequestCancelledRef.current = false
+        void setSearch(searchValue.trim())
+      }
+      else if (searchRequestCancelledRef.current) {
+        searchRequestCancelledRef.current = false
+        void setSearch(searchValue.trim())
+      }
+    }, 200)
+    return () => window.clearTimeout(timer)
+  }, [filters.search, searchValue, scrollPositionRef, setSearch])
+
+  const filteredCategories = categoryList.filter(({ name }) => name.toLocaleLowerCase("ru").includes(categorySearch.toLocaleLowerCase("ru")))
 
   return (
     <div className={styles.page}>
       <div className={styles.heading}>
-        <header className={styles.header}>
-          <img className={styles.logo} src={logo} alt="" />
-          <div className={styles.brand} role="heading" aria-level={1}>Продукты Даром</div>
-          <NotificationsButton />
-        </header>
+        <PageHeader title="Продукты Даром" brand leading={<img className={styles.logo} src={logo} alt="" />} />
         <form className={styles.search} onSubmit={submitSearch} role="search">
           <button type="submit" className={styles.clearSearch} aria-label="Найти">
             <SearchIcon className={styles.searchIcon} aria-hidden="true" />
           </button>
-          <input value={searchValue} onChange={(event) => setSearchValue(event.target.value)} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} />
+          <input value={searchValue} onChange={(event) => { cancelCurrentRequest(); searchRequestCancelledRef.current = true; setSearchValue(event.target.value) }} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} />
           {searchValue && <button type="button" className={styles.clearSearch} onClick={clearSearch} aria-label="Очистить поиск">
             <CloseIcon className={styles.searchIcon} aria-hidden="true" />
           </button>}
-        </form>
-        <div className={styles.titleRow}>
-          <div className={styles.sectionTitle} id="catalog-title" role="heading" aria-level={2}>Каталог</div>
           <button className={styles.filterButton} type="button" onClick={() => {
             setDraftFilters(filters)
             setIsFilterOpen(true)
           }} aria-label="Открыть фильтры">
             <FilterIcon aria-hidden="true" />
           </button>
-        </div>
+        </form>
       </div>
 
-      <section className={styles.catalogBody} ref={scrollRef} onScroll={(event) => { scrollPositionRef.current = event.currentTarget.scrollTop }} aria-labelledby="catalog-title">
+      <section className={styles.catalogBody} ref={scrollRef} onScroll={(event) => { scrollPositionRef.current = event.currentTarget.scrollTop }} aria-label="Каталог">
         {isLoading && <div className={styles.grid} aria-label="Загружаем товары" aria-busy="true">
           {Array.from({ length: 8 }, (_, index) => <article className={styles.card} key={index} aria-hidden="true">
             <div className={`${styles.imageFrame} ${styles.skeletonImage}`} />
@@ -179,8 +201,9 @@ export default function CatalogPage() {
                     <div className={styles.store}>{storeName}</div>
                     {product.in_stock === false && <div className={styles.availability}>Нет в наличии</div>}
                   </div>
+                  <ChevronRight className={styles.cardChevron} aria-hidden="true" />
                 </button>
-                <button className={styles.trackButton} type="button" onClick={() => setTrackingProduct(product)}>Отслеживать</button>
+                <button className={`${styles.trackButton} ${trackedProductIds.has(product.id) ? styles.trackedButton : ""}`} type="button" disabled={isTrackingLoading} onClick={() => setTrackingProduct(product)}>{trackedProductIds.has(product.id) ? "Отслеживается" : "Отслеживать"}</button>
               </article>
             })}
           </div>
@@ -192,14 +215,17 @@ export default function CatalogPage() {
 
       <BottomSheet open={isFilterOpen} onOpenChange={setIsFilterOpen} title="Фильтры">
         <div className={styles.filters}>
-          <fieldset className={styles.filterGroup}><legend>Магазины</legend>{stores.map((store) => <label className={styles.checkbox} key={store.id}><input type="checkbox" checked={draftFilters.storeIds.includes(store.id)} onChange={() => changeStore(store.id)} />{store.name}</label>)}</fieldset>
-          <label className={styles.filterGroup}>Категория<select value={draftFilters.categoryId ?? ""} onChange={(event) => setDraftFilters((current) => ({ ...current, categoryId: event.target.value ? Number(event.target.value) : null }))}><option value="">Все категории</option>{categoryList.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+          <fieldset className={styles.filterGroup}><legend>Магазины</legend>{stores.map((store) => <label className={styles.checkbox} key={store.id}><input type="checkbox" checked={draftFilters.storeIds.includes(store.id)} onChange={() => changeStore(store.id)} />{store.name.toLocaleLowerCase("ru").includes("магнит") ? <img className={styles.storeLogo} src={magnitLogo} alt="" /> : null}{store.name}</label>)}</fieldset>
+          <div className={styles.filterGroup}><span>Категория</span><ComboBox className={styles.categoryCombo} aria-label="Категория" inputValue={categorySearch} onInputChange={setCategorySearch} selectedKey={draftFilters.categoryId === null ? "all" : String(draftFilters.categoryId)} onSelectionChange={(key) => setDraftFilters((current) => ({ ...current, categoryId: key === "all" || key === null ? null : Number(key) }))}>
+            <div className={styles.categoryControl}><AriaInput className={styles.categorySearch} placeholder={categoryList.find(({ id }) => id === draftFilters.categoryId)?.name ?? "Все категории"} /><AriaButton className={styles.categoryArrow} aria-label="Показать категории"><ChevronDown aria-hidden="true" /></AriaButton></div>
+            <Popover placement="bottom" className={styles.categoryMenu}><ListBox className={styles.categoryOptions} aria-label="Категории"><ListBoxItem id="all" textValue="Все категории">Все категории</ListBoxItem>{filteredCategories.map((category) => <ListBoxItem key={category.id} id={String(category.id)} textValue={category.name}>{category.name}</ListBoxItem>)}</ListBox></Popover>
+          </ComboBox></div>
           <div className={styles.filterGroup}><DiscountSlider value={draftFilters.minDiscountPercent ?? 0} onChange={(value) => setDraftFilters((current) => ({ ...current, minDiscountPercent: value || null }))} min={0} label="Скидка от" /></div>
-          <label className={styles.filterGroup}>Сортировка<select value={draftFilters.sort} onChange={(event) => setDraftFilters((current) => ({ ...current, sort: event.target.value as CatalogFilters["sort"] }))}><option value="discount_desc">Сначала с большей скидкой</option><option value="price_asc">Сначала дешевле</option><option value="price_desc">Сначала дороже</option><option value="recently_checked">Недавно проверенные</option></select></label>
+          <fieldset className={styles.filterGroup}><legend>Сортировка</legend>{([["discount_desc", "Сначала с большей скидкой"], ["price_asc", "Сначала дешевле"], ["price_desc", "Сначала дороже"], ["recently_checked", "Недавно проверенные"]] as const).map(([value, label]) => <label className={styles.sortOption} key={value}><input type="radio" name="catalog-sort" checked={draftFilters.sort === value} onChange={() => setDraftFilters((current) => ({ ...current, sort: value }))} />{label}</label>)}</fieldset>
           <div className={styles.filterActions}><button type="button" className={styles.resetButton} onClick={reset}>Сбросить</button><button type="button" className={styles.applyButton} onClick={apply}>Показать товары</button></div>
         </div>
       </BottomSheet>
-      <TrackingEditor open={trackingProduct !== null} onOpenChange={(open) => { if (!open) setTrackingProduct(null) }} targets={trackingTargets} />
+      <TrackingEditor open={trackingProduct !== null} onOpenChange={(open) => { if (!open) setTrackingProduct(null) }} targets={trackingTargets} rule={trackingProduct ? productRules.get(trackingProduct.id) : undefined} reactivateOnSave />
     </div>
   )
 }

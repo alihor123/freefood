@@ -24,11 +24,6 @@
   color: var(--surface);
 }
 
-.success {
-  background: #e9f7ef;
-  color: var(--text-accent);
-}
-
 .error {
   background: #ffe8e9;
   color: #98232d;

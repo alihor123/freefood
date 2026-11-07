@@ -14,6 +14,7 @@ type AuthState = {
 }
 
 type AuthContextValue = AuthState & {
+  avatarVersion: number
   retry: () => Promise<void>
   updateUser: (user: AuthUser) => void
 }
@@ -21,26 +22,35 @@ type AuthContextValue = AuthState & {
 const AuthContext = createContext<AuthContextValue | null>(null)
 const loadingState: AuthState = { status: "loading", user: null, error: null }
 let authRequest: Promise<AuthState> | null = null
+let telegramAuthSucceeded = false
 
 // Сначала восстанавливаем сессию, затем пробуем вход по данным Telegram.
 async function getSessionUser(): Promise<AuthUser | null> {
+  let sessionUser: AuthUser | null = null
   try {
     try {
       const response = await Api.fetchGet("/api/auth/me")
-      return await parseApiResponse(response, authUserSchema)
+      sessionUser = await parseApiResponse(response, authUserSchema)
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) throw error
     }
 
     if (!getTelegramInitData()) await waitForTelegram()
     const initData = getTelegramInitData()
-    if (!initData) return null
+    if (!initData || (sessionUser && telegramAuthSucceeded)) return sessionUser
 
-    const response = await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {
-      401: "Данные Telegram недействительны или устарели. Откройте приложение заново через Telegram"
-    }, false, false)
-    const data = await parseApiResponse(response, telegramAuthResponseSchema)
-    return data.user
+    try {
+      const response = await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {
+        401: "Данные Telegram недействительны или устарели. Откройте приложение заново через Telegram"
+      }, false, false)
+      const data = await parseApiResponse(response, telegramAuthResponseSchema)
+      telegramAuthSucceeded = true
+      return data.user
+    } catch (error) {
+      // Устаревшие initData не должны выкидывать пользователя с действующей cookie-сессией.
+      if (sessionUser && error instanceof ApiError && error.status === 401) return sessionUser
+      throw error
+    }
   } catch (error) {
     throwApiResponseError(error)
   }
@@ -72,6 +82,7 @@ function loadAuth() {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(loadingState)
+  const [avatarVersion, setAvatarVersion] = useState(() => Date.now())
   const stateRef = useRef(state)
   const requestInProgress = useRef(false)
   const retryTimer = useRef<number | null>(null)
@@ -132,6 +143,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next: AuthState = { status: "authenticated", user, error: null }
     stateRef.current = next
     setState(next)
+    setAvatarVersion(Date.now())
   }, [])
 
   useEffect(() => {
@@ -153,7 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [runAuth])
 
-  return <AuthContext.Provider value={{ ...state, retry, updateUser }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ ...state, avatarVersion, retry, updateUser }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

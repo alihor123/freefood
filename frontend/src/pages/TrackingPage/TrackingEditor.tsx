@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react"
+import { Radio, RadioGroup } from "react-aria-components"
 import { ApiError } from "../../services/api"
 import { useToast } from "../../components/Toast/ToastProvider"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
 import { useAuth } from "../../features/auth/AuthProvider"
+import { useTrackingState } from "../../features/tracking/TrackingState"
 import { createTracking, deleteTracking, updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
+import magnitLogo from "../../assets/magnit.svg"
 
 export type TrackingTarget = {
   type: "product" | "category"
@@ -20,15 +23,16 @@ type TrackingEditorProps = {
   onOpenChange: (open: boolean) => void
   targets: TrackingTarget[]
   rule?: TrackingRule
-  onSaved?: () => void
+  reactivateOnSave?: boolean
 }
 
-export default function TrackingEditor({ open, onOpenChange, targets, rule, onSaved }: TrackingEditorProps) {
+export default function TrackingEditor({ open, onOpenChange, targets, rule, reactivateOnSave = false }: TrackingEditorProps) {
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [threshold, setThreshold] = useState(rule?.min_discount_percent ?? 10)
   const [isSaving, setIsSaving] = useState(false)
   const { showToast } = useToast()
   const { user } = useAuth()
+  const { applyRule, removeRule } = useTrackingState()
 
   useEffect(() => {
     if (open) {
@@ -42,11 +46,15 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, onSa
     if (!target || isSaving) return
     setIsSaving(true)
     try {
-      if (rule) await updateTracking(rule.id, { min_discount_percent: threshold })
-      else await createTracking(target, threshold)
+      const savedRule = rule
+        ? await updateTracking(rule.id, {
+          min_discount_percent: threshold,
+          ...(reactivateOnSave ? { is_active: true } : {})
+        })
+        : await createTracking(target, threshold)
+      applyRule(savedRule)
       showToast({ message: rule ? "Настройки отслеживания сохранены" : "Отслеживание добавлено", type: "success" })
       onOpenChange(false)
-      onSaved?.()
     } catch (error) {
       showToast({
         message: error instanceof ApiError && error.status === 409
@@ -64,9 +72,9 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, onSa
     setIsSaving(true)
     try {
       await deleteTracking(rule.id)
+      removeRule(rule.id)
       showToast({ message: "Отслеживание удалено", type: "success" })
       onOpenChange(false)
-      onSaved?.()
     } catch (error) {
       showToast({ message: error instanceof Error ? error.message : "Не удалось удалить отслеживание", type: "error" })
     } finally {
@@ -74,7 +82,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, onSa
     }
   }
 
-  const title = rule ? "Настроить отслеживание" : "Новое отслеживание"
+  const title = "Отслеживание"
   if (!user) {
     return <BottomSheet open={open} onOpenChange={onOpenChange} title={title}>
       <div className={styles.editor}>Откройте приложение через Telegram, чтобы отслеживать скидки</div>
@@ -84,32 +92,40 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, onSa
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange} title={title}>
       <div className={styles.editor}>
-        {!rule && targets.length > 1 && (
-          <div className={styles.targetChoices} aria-label="Выберите цель отслеживания">
-            {targets.map((target, index) => (
-              <button
-                className={selectedIndex === index ? styles.targetChoiceActive : styles.targetChoice}
-                key={`${target.type}-${target.id}`}
-                type="button"
-                onClick={() => setSelectedIndex(index)}
-              >
-                {target.type === "product" ? "Товар" : "Категория"}: {target.name}
-              </button>
-            ))}
-          </div>
-        )}
-        {targets[selectedIndex] && (
+        {targets[0] && (
           <div className={styles.editorTarget}>
-            {targets[selectedIndex].imageUrl && <img src={targets[selectedIndex].imageUrl ?? undefined} alt="" />}
+            {targets[0].imageUrl && <img src={targets[0].imageUrl ?? undefined} alt="" />}
             <div>
-              <div className={styles.targetName}>{targets[selectedIndex].name}</div>
-              <div className={styles.targetMeta}>{targets[selectedIndex].storeName ?? "Отслеживание скидки"}</div>
+              <div className={styles.targetName}>{targets[0].type === "product" ? targets[0].name : targets.find((target) => target.type === "product")?.name ?? targets[0].name}</div>
+              <div className={styles.targetMeta}><img className={styles.storeLogo} src={magnitLogo} alt="" />{targets[0].storeName ?? "Магнит"}</div>
             </div>
           </div>
         )}
-        <DiscountSlider value={threshold} onChange={setThreshold} min={1} label="Минимальная скидка" />
+        {!rule && targets.length > 1 && (
+          <div className={styles.targetSection}>
+            <div className={styles.targetChoicesTitle}>Что отслеживать?</div>
+            <RadioGroup
+              className={styles.targetChoices}
+              aria-label="Что отслеживать?"
+              value={String(selectedIndex)}
+              onChange={(value) => setSelectedIndex(Number(value))}
+            >
+              {targets.map((target, index) => (
+                <Radio className={styles.targetRadio} key={`${target.type}-${target.id}`} value={String(index)}>
+                  <span className={styles.radioMark} aria-hidden="true" />
+                  <span className={styles.radioText}>
+                    <span className={styles.radioTitle}>{target.type === "product" ? "Этот товар" : "Всю категорию"}</span>
+                    <span className={styles.radioSubtitle}>{target.name}</span>
+                  </span>
+                </Radio>
+              ))}
+            </RadioGroup>
+          </div>
+        )}
+        <DiscountSlider value={threshold} onChange={setThreshold} min={1} label="Скидка от" />
+        <p className={styles.telegramHint}>Уведомления о скидках придут в Telegram</p>
         <button className={styles.primaryButton} type="button" disabled={isSaving || targets.length === 0} onClick={() => void save()}>
-          {isSaving ? "Сохраняем…" : rule ? "Сохранить" : "Начать отслеживание"}
+          {isSaving ? "Сохраняем…" : "Сохранить"}
         </button>
         {rule && <button className={styles.deleteButton} type="button" disabled={isSaving} onClick={() => void remove()}>Удалить отслеживание</button>}
       </div>

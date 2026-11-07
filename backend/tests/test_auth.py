@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select, update
 from app.config import settings
 from app.auth.models import AuthSession, User
 from app.auth.tokens import security
+from app.auth.service import _safe_telegram_photo_url
 from app.database import AsyncSessionLocal
 from app.tasks.cleanup import cleanup_old_sessions
 
@@ -105,6 +106,45 @@ def test_telegram_profile_keeps_names_without_language_code(client, init_data_fa
     assert profile["telegram_notifications_enabled"] is True
     assert profile["created_at"]
     assert "language_code" not in profile
+    assert profile["has_avatar"] is False
+
+
+def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatch):
+    import app.auth.service as auth_service
+
+    async def fetch_avatar(photo_url):
+        return b"\x89PNG\r\n\x1a\nimage", "image/png"
+
+    monkeypatch.setattr(
+        auth_service,
+        "_fetch_telegram_avatar",
+        fetch_avatar,
+    )
+    user = {"id": 123456789, "first_name": "Тест", "photo_url": "https://t.me/avatar.png"}
+    first = _login(client, init_data_factory(user=user))
+    headers = {"Authorization": f"Bearer {first['access_token']}"}
+    assert first["user"]["has_avatar"] is True
+    avatar = client.get("/api/auth/avatar", headers=headers)
+    assert avatar.status_code == 200
+    assert avatar.content == b"\x89PNG\r\n\x1a\nimage"
+    assert avatar.headers["cache-control"] == "private, no-store"
+
+    async def fetch_missing(photo_url):
+        return None
+
+    monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch_missing)
+    refreshed = _login(client, init_data_factory(user={"id": 123456789, "first_name": "Тест"}))
+    refreshed_headers = {"Authorization": f"Bearer {refreshed['access_token']}"}
+    assert refreshed["user"]["has_avatar"] is False
+    assert client.get("/api/auth/avatar", headers=refreshed_headers).status_code == 404
+
+
+def test_telegram_avatar_url_is_restricted():
+    assert _safe_telegram_photo_url("https://t.me/i/userpic/1.jpg")
+    assert _safe_telegram_photo_url("https://cdn.telegram.org/avatar.jpg")
+    assert not _safe_telegram_photo_url("http://t.me/avatar.jpg")
+    assert not _safe_telegram_photo_url("https://telegram.org.attacker.example/avatar.jpg")
+    assert not _safe_telegram_photo_url("https://127.0.0.1/avatar.jpg")
 
 
 def test_user_can_update_telegram_notification_setting(client, init_data_factory):

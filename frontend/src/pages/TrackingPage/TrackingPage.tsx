@@ -1,60 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import { Link } from "react-router-dom"
-import { ApiError } from "../../services/api"
 import { useAuth } from "../../features/auth/AuthProvider"
 import { useToast } from "../../components/Toast/ToastProvider"
-import NotificationsButton from "../../components/Notifications/NotificationsButton"
+import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
+import PageHeader from "../../components/PageHeader/PageHeader"
+import { useTrackingState } from "../../features/tracking/TrackingState"
 import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
-import { loadTracking, updateTracking, type TrackingRule } from "./tracking.api"
+import { updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
 
 export default function TrackingPage() {
   const { status } = useAuth()
-  const [rules, setRules] = useState<TrackingRule[]>([])
-  const [isLoading, setIsLoading] = useState(true)
-  const [hasError, setHasError] = useState(false)
+  const { rules, isLoading, hasError, applyRule } = useTrackingState()
   const [editingRule, setEditingRule] = useState<TrackingRule | undefined>()
   const [isEditorOpen, setIsEditorOpen] = useState(false)
   const [updatingRuleIds, setUpdatingRuleIds] = useState<Set<number>>(() => new Set())
-  const refreshRequest = useRef<Promise<void> | null>(null)
   const { showToast } = useToast()
-
-  const refresh = useCallback(() => {
-    if (refreshRequest.current) return refreshRequest.current
-
-    setIsLoading(true)
-    setHasError(false)
-    const request = loadTracking()
-      .then((result) => setRules(result.items))
-      .catch((error: unknown) => {
-        setHasError(true)
-        showToast({
-          message: error instanceof ApiError ? error.message : "Не удалось загрузить отслеживания",
-          type: "error"
-        })
-      })
-      .finally(() => {
-        setIsLoading(false)
-        refreshRequest.current = null
-      })
-    refreshRequest.current = request
-    return request
-  }, [showToast])
-
-  useEffect(() => {
-    if (status === "authenticated") void refresh()
-    else setIsLoading(false)
-  }, [refresh, status])
 
   const toggleRule = async (rule: TrackingRule) => {
     if (updatingRuleIds.has(rule.id)) return
     const nextState = !rule.is_active
     setUpdatingRuleIds((current) => new Set(current).add(rule.id))
-    setRules((current) => current.map((item) => item.id === rule.id ? { ...item, is_active: nextState } : item))
     try {
-      await updateTracking(rule.id, { is_active: nextState })
+      const updatedRule = await updateTracking(rule.id, { is_active: nextState })
+      applyRule(updatedRule)
     } catch (error) {
-      setRules((current) => current.map((item) => item.id === rule.id ? { ...item, is_active: rule.is_active } : item))
       showToast({ message: error instanceof Error ? error.message : "Не удалось изменить отслеживание", type: "error" })
     } finally {
       setUpdatingRuleIds((current) => {
@@ -71,17 +41,23 @@ export default function TrackingPage() {
   }
 
   const editorTarget: TrackingTarget[] = editingRule
-    ? [editingRule.product
-      ? { type: "product", id: editingRule.product.id, name: editingRule.product.name, imageUrl: editingRule.product.image_url }
-      : { type: "category", id: editingRule.category?.id ?? editingRule.category_id ?? 0, name: editingRule.category?.name ?? "Категория" }]
+    ? [editingRule.product_id !== null
+      ? {
+        type: "product",
+        id: editingRule.product_id,
+        name: editingRule.product?.name ?? "Товар",
+        imageUrl: editingRule.product?.image_url
+      }
+      : {
+        type: "category",
+        id: editingRule.category_id ?? 0,
+        name: editingRule.category?.name ?? "Категория"
+      }]
     : []
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.heading} role="heading" aria-level={1}>Мои отслеживания</div>
-        <NotificationsButton />
-      </header>
+      <PageHeader title="Мои отслеживания" />
 
       {status === "guest" ? (
         <section className={styles.state}>
@@ -101,20 +77,21 @@ export default function TrackingPage() {
         <section className={styles.state}>
           <div className={styles.stateTitle}>Пока нет отслеживаний</div>
           <p className={styles.stateText}>Добавьте товар или категорию из каталога, чтобы следить за скидками.</p>
-          <Link className={styles.primaryButton} to="/">Перейти в каталог</Link>
         </section>
       ) : (
         <section className={styles.list} aria-label="Список отслеживаний">
           {rules.map((rule) => {
             const product = rule.product
             const category = rule.category
+            const isProduct = rule.product_id !== null
             return (
               <article className={styles.card} key={rule.id}>
                 {product?.image_url && <img className={styles.image} src={product.image_url} alt="" />}
                 <button className={styles.cardContent} type="button" onClick={() => edit(rule)}>
-                  <span className={styles.targetName}>{product?.name ?? category?.name ?? "Отслеживание"}</span>
-                  <span className={styles.targetMeta}>{product ? "Товар" : "Категория"} · скидка от {rule.min_discount_percent}%</span>
+                  <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
+                  <span className={styles.targetMeta}>{isProduct ? "Товар" : "Категория"} · скидка от {rule.min_discount_percent}%</span>
                 </button>
+                <ChevronRightIcon className={styles.chevron} aria-hidden="true" />
                 <label className={styles.switch}>
                   <span className={styles.srOnly}>Отслеживание включено</span>
                   <input type="checkbox" checked={rule.is_active} disabled={updatingRuleIds.has(rule.id)} onChange={() => void toggleRule(rule)} />
@@ -134,7 +111,6 @@ export default function TrackingPage() {
         }}
         targets={editorTarget}
         rule={editingRule}
-        onSaved={() => void refresh()}
       />
     </div>
   )

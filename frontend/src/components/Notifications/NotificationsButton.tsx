@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
-import BellIcon from "../../assets/icons/bell.svg?react"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
 import { useAuth } from "../../features/auth/AuthProvider"
 import BottomSheet from "../BottomSheet/BottomSheet"
@@ -33,12 +32,13 @@ export default function NotificationsButton() {
   const [items, setItems] = useState<Notification[]>([])
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
+  const [loadVersion, setLoadVersion] = useState(0)
   const userId = user?.id
   const fromProduct = location.pathname.startsWith("/products/")
   const returnTo = fromProduct ? location.state?.returnTo : location.pathname
 
   useEffect(() => {
-    if (!open || userId === undefined) return
+    if (userId === undefined) return
     const controller = new AbortController()
     getNotifications(controller.signal)
       .then((items) => {
@@ -51,20 +51,21 @@ export default function NotificationsButton() {
         if (!controller.signal.aborted) setLoading(false)
       })
     return () => controller.abort()
-  }, [open, userId])
+  }, [loadVersion, userId])
 
   function openNotifications() {
     setLoading(true)
     setFailed(false)
     setOpen(true)
+    setLoadVersion((version) => version + 1)
   }
 
   return (
     <>
-      <button type="button" className={styles.button} aria-label="Уведомления" onClick={openNotifications}>
-        <BellIcon className={styles.icon} aria-hidden="true" />
+      <button type="button" className={`${styles.button} ${userId !== undefined && items.length > 0 ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
+        <span className={`${styles.icon} ${styles.bellIcon}`} aria-hidden="true" />
       </button>
-      <BottomSheet open={open} onOpenChange={setOpen} title="Уведомления">
+      <BottomSheet open={open} onOpenChange={setOpen} title="Уведомления" size="tall">
         {userId === undefined && <div className={styles.state}>Откройте приложение через Telegram, чтобы увидеть уведомления</div>}
         {userId !== undefined && loading && <div className={styles.state} role="status">Загружаем уведомления…</div>}
         {userId !== undefined && !loading && failed && <div className={styles.state}>Не удалось загрузить уведомления</div>}

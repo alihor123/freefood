@@ -517,6 +517,8 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                     "offers",
                     "claimed_at",
                     "telegram_notifications_enabled",
+                    "avatar_bytes",
+                    "avatar_content_type",
                 }
             )
             for name in APP_TABLES - {"store_locations", "product_offers"}

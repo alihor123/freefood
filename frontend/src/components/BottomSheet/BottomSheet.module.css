@@ -2,21 +2,35 @@
   position: fixed;
   z-index: 10;
   inset: 0;
-  background: rgb(23 33 42 / 56%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgb(23 33 42 / 32%);
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
 }
 
 .sheet {
-  position: fixed;
-  z-index: 11;
-  inset-inline: 0;
-  bottom: 0;
   display: flex;
+  width: 100%;
   max-height: 90dvh;
   flex-direction: column;
   gap: 8px;
   border-radius: 20px 20px 0 0;
   padding: 8px 16px max(16px, env(safe-area-inset-bottom));
   background: var(--surface);
+}
+
+.tall {
+  height: 50dvh;
+}
+
+.dialog {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .handle {
@@ -61,4 +75,10 @@
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: none;
+}
+
+.tall .body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
 }

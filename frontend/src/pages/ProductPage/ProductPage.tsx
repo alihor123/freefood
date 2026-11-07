@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
-import NotificationsButton from "../../components/Notifications/NotificationsButton"
+import PageHeader from "../../components/PageHeader/PageHeader"
+import { useTrackingState } from "../../features/tracking/TrackingState"
 import { ApiError } from "../../services/api"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
@@ -29,12 +30,14 @@ export default function ProductPage() {
   const { productId = "" } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
+  const { trackedProductIds, productRules, isLoading: trackingLoading } = useTrackingState()
   const [product, setProduct] = useState<ProductDetail | null>(null)
   const [storeName, setStoreName] = useState("")
   const [categoryName, setCategoryName] = useState("")
   const [status, setStatus] = useState<"loading" | "ready" | "not-found" | "error">("loading")
   const [trackOpen, setTrackOpen] = useState(false)
   const returnTo = (location.state as LocationState | null)?.returnTo
+  const isTracked = product !== null && trackedProductIds.has(product.id)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -81,13 +84,14 @@ export default function ProductPage() {
 
   return (
     <section className={styles.sheet}>
-      <header className={styles.header}>
-        <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
-          <ChevronDownIcon aria-hidden="true" />
-        </button>
-        <div className={styles.heading} role="heading" aria-level={1}>Товар</div>
-        <NotificationsButton />
-      </header>
+      <PageHeader
+        title="Товар"
+        leading={
+          <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
+            <ChevronDownIcon aria-hidden="true" />
+          </button>
+        }
+      />
 
       {status === "loading" && (
         <div className={styles.skeleton} aria-label="Загружаем товар">
@@ -117,7 +121,14 @@ export default function ProductPage() {
               )}
             </div>
             <div className={styles.checked}>{formatDate(product.last_checked)}</div>
-            <button className={styles.trackButton} type="button" onClick={() => setTrackOpen(true)}>Отслеживать</button>
+            <button
+              className={isTracked ? `${styles.trackButton} ${styles.tracked}` : styles.trackButton}
+              type="button"
+              disabled={trackingLoading}
+              onClick={() => setTrackOpen(true)}
+            >
+              {isTracked ? "Отслеживается" : "Отслеживать"}
+            </button>
           </div>
 
           <section className={styles.section}>
@@ -147,6 +158,8 @@ export default function ProductPage() {
         open={trackOpen}
         onOpenChange={setTrackOpen}
         targets={targets}
+        rule={productRules.get(product.id)}
+        reactivateOnSave
       />}
     </section>
   )

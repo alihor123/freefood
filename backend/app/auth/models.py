@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, UniqueConstraint, true
+from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base, UTCDateTime, utc_now
@@ -19,7 +19,13 @@ class User(Base):
     telegram_notifications_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true()
     )
+    avatar_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+    avatar_content_type: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+    @property
+    def has_avatar(self) -> bool:
+        return self.avatar_content_type is not None
 
 
 class AuthSession(Base):

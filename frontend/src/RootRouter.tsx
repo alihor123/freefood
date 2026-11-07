@@ -7,6 +7,7 @@ import ProductPage from "./pages/ProductPage/ProductPage"
 import ProfilePage from "./pages/ProfilePage/ProfilePage"
 import TrackingPage from "./pages/TrackingPage/TrackingPage"
 import { CatalogProvider } from "./pages/CatalogPage/CatalogContext"
+import { TrackingStateProvider } from "./features/tracking/TrackingState"
 import styles from "./RootRouter.module.css"
 
 function AuthGate() {
@@ -37,17 +38,19 @@ export default function RootRouter() {
   return (
     <BrowserRouter>
       <CatalogProvider>
-        <Routes>
-          <Route element={<AuthGate />}>
-            <Route element={<AppLayout />}>
-              <Route path="/" element={<CatalogPage />} />
-              <Route path="/products/:productId" element={<ProductPage />} />
-              <Route path="/tracking" element={<TrackingPage />} />
-              <Route path="/profile" element={<ProfilePage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
+        <TrackingStateProvider>
+          <Routes>
+            <Route element={<AuthGate />}>
+              <Route element={<AppLayout />}>
+                <Route path="/" element={<CatalogPage />} />
+                <Route path="/products/:productId" element={<ProductPage />} />
+                <Route path="/tracking" element={<TrackingPage />} />
+                <Route path="/profile" element={<ProfilePage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Route>
             </Route>
-          </Route>
-        </Routes>
+          </Routes>
+        </TrackingStateProvider>
       </CatalogProvider>
     </BrowserRouter>
   )

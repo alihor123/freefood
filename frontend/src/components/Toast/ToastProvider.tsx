@@ -60,7 +60,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {createPortal(
         <div className={styles.viewport} role="status" aria-atomic="true">
           {toast && (
-            <div className={`${styles.toast} ${styles[toast.type ?? "neutral"]}`}>
+            <div className={`${styles.toast} ${toast.type === "error" ? styles.error : styles.neutral}`}>
               {toast.message}
             </div>
           )}

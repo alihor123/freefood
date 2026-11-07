@@ -13,27 +13,11 @@
   gap: 16px;
 }
 
-.header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .logo {
   width: 42px;
   height: 42px;
   flex: 0 0 auto;
   object-fit: contain;
-}
-
-.brand {
-  color: var(--text-main);
-  font-size: 18px;
-  font-weight: 700;
-}
-
-.header :global(button) {
-  margin-left: auto;
 }
 
 .search {
@@ -77,26 +61,14 @@
   line-height: 1;
 }
 
-.titleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.sectionTitle {
-  color: var(--text-main);
-  font-size: 20px;
-  font-weight: 700;
-  line-height: 1.25;
-}
-
 .filterButton {
   display: grid;
   width: 40px;
   height: 40px;
+  flex: 0 0 auto;
   place-items: center;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--surface);
   color: var(--text-main);
 }
@@ -135,6 +107,7 @@
 }
 
 .productButton {
+  position: relative;
   display: flex;
   min-width: 0;
   flex: 1 1 auto;
@@ -146,6 +119,8 @@
   color: inherit;
   font: inherit;
 }
+
+.cardChevron { position: absolute; right: 8px; bottom: 51px; width: 18px; height: 18px; color: var(--text-muted); }
 
 .imageFrame {
   display: grid;
@@ -227,14 +202,17 @@
 .trackButton {
   min-height: 36px;
   margin: 0 10px 10px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 9px;
-  background: var(--surface);
+  background: #f1f2f3;
   color: var(--text-main);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
 }
+
+.trackedButton { background: #e5f5eb; color: #168344; }
+.trackButton:disabled { cursor: wait; opacity: 0.65; }
 
 .skeletonLine {
   height: 14px;
@@ -304,6 +282,35 @@
 
 .filterGroup legend { margin-bottom: 10px; }
 
+.categoryControl {
+  display: flex;
+  min-height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.categorySearch {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-weight: 400;
+  text-align: left;
+}
+
+.categoryArrow { display: grid; width: 42px; flex: 0 0 auto; place-items: center; border: 0; background: transparent; color: var(--text-muted); }
+.categoryArrow svg { width: 20px; height: 20px; }
+.categoryMenu { z-index: 3; width: var(--trigger-width); border: 1px solid var(--border); border-radius: 10px; padding: 6px; background: var(--surface); box-shadow: 0 8px 20px #0002; }
+.categoryOptions { display: flex; max-height: 150px; flex-direction: column; overflow-y: auto; outline: none; }
+.categoryOptions [role="option"] { min-height: 38px; border-radius: 6px; padding: 9px 8px; color: var(--text-main); font-size: 14px; font-weight: 400; }
+.categoryOptions [role="option"][data-focused], .categoryOptions [role="option"][data-selected] { background: color-mix(in srgb, var(--accent, #b82432) 10%, transparent); }
+.sortOption { display: flex; min-height: 36px; align-items: center; gap: 10px; font-weight: 400; }
+.sortOption input { width: 18px; height: 18px; accent-color: var(--accent, #b82432); }
+
 .filterGroup select {
   min-height: 42px;
   border: 1px solid var(--border);
@@ -322,7 +329,11 @@
   font-weight: 400;
 }
 
-.checkbox input { width: 18px; height: 18px; accent-color: var(--accent, #b82432); }
+.storeLogo { width: 22px; height: 22px; flex: 0 0 auto; object-fit: contain; }
+
+.checkbox input { display: grid; width: 20px; height: 20px; flex: 0 0 auto; place-items: center; appearance: none; border: 1px solid var(--border); border-radius: 6px; margin: 0; background: var(--surface); }
+.checkbox input:checked { border-color: var(--accent, #b82432); background: var(--accent, #b82432); }
+.checkbox input:checked::after { width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; content: ""; transform: rotate(45deg) translate(-1px, -1px); }
 
 .filterActions {
   position: sticky;
@@ -340,8 +351,7 @@
   font-weight: 600;
 }
 
-.resetButton { flex: 1 1 40%; border: 1px solid var(--border); background: var(--surface); color: var(--text-main); }
-.applyButton { flex: 1 1 60%; border: 0; background: var(--accent, #b82432); color: #fff; }
+.resetButton, .applyButton { flex: 1 1 50%; border: 0; background: var(--accent, #b82432); color: #fff; }
 
 @media (min-width: 600px) {
   .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }

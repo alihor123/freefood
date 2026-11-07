@@ -48,16 +48,31 @@
 }
 
 .homeIcon {
+  mask-image: url('../../../assets/navigation/home-outline.svg');
+  -webkit-mask-image: url('../../../assets/navigation/home-outline.svg');
+}
+
+.trackingIcon {
+  mask-image: url('../../../assets/navigation/notifications-outline.svg');
+  -webkit-mask-image: url('../../../assets/navigation/notifications-outline.svg');
+}
+
+.profileIcon {
+  mask-image: url('../../../assets/navigation/person-outline.svg');
+  -webkit-mask-image: url('../../../assets/navigation/person-outline.svg');
+}
+
+.active .homeIcon {
   mask-image: url('../../../assets/navigation/home.svg');
   -webkit-mask-image: url('../../../assets/navigation/home.svg');
 }
 
-.trackingIcon {
+.active .trackingIcon {
   mask-image: url('../../../assets/navigation/notifications.svg');
   -webkit-mask-image: url('../../../assets/navigation/notifications.svg');
 }
 
-.profileIcon {
+.active .profileIcon {
   mask-image: url('../../../assets/navigation/person.svg');
   -webkit-mask-image: url('../../../assets/navigation/person.svg');
 }

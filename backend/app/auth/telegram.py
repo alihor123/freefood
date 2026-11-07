@@ -74,7 +74,7 @@ def verify_telegram_init_data(
         return None
 
     values: dict[str, str | None] = {}
-    for field in ("last_name", "username"):
+    for field in ("last_name", "username", "photo_url"):
         value = telegram_user.get(field)
         if value is not None and not isinstance(value, str):
             return None
@@ -85,4 +85,5 @@ def verify_telegram_init_data(
         "first_name": first_name,
         "last_name": values["last_name"],
         "username": values["username"],
+        "photo_url": values["photo_url"],
     }

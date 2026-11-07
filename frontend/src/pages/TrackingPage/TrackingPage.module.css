@@ -3,22 +3,7 @@
   min-height: 100%;
   flex-direction: column;
   gap: 20px;
-  padding: 16px 16px 28px;
-}
-
-.header {
-  display: flex;
-  min-height: 48px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.heading {
-  color: var(--text-main);
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.2;
+  padding: 0 0 12px;
 }
 
 .list {
@@ -56,6 +41,13 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.chevron {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: var(--text-muted);
 }
 
 .targetName {
@@ -119,8 +111,7 @@
 .switch input:focus-visible + .switchTrack,
 .primaryButton:focus-visible,
 .deleteButton:focus-visible,
-.targetChoice:focus-visible,
-.targetChoiceActive:focus-visible {
+.targetRadio[data-focus-visible] {
   outline: 3px solid #81cba4;
   outline-offset: 2px;
 }
@@ -210,26 +201,86 @@
   object-fit: cover;
 }
 
-.targetChoices {
-  display: grid;
-  gap: 8px;
+.storeLogo {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
 }
 
-.targetChoice,
-.targetChoiceActive {
-  min-height: 42px;
-  padding: 8px 12px;
+.editorTarget .targetMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.targetChoices {
+  display: grid;
+  gap: 10px;
+}
+
+.targetChoicesTitle {
+  margin-bottom: 10px;
+  color: var(--text-main);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.targetRadio {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: white;
   color: var(--text-main);
-  text-align: left;
   cursor: pointer;
 }
 
-.targetChoiceActive {
+.targetRadio[data-selected] {
   border-color: var(--accent);
   background: #effaf4;
+}
+
+.radioMark {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+}
+
+.targetRadio[data-selected] .radioMark {
+  border: 6px solid var(--accent);
+}
+
+.targetRadio[data-focus-visible] {
+  outline: 3px solid #81cba4;
+  outline-offset: 2px;
+}
+
+.radioText {
+  display: grid;
+  gap: 3px;
+}
+
+.radioTitle {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.radioSubtitle {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.telegramHint {
+  margin: -12px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.4;
 }
 
 .deleteButton {

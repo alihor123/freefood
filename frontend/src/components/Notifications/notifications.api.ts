@@ -14,7 +14,7 @@ const notificationSchema = z.object({
 
 export type Notification = z.infer<typeof notificationSchema>
 
-// Загружает историю отправленных уведомлений после открытия шторки.
+// Загружает историю отправленных уведомлений.
 export async function getNotifications(signal: AbortSignal) {
   try {
     const response = await Api.fetchGet("/api/notifications", {}, false, true, signal)

@@ -1,4 +1,4 @@
-import * as Slider from "@radix-ui/react-slider"
+import { Slider, SliderFill, SliderThumb, SliderTrack } from "react-aria-components"
 import styles from "./DiscountSlider.module.css"
 
 type DiscountSliderProps = {
@@ -12,11 +12,13 @@ export default function DiscountSlider({ value, onChange, min = 0, label = "Ск
   return (
     <div>
       <div className={styles.heading}><span>{label}</span><span className={styles.value}>{value}%</span></div>
-      <Slider.Root className={styles.slider} value={[value]} min={min} max={100} step={1}
-        onValueChange={([next]) => onChange(next)}>
-        <Slider.Track className={styles.track}><Slider.Range className={styles.range} /></Slider.Track>
-        <Slider.Thumb className={styles.thumb} aria-label={label} aria-valuetext={`${value}%`} />
-      </Slider.Root>
+      <Slider className={styles.slider} aria-label={label} value={value} minValue={min} maxValue={100} step={1}
+        onChange={onChange}>
+        <SliderTrack className={styles.track}>
+          <SliderFill className={styles.range} />
+          <SliderThumb className={styles.thumb} aria-label={label} aria-valuetext={`${value}%`} />
+        </SliderTrack>
+      </Slider>
       <div className={styles.limits} aria-hidden="true"><span>{min}%</span><span>100%</span></div>
     </div>
   )

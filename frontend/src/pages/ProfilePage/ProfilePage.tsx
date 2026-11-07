@@ -1,5 +1,5 @@
 import { useState } from "react"
-import NotificationsButton from "../../components/Notifications/NotificationsButton"
+import PageHeader from "../../components/PageHeader/PageHeader"
 import { useToast } from "../../components/Toast/ToastProvider"
 import { useAuth } from "../../features/auth/AuthProvider"
 import { authUserSchema } from "../../features/auth/authSchema"
@@ -8,8 +8,26 @@ import { parseApiResponse } from "../../services/response"
 import LocationIcon from "../../assets/icons/location.svg?react"
 import styles from "./ProfilePage.module.css"
 
+function Avatar({ user, version, initials }: { user: NonNullable<ReturnType<typeof useAuth>["user"]>; version: number; initials: string }) {
+  const [failed, setFailed] = useState(false)
+
+  return (
+    <div className={styles.avatar} aria-hidden="true">
+      {user.has_avatar && !failed ? (
+        <img
+          className={styles.avatarImage}
+          src={`/api/auth/avatar?v=${version}`}
+          alt=""
+          onError={() => setFailed(true)}
+        />
+      ) : null}
+      {!user.has_avatar || failed ? <span>{initials}</span> : null}
+    </div>
+  )
+}
+
 export default function ProfilePage() {
-  const { user, updateUser } = useAuth()
+  const { user, updateUser, avatarVersion } = useAuth()
   const { showToast } = useToast()
   const [saving, setSaving] = useState(false)
   const displayName = user
@@ -37,15 +55,12 @@ export default function ProfilePage() {
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div className="page-title" role="heading" aria-level={1}>Профиль</div>
-        <NotificationsButton />
-      </header>
+      <PageHeader title="Профиль" />
 
       <section className={styles.content} aria-label="Профиль пользователя">
         {user ? (
           <div className={`${styles.card} ${styles.identity}`}>
-            <div className={styles.avatar} aria-hidden="true">{initials}</div>
+            <Avatar key={avatarVersion} user={user} version={avatarVersion} initials={initials} />
             <div className={styles.identityText}>
               <p className={styles.name}>{displayName || `Пользователь ${user.telegram_id}`}</p>
               <p className={styles.username}>{user.username ? `@${user.username}` : "Имя пользователя не указано"}</p>

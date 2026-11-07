@@ -1,7 +1,10 @@
 import hashlib
+import ipaddress
 from datetime import datetime
+from urllib.parse import urlsplit
 from uuid import uuid4
 
+import httpx
 from authx import RequestToken, TokenPayload
 from fastapi import HTTPException
 from sqlalchemy import delete, select, update
@@ -14,6 +17,64 @@ from app.auth.telegram import verify_telegram_init_data
 from app.auth.tokens import create_session_token_pair, security
 from app.config import settings
 from app.database import utc_now
+
+MAX_AVATAR_BYTES = 4 * 1024 * 1024
+AVATAR_SIGNATURES = {
+    "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
+    "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
+    "image/webp": lambda data: data.startswith(b"RIFF") and data[8:12] == b"WEBP",
+    "image/gif": lambda data: data.startswith((b"GIF87a", b"GIF89a")),
+}
+
+
+def _safe_telegram_photo_url(photo_url: str | None) -> bool:
+    if not photo_url:
+        return False
+    try:
+        parsed = urlsplit(photo_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port
+    except ValueError:
+        return False
+    try:
+        ipaddress.ip_address(host)
+        return False
+    except ValueError:
+        pass
+    return (
+        parsed.scheme == "https"
+        and port in (None, 443)
+        and parsed.username is None
+        and parsed.password is None
+        and (
+            host == "t.me"
+            or host.endswith(".telegram.org")
+            or host.endswith(".telegram-cdn.org")
+        )
+    )
+
+
+async def _fetch_telegram_avatar(photo_url: str | None) -> tuple[bytes, str] | None:
+    if not _safe_telegram_photo_url(photo_url):
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
+            async with client.stream("GET", photo_url) as response:
+                if response.status_code != 200:
+                    return None
+                content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
+                if content_type not in AVATAR_SIGNATURES:
+                    return None
+                content = bytearray()
+                async for chunk in response.aiter_bytes():
+                    content.extend(chunk)
+                    if len(content) > MAX_AVATAR_BYTES:
+                        return None
+                if not AVATAR_SIGNATURES[content_type](content):
+                    return None
+                return bytes(content), content_type
+    except (httpx.HTTPError, OSError):
+        return None
 
 
 async def get_active_session(
@@ -54,11 +115,14 @@ async def login_with_telegram(
     if identity is None:
         raise HTTPException(status_code=401, detail="Данные Telegram недействительны")
 
+    avatar = await _fetch_telegram_avatar(identity.get("photo_url"))
+    user_fields = {key: value for key, value in identity.items() if key != "photo_url"}
+
     user = await db.scalar(
         select(User).where(User.telegram_id == identity["telegram_id"])
     )
     if user is None:
-        user = User(**identity)
+        user = User(**user_fields)
         db.add(user)
         try:
             await db.flush()
@@ -72,7 +136,12 @@ async def login_with_telegram(
                 raise
 
     # UPDATE также упорядочивает одновременные входы одного пользователя.
-    await db.execute(update(User).where(User.id == user.id).values(**identity))
+    await db.execute(update(User).where(User.id == user.id).values(**user_fields))
+    if avatar is None:
+        user.avatar_bytes = None
+        user.avatar_content_type = None
+    else:
+        user.avatar_bytes, user.avatar_content_type = avatar
     return await create_or_update_session(user, device_id, db)
 
 

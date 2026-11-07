@@ -18,6 +18,7 @@ type CatalogContextValue = {
   loadNextPage: () => Promise<void>
   applyFilters: (filters: CatalogFilters) => Promise<void>
   setSearch: (search: string) => Promise<void>
+  cancelCurrentRequest: () => void
 }
 
 export const defaultCatalogFilters: CatalogFilters = {
@@ -58,6 +59,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
   const appendInFlightRef = useRef(false)
   const filtersRef = useRef(defaultCatalogFilters)
   const { showToast } = useToast()
+  const cancelCurrentRequest = useCallback(() => requestRef.current?.abort(), [])
 
   // Смена запроса отменяет старую загрузку и начинает список с первой страницы.
   const loadFirstPage = useCallback((nextFilters: CatalogFilters) => {
@@ -113,9 +115,13 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     await loadFirstPage(nextFilters)
   }
 
-  async function setSearch(search: string) {
-    await applyFilters({ ...filters, search })
-  }
+  const setSearch = useCallback(async (search: string) => {
+    const nextFilters = { ...filtersRef.current, search }
+    filtersRef.current = nextFilters
+    scrollPositionRef.current = 0
+    setFilters(nextFilters)
+    await loadFirstPage(nextFilters)
+  }, [loadFirstPage])
 
   async function loadNextPage() {
     if (appendInFlightRef.current || isLoading || page === 0 || page >= pages) return
@@ -163,7 +169,8 @@ export function CatalogProvider({ children }: PropsWithChildren) {
       initialize,
       loadNextPage,
       applyFilters,
-      setSearch
+      setSearch,
+      cancelCurrentRequest
     }}>
       {children}
     </CatalogContext.Provider>

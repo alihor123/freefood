@@ -20,6 +20,7 @@ class UserDTO(BaseModel):
     first_name: str
     last_name: str | None
     telegram_notifications_enabled: bool = True
+    has_avatar: bool
     created_at: datetime
 
 
