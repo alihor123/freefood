@@ -42,6 +42,7 @@ os.environ.update(
         "TELEGRAM_INIT_DATA_TTL_SECONDS": "300",
         "TELEGRAM_CLOCK_SKEW_SECONDS": "30",
         "SESSION_CLEANUP_ENABLED": "false",
+        "CATALOG_UPDATE_ENABLED": "false",
         "MAX_ACTIVE_SESSIONS": "5",
     }
 )

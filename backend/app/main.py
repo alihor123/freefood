@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 
 import uvicorn
 from alembic import command
@@ -9,6 +10,7 @@ from fastapi import APIRouter, FastAPI
 
 from app.auth.router import auth_router
 from app.catalog.router import catalog_router
+from app.catalog.sync import update_catalog
 from app.config import BACKEND_DIR, settings
 from app.database import engine
 from app.exceptions import register_exception_handlers
@@ -22,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Запускает очистку сессий и освобождает ресурсы при остановке."""
+    """Запускает фоновые задачи и освобождает ресурсы при остановке."""
     setup_logging()
     logger.info("API запущено")
     scheduler = AsyncIOScheduler(timezone="UTC")
@@ -37,6 +39,19 @@ async def lifespan(app: FastAPI):
                 max_instances=1,
                 coalesce=True,
             )
+        if settings.CATALOG_UPDATE_ENABLED:
+            # Обход идёт минуты, поэтому первый запуск в фоне, а не до старта API.
+            # max_instances=1 не даёт двум обходам писать каталог одновременно.
+            scheduler.add_job(
+                update_catalog,
+                "interval",
+                hours=settings.CATALOG_UPDATE_INTERVAL_HOURS,
+                next_run_time=datetime.now(timezone.utc),
+                id="update_catalog",
+                max_instances=1,
+                coalesce=True,
+            )
+        if scheduler.get_jobs():
             scheduler.start()
         yield
     finally:

@@ -7,9 +7,10 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.catalog.models import Category, Product
+from app.catalog.models import Category, Product, Store
 from app.catalog.schemas import CategoryRead
 from app.catalog.service import product_summary
+from app.notifications.service import build_notification, rule_matches
 from app.tracking.models import TrackingRule
 from app.tracking.schemas import (
     TrackingCreate,
@@ -97,7 +98,12 @@ async def get_rule(tracking_id: int, user_id: int, db: AsyncSession) -> Tracking
 async def create_rule(
     payload: TrackingCreate, user_id: int, db: AsyncSession
 ) -> TrackingRead:
-    """Создаёт правило на существующий товар или категорию."""
+    """Создаёт правило на существующий товар или категорию.
+
+    Если скидка товара уже подходит под порог, сразу создаётся уведомление:
+    иначе пользователь узнал бы о ней только после следующего изменения.
+    Правило категории при создании молчит, чтобы не прислать сотню сообщений.
+    """
     product = category = None
     if payload.product_id is not None:
         product = await db.get(Product, payload.product_id)
@@ -111,13 +117,22 @@ async def create_rule(
     rule = TrackingRule(user_id=user_id, **payload.model_dump())
     db.add(rule)
     try:
-        await db.commit()
+        await db.flush()
     except IntegrityError:
         # Уникальность пары пользователь и цель проверяет БД.
         await db.rollback()
         raise HTTPException(
             status_code=409, detail="Отслеживание этой цели уже существует"
         ) from None
+
+    if (
+        product is not None
+        and rule.is_active
+        and rule_matches(rule, product.discount_percent)
+    ):
+        store = await db.get(Store, product.store_id)
+        db.add(build_notification(product, store.name, user_id, rule.id))
+    await db.commit()
     # Значения из БД, а не из запроса: порог возвращается в едином формате.
     await db.refresh(rule)
     return _tracking_read(rule, product, category)
