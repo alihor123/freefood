@@ -1,5 +1,7 @@
+@import "@fontsource-variable/inter";
+
 :root {
-  font-family: Arial, sans-serif;
+  font-family: "Inter Variable", Arial, sans-serif;
   color: var(--text-main);
   background: #f4f5f6;
   font-synthesis: none;
@@ -29,12 +31,6 @@ body,
 body {
   min-height: 100vh;
   min-height: 100dvh;
-}
-
-h1 {
-  margin: 0;
-  font-size: 26px;
-  line-height: 1.2;
 }
 
 button,

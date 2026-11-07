@@ -1,3 +1,5 @@
+import PageHeader from "../../components/PageHeader/PageHeader"
+
 export default function TrackingPage() {
-  return <h1>Мои отслеживания</h1>
+  return <PageHeader title="Мои отслеживания" />
 }

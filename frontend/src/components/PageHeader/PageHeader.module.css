@@ -4,10 +4,22 @@
   gap: 8px;
 }
 
+.logo {
+  flex-shrink: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(20px, 6.2vw, 26px);
+  line-height: 1.2;
+}
+
 .back {
   display: grid;
   width: 44px;
   height: 44px;
+  flex: 0 0 44px;
+  margin-left: auto;
   place-items: center;
   color: var(--text-muted);
 }
@@ -18,4 +30,9 @@
   border-bottom: 2px solid currentColor;
   border-left: 2px solid currentColor;
   transform: rotate(45deg);
+}
+
+.back:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

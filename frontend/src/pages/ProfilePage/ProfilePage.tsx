@@ -1,3 +1,5 @@
+import PageHeader from "../../components/PageHeader/PageHeader"
+
 export default function ProfilePage() {
-  return <h1>Профиль</h1>
+  return <PageHeader title="Профиль" />
 }
