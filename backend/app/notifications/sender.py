@@ -159,7 +159,9 @@ async def _set_status(
     values = {"status": status, "next_attempt_at": attempt_at, "claimed_at": None}
     if offers is not None:
         values["offers"] = offers
-        values["price_kopecks"] = min(offer["price_kopecks"] for offer in offers)
+        cheapest_offer = min(offers, key=lambda offer: offer["price_kopecks"])
+        values["price_kopecks"] = cheapest_offer["price_kopecks"]
+        values["previous_price_kopecks"] = cheapest_offer.get("previous_price_kopecks")
         values["discount_percent"] = max(
             Decimal(offer["discount_percent"]) for offer in offers
         )
@@ -199,6 +201,7 @@ async def _current_offers(notification: Notification, rule: TrackingRule) -> lis
                 valid[offer.location_id] = {
                     **snapshot,
                     "price_kopecks": offer.current_price_kopecks,
+                    "previous_price_kopecks": offer.previous_price_kopecks,
                 }
     return [valid[location_id] for location_id in snapshots if location_id in valid]
 

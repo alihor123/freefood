@@ -37,6 +37,7 @@ def build_offer_notification(
         product_name=product.name,
         store_name=store_name,
         price_kopecks=best_offer.current_price_kopecks,
+        previous_price_kopecks=best_offer.previous_price_kopecks,
         discount_percent=max(offer.discount_percent for offer, _ in offers),
     )
     return Notification(
@@ -47,6 +48,7 @@ def build_offer_notification(
                 "location_id": location.id,
                 "address": location.address,
                 "price_kopecks": offer.current_price_kopecks,
+                "previous_price_kopecks": offer.previous_price_kopecks,
                 "discount_percent": str(offer.discount_percent),
             }
             for offer, location in offers

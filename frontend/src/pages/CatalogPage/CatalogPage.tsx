@@ -268,7 +268,12 @@ export default function CatalogPage() {
                         <span className={styles.discount}>−{priceFormatter.format(discount)}%</span>
                       )}
                     </div>
-                    <div className={styles.store}>{storeName}</div>
+                    <div className={styles.store}>
+                      {storeName.toLocaleLowerCase("ru").includes("магнит") && (
+                        <img className={styles.catalogStoreLogo} src={magnitLogo} alt="" />
+                      )}
+                      <span>{storeName}</span>
+                    </div>
                     {product.in_stock === false && <div className={styles.availability}>Нет в наличии</div>}
                   </div>
                   </button>

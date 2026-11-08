@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client"
 import RootRouter from "./RootRouter"
 import { ToastProvider } from "./contexts/ToastContext"
 import { AuthProvider } from "./contexts/AuthContext"
+import { NotificationsProvider } from "./contexts/NotificationsContext"
 import { telegramWebAppReady, waitForTelegram } from "./services/helpers"
 import "./index.css"
 
@@ -23,7 +24,9 @@ function Main() {
     <StrictMode>
       <ToastProvider>
         <AuthProvider>
-          <RootRouter />
+          <NotificationsProvider>
+            <RootRouter />
+          </NotificationsProvider>
         </AuthProvider>
       </ToastProvider>
     </StrictMode>

@@ -1,69 +1,62 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
+import MagnitLogo from "../../assets/magnit.svg?react"
 import { useAuth } from "../../contexts/AuthContext"
+import { useNotifications } from "../../contexts/NotificationsContext"
+import { formatRelativeTime } from "../../services/relativeTime"
+import { categoryIcons } from "../../services/categoryIcons"
 import BottomSheet from "../BottomSheet/BottomSheet"
-import { getNotifications, type Notification } from "./notifications.api"
+import type { Notification } from "./notifications.api"
 import styles from "./NotificationsButton.module.css"
 
 const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 })
-const timeFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" })
 
-// Показывает подробности уведомления о скидке.
+// Показывает цену и описание уведомления о скидке.
 function NotificationContent({ notification }: { notification: Notification }) {
+  const categoryImage = notification.category_name ? categoryIcons[notification.category_name] : undefined
+  const thumbnail = notification.is_category
+    ? categoryImage ?? notification.image_url
+    : notification.image_url ?? categoryImage
+  const previousPrice = notification.previous_price_kopecks
+  const hasPreviousPrice = previousPrice !== null
+    && notification.price_kopecks !== null
+    && previousPrice > notification.price_kopecks
+
   return (
-    <div className={styles.details}>
-      <div className={styles.discount}>Скидка {priceFormatter.format(notification.discount_percent)}%</div>
-      <div className={styles.name}>{notification.product_name}</div>
-      <div className={styles.meta}>
-        {notification.store_name}
-        {notification.price_kopecks !== null && ` · ${priceFormatter.format(notification.price_kopecks / 100)} ₽`}
-      </div>
-      <time className={styles.meta} dateTime={notification.created_at}>
-        {timeFormatter.format(new Date(notification.created_at))}
-      </time>
-    </div>
+    <>
+      <span className={styles.thumbnail}>
+        {thumbnail && <img src={thumbnail} alt="" />}
+      </span>
+      <span className={styles.details}>
+        <span className={styles.title}>{notification.product_name}</span>
+        <span className={styles.priceRow}>
+          {notification.price_kopecks !== null && <span className={styles.price}>{priceFormatter.format(notification.price_kopecks / 100)} ₽</span>}
+          {hasPreviousPrice && previousPrice !== null && <span className={styles.oldPrice}>{priceFormatter.format(previousPrice / 100)} ₽</span>}
+          {notification.discount_percent > 0 && <span className={styles.discount}>−{priceFormatter.format(notification.discount_percent)}%</span>}
+        </span>
+        <span className={styles.meta}>
+          {/магнит/i.test(notification.store_name) && <MagnitLogo className={styles.storeLogo} aria-hidden="true" />}
+          <span>{notification.store_name}</span>
+          <time dateTime={notification.created_at}>{formatRelativeTime(notification.created_at)}</time>
+        </span>
+      </span>
+    </>
   )
 }
 
-// Открывает список уведомлений и загружает его содержимое.
+// Открывает список уведомлений и показывает его текущее состояние.
 export default function NotificationsButton() {
   const { user } = useAuth()
   const location = useLocation()
   const [open, setOpen] = useState(false)
-  const [items, setItems] = useState<Notification[]>([])
-  const [loading, setLoading] = useState(true)
-  const [failed, setFailed] = useState(false)
-  const [loadVersion, setLoadVersion] = useState(0)
+  const { items, loading, failed, reload, markRead } = useNotifications()
   const userId = user?.id
 
-  // Обновляет историю после входа и при открытии списка.
-  useEffect(function loadNotificationsOnOpen() {
-    if (userId === undefined) return
-    const controller = new AbortController()
-
-    // Запрашивает уведомления и игнорирует ответ после отмены запроса.
-    async function loadNotifications() {
-      try {
-        const notifications = await getNotifications(controller.signal)
-        if (!controller.signal.aborted) setItems(notifications)
-      } catch {
-        if (!controller.signal.aborted) setFailed(true)
-      } finally {
-        if (!controller.signal.aborted) setLoading(false)
-      }
-    }
-
-    void loadNotifications()
-    return () => controller.abort()
-  }, [loadVersion, userId])
-
-  // Открывает окно и запускает новую загрузку.
+  // Открывает окно и обновляет историю уведомлений.
   function openNotifications() {
-    setLoading(true)
-    setFailed(false)
     setOpen(true)
-    setLoadVersion((version) => version + 1)
+    if (userId !== undefined) void reload()
   }
 
   // Закрывает окно после перехода к товару.
@@ -71,9 +64,14 @@ export default function NotificationsButton() {
     setOpen(false)
   }
 
+  // Отмечает уведомление прочитанным без задержки перехода.
+  function readNotification(id: number) {
+    void markRead(id)
+  }
+
   return (
     <>
-      <button type="button" className={`${styles.button} ${userId !== undefined && items.length > 0 ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
+      <button type="button" className={`${styles.button} ${userId !== undefined && items.some((item) => item.read_at === null) ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
         <span className={`${styles.icon} ${styles.bellIcon}`} aria-hidden="true" />
       </button>
       <BottomSheet open={open} onOpenChange={setOpen} title="Уведомления" size="tall">
@@ -86,13 +84,21 @@ export default function NotificationsButton() {
               <span>Уведомлений пока нет</span>
             </div>
           : <div className={styles.list}>
-              {items.map((item) => item.product_id === null
-                ? <div key={item.id} className={styles.item}><NotificationContent notification={item} /></div>
-                : <Link key={item.id} className={styles.item} to={`/products/${item.product_id}`}
-                    state={{ returnTo: location.pathname, backgroundLocation: location }} onClick={closeNotifications}>
-                    <NotificationContent notification={item} />
-                    <ChevronIcon className={styles.icon} aria-hidden="true" />
-                  </Link>)}
+              {items.map((item) => {
+                const className = `${styles.item} ${item.read_at === null ? styles.unread : ""}`
+                return item.product_id === null
+                  ? <button key={item.id} type="button" className={className} onClick={() => readNotification(item.id)}>
+                      <NotificationContent notification={item} />
+                    </button>
+                  : <Link key={item.id} className={className} to={`/products/${item.product_id}`}
+                      state={{ returnTo: location.pathname, backgroundLocation: location }} onClick={() => {
+                        readNotification(item.id)
+                        closeNotifications()
+                      }}>
+                      <NotificationContent notification={item} />
+                      <ChevronIcon className={styles.icon} aria-hidden="true" />
+                    </Link>
+              })}
             </div>)}
       </BottomSheet>
     </>

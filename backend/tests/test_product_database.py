@@ -520,6 +520,10 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                     "avatar_bytes",
                     "avatar_content_type",
                 }
+                and not (
+                    name == "notifications"
+                    and column in {"previous_price_kopecks", "read_at"}
+                )
             )
             for name in APP_TABLES - {"store_locations", "product_offers"}
         }

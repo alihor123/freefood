@@ -8,14 +8,13 @@ import TelegramBackButtonController from "../../components/TelegramBackButton/Te
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { ApiError } from "../../services/api"
 import { getTelegramBackButton } from "../../services/helpers"
+import { formatRelativeTime } from "../../services/relativeTime"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { fetchProduct, type ProductDetail } from "./product.api"
 import styles from "./ProductPage.module.css"
 
 type LocationState = { returnTo?: string }
-
-const relativeTime = new Intl.RelativeTimeFormat("ru-RU", { numeric: "always" })
 
 // Форматирует цену товара для карточки.
 function formatPrice(price: number | null) {
@@ -24,17 +23,8 @@ function formatPrice(price: number | null) {
 
 // Показывает время последней проверки относительно текущего момента.
 function formatUpdatedAt(value: string | null) {
-  if (!value) return "Время проверки неизвестно"
-  const timestamp = Date.parse(value)
-  if (Number.isNaN(timestamp)) return "Время проверки неизвестно"
-
-  const minutes = Math.floor((Date.now() - timestamp) / 60_000)
-  if (minutes < 1) return "Обновлено только что"
-  if (minutes < 60) return `Обновлено ${relativeTime.format(-minutes, "minute")}`
-
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `Обновлено ${relativeTime.format(-hours, "hour")}`
-  return `Обновлено ${relativeTime.format(-Math.floor(hours / 24), "day")}`
+  const age = value ? formatRelativeTime(value) : ""
+  return age ? `Обновлено ${age}` : "Время проверки неизвестно"
 }
 
 // Проверяет, что путь возврата ведёт на допустимую страницу приложения.

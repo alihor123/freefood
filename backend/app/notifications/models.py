@@ -39,6 +39,7 @@ class Notification(Base):
     product_name: Mapped[str] = mapped_column(String(255), nullable=False)
     store_name: Mapped[str] = mapped_column(String(128), nullable=False)
     price_kopecks: Mapped[int | None] = mapped_column(Integer)
+    previous_price_kopecks: Mapped[int | None] = mapped_column(Integer)
     discount_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
     status: Mapped[str] = mapped_column(
         String(16), default="pending", server_default=text("'pending'"), nullable=False
@@ -47,3 +48,4 @@ class Notification(Base):
     next_attempt_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     offers: Mapped[list[dict] | None] = mapped_column(JSON)
     claimed_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    read_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

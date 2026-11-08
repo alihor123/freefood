@@ -8,7 +8,7 @@ import { useTrackingState } from "../../contexts/TrackingContext"
 import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
 import { updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
-import { categoryIcons } from "./categoryIcons"
+import { categoryIcons } from "../../services/categoryIcons"
 
 // Показывает список правил отслеживания и позволяет менять их состояние.
 export default function TrackingPage() {

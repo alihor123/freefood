@@ -1,16 +1,16 @@
-import drinkIcon from "../../assets/categories/drink.svg"
-import dairyIcon from "../../assets/categories/dairy.svg"
-import produceIcon from "../../assets/categories/produce.svg"
-import meatIcon from "../../assets/categories/meat.svg"
-import fishIcon from "../../assets/categories/fish.svg"
-import bakeryIcon from "../../assets/categories/bakery.svg"
-import pantryIcon from "../../assets/categories/pantry.svg"
-import snackIcon from "../../assets/categories/snack.svg"
-import frozenIcon from "../../assets/categories/frozen.svg"
-import petIcon from "../../assets/categories/pet.svg"
-import careIcon from "../../assets/categories/care.svg"
-import homeIcon from "../../assets/categories/home.svg"
-import babyIcon from "../../assets/categories/baby.svg"
+import drinkIcon from "../assets/categories/drink.svg"
+import dairyIcon from "../assets/categories/dairy.svg"
+import produceIcon from "../assets/categories/produce.svg"
+import meatIcon from "../assets/categories/meat.svg"
+import fishIcon from "../assets/categories/fish.svg"
+import bakeryIcon from "../assets/categories/bakery.svg"
+import pantryIcon from "../assets/categories/pantry.svg"
+import snackIcon from "../assets/categories/snack.svg"
+import frozenIcon from "../assets/categories/frozen.svg"
+import petIcon from "../assets/categories/pet.svg"
+import careIcon from "../assets/categories/care.svg"
+import homeIcon from "../assets/categories/home.svg"
+import babyIcon from "../assets/categories/baby.svg"
 
 export const categoryIcons: Partial<Record<string, string>> = {
   "Вода": drinkIcon,
@@ -70,6 +70,7 @@ export const categoryIcons: Partial<Record<string, string>> = {
   "Для лица и тела": careIcon,
   "Уход для волос": careIcon,
   "Для уборки и стирки": homeIcon,
+  "Полезные мелочи": homeIcon,
   "Стирка и уборка": homeIcon,
   "Бумага и салфетки": homeIcon,
   "Посуда и текстиль": homeIcon,

@@ -196,9 +196,19 @@
 }
 
 .store {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   color: var(--text-main);
   font-size: 12px;
   font-weight: 500;
+}
+
+.catalogStoreLogo {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 auto;
+  object-fit: contain;
 }
 
 .availability {
