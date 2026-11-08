@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Radio, RadioGroup } from "react-aria-components"
 import { ApiError } from "../../services/api"
+import { categoryIcons } from "../../services/categoryIcons"
 import { useToast } from "../../contexts/ToastContext"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
@@ -86,6 +87,9 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
     }
   }
 
+  const previewTarget = targets.find((target) => target.type === "product") ?? targets[0]
+  const isCategoryPreview = previewTarget?.type === "category"
+  const previewImage = isCategoryPreview ? categoryIcons[previewTarget.name] : previewTarget?.imageUrl
   const title = "Отслеживание"
   if (!user) {
     return <BottomSheet open={open} onOpenChange={onOpenChange} title={title}>
@@ -96,12 +100,19 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
   return (
     <BottomSheet open={open} onOpenChange={onOpenChange} title={title}>
       <div className={styles.editor}>
-        {targets[0] && (
+        {previewTarget && (
           <div className={styles.editorTarget}>
-            {targets[0].imageUrl && <div className={styles.previewImage}><img src={targets[0].imageUrl} alt="" /></div>}
+            {previewImage && (
+              <div className={styles.previewImage}>
+                <img className={isCategoryPreview ? styles.categoryImage : undefined} src={previewImage} alt="" />
+              </div>
+            )}
             <div>
-              <div className={styles.targetName}>{targets[0].type === "product" ? targets[0].name : targets.find((target) => target.type === "product")?.name ?? targets[0].name}</div>
-              <div className={styles.targetMeta}><img className={styles.storeLogo} src={magnitLogo} alt="" />{targets[0].storeName ?? "Магнит"}</div>
+              <div className={styles.targetName}>{previewTarget.name}</div>
+              <div className={styles.targetMeta}>
+                <img className={styles.storeLogo} src={magnitLogo} alt="" />
+                {previewTarget.storeName ?? "Магнит"}
+              </div>
             </div>
           </div>
         )}

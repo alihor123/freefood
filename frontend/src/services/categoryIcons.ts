@@ -10,6 +10,7 @@ import frozenIcon from "../assets/categories/frozen.svg"
 import petIcon from "../assets/categories/pet.svg"
 import careIcon from "../assets/categories/care.svg"
 import homeIcon from "../assets/categories/home.svg"
+import organizerIcon from "../assets/categories/organizer.svg"
 import babyIcon from "../assets/categories/baby.svg"
 
 export const categoryIcons: Partial<Record<string, string>> = {
@@ -70,7 +71,7 @@ export const categoryIcons: Partial<Record<string, string>> = {
   "Для лица и тела": careIcon,
   "Уход для волос": careIcon,
   "Для уборки и стирки": homeIcon,
-  "Полезные мелочи": homeIcon,
+  "Полезные мелочи": organizerIcon,
   "Стирка и уборка": homeIcon,
   "Бумага и салфетки": homeIcon,
   "Посуда и текстиль": homeIcon,
