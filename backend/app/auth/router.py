@@ -80,7 +80,11 @@ async def avatar(
     return Response(
         content=user.avatar_bytes,
         media_type=user.avatar_content_type,
-        headers={"Cache-Control": "private, no-store"},
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

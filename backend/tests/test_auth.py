@@ -1,9 +1,11 @@
+import asyncio
 import hashlib
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
+import httpx
 import pytest
 from authx import RequestToken
 from sqlalchemy import delete, func, select, update
@@ -11,7 +13,7 @@ from sqlalchemy import delete, func, select, update
 from app.config import settings
 from app.auth.models import AuthSession, User
 from app.auth.tokens import security
-from app.auth.service import _safe_telegram_photo_url
+from app.auth.service import _fetch_telegram_avatar, _safe_telegram_photo_url
 from app.database import AsyncSessionLocal
 from app.tasks.cleanup import cleanup_old_sessions
 
@@ -128,6 +130,8 @@ def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatc
     assert avatar.status_code == 200
     assert avatar.content == b"\x89PNG\r\n\x1a\nimage"
     assert avatar.headers["cache-control"] == "private, no-store"
+    assert "sandbox" in avatar.headers["content-security-policy"]
+    assert avatar.headers["x-content-type-options"] == "nosniff"
 
     async def fetch_missing(photo_url):
         return None
@@ -137,6 +141,38 @@ def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatc
     refreshed_headers = {"Authorization": f"Bearer {refreshed['access_token']}"}
     assert refreshed["user"]["has_avatar"] is False
     assert client.get("/api/auth/avatar", headers=refreshed_headers).status_code == 404
+
+
+def test_telegram_avatar_accepts_svg_after_trusted_redirect():
+    svg = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>'
+
+    def serve_avatar(request):
+        if request.url.host == "t.me":
+            return httpx.Response(
+                302, headers={"location": "https://cdn.telegram.org/avatar.svg"}
+            )
+        assert request.url.host == "cdn.telegram.org"
+        return httpx.Response(
+            200, headers={"content-type": "image/svg+xml"}, content=svg
+        )
+
+    result = asyncio.run(
+        _fetch_telegram_avatar("https://t.me/avatar", httpx.MockTransport(serve_avatar))
+    )
+    assert result == (svg, "image/svg+xml")
+
+
+def test_telegram_avatar_rejects_redirect_to_another_origin():
+    def redirect_avatar(request):
+        assert request.url.host == "t.me"
+        return httpx.Response(
+            302, headers={"location": "https://external.example/image.svg"}
+        )
+
+    result = asyncio.run(
+        _fetch_telegram_avatar("https://t.me/avatar", httpx.MockTransport(redirect_avatar))
+    )
+    assert result is None
 
 
 def test_telegram_avatar_url_is_restricted():

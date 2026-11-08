@@ -1,8 +1,11 @@
+import asyncio
 import hashlib
 import ipaddress
+import logging
 from datetime import datetime
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 from uuid import uuid4
+from xml.etree import ElementTree
 
 import httpx
 from authx import RequestToken, TokenPayload
@@ -17,6 +20,9 @@ from app.auth.telegram import verify_telegram_init_data
 from app.auth.tokens import create_session_token_pair, security
 from app.config import settings
 from app.database import utc_now
+
+logger = logging.getLogger(__name__)
+
 
 MAX_AVATAR_BYTES = 4 * 1024 * 1024
 AVATAR_SIGNATURES = {
@@ -54,27 +60,72 @@ def _safe_telegram_photo_url(photo_url: str | None) -> bool:
     )
 
 
-async def _fetch_telegram_avatar(photo_url: str | None) -> tuple[bytes, str] | None:
-    if not _safe_telegram_photo_url(photo_url):
-        return None
+def _is_svg_avatar(content: bytes) -> bool:
+    """Проверяет, что содержимое — SVG без DTD и пользовательских сущностей."""
     try:
-        async with httpx.AsyncClient(timeout=5, follow_redirects=False) as client:
-            async with client.stream("GET", photo_url) as response:
-                if response.status_code != 200:
-                    return None
-                content_type = response.headers.get("content-type", "").split(";", 1)[0].lower()
-                if content_type not in AVATAR_SIGNATURES:
-                    return None
-                content = bytearray()
-                async for chunk in response.aiter_bytes():
-                    content.extend(chunk)
-                    if len(content) > MAX_AVATAR_BYTES:
-                        return None
-                if not AVATAR_SIGNATURES[content_type](content):
-                    return None
-                return bytes(content), content_type
-    except (httpx.HTTPError, OSError):
+        document = content.decode("utf-8-sig")
+        if "<!doctype" in document.lower() or "<!entity" in document.lower():
+            return False
+        root = ElementTree.fromstring(document)
+    except (UnicodeDecodeError, ElementTree.ParseError):
+        return False
+    return root.tag == "{http://www.w3.org/2000/svg}svg"
+
+
+async def _fetch_telegram_avatar(
+    photo_url: str | None, transport: httpx.AsyncBaseTransport | None = None
+) -> tuple[bytes, str] | None:
+    """Загружает аватар по подписанному URL и проверяет каждый редирект."""
+    if not photo_url:
+        logger.info("Telegram не передал ссылку на аватар")
         return None
+
+    try:
+        async with (
+            asyncio.timeout(6),
+            httpx.AsyncClient(timeout=5, transport=transport) as client,
+        ):
+            for _ in range(3):
+                if not _safe_telegram_photo_url(photo_url):
+                    logger.info("Ссылка на аватар вне разрешённых адресов Telegram")
+                    return None
+                async with client.stream("GET", photo_url) as response:
+                    if response.is_redirect and (
+                        location := response.headers.get("location")
+                    ):
+                        photo_url = urljoin(photo_url, location)
+                        continue
+                    if response.status_code != 200:
+                        logger.info(
+                            "Telegram вернул HTTP %s при загрузке аватара",
+                            response.status_code,
+                        )
+                        return None
+                    content_type = (
+                        response.headers.get("content-type", "")
+                        .split(";", 1)[0]
+                        .strip()
+                        .lower()
+                    )
+                    validator = (
+                        _is_svg_avatar
+                        if content_type == "image/svg+xml"
+                        else AVATAR_SIGNATURES.get(content_type)
+                    )
+                    if validator is None:
+                        logger.info("Telegram вернул неподдерживаемый формат аватара")
+                        return None
+
+                    content = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        content.extend(chunk)
+                        if len(content) > MAX_AVATAR_BYTES:
+                            return None
+                    image = bytes(content)
+                    return (image, content_type) if validator(image) else None
+    except (httpx.HTTPError, OSError, TimeoutError):
+        logger.info("Не удалось получить аватар Telegram")
+    return None
 
 
 async def get_active_session(

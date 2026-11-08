@@ -7,7 +7,6 @@ import magnitLogo from "../../assets/magnit.svg"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { ApiError } from "../../services/api"
-import { getTelegramBackButton } from "../../services/helpers"
 import { formatRelativeTime } from "../../services/relativeTime"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
@@ -38,7 +37,6 @@ export default function ProductPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const isPresent = useIsPresent()
-  const hasTelegramBackButton = Boolean(getTelegramBackButton())
   const { trackedProductIds, productRules, isLoading: trackingLoading } = useTrackingState()
   const [product, setProduct] = useState<ProductDetail | null>(null)
   const [storeName, setStoreName] = useState("")
@@ -107,11 +105,9 @@ export default function ProductPage() {
     <main className={styles.sheet}>
       {isPresent && !trackOpen && <TelegramBackButtonController onBack={goBack} />}
       <header className={styles.header}>
-        {!hasTelegramBackButton && (
-          <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
-            <ChevronDownIcon aria-hidden="true" />
-          </button>
-        )}
+        <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
+          <ChevronDownIcon aria-hidden="true" />
+        </button>
         <div className={styles.headerTitle} role="heading" aria-level={1} tabIndex={-1}>Товар</div>
       </header>
       <div className={styles.scrollArea}>
