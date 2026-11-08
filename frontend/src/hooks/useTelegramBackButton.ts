@@ -1,17 +1,23 @@
 import { useEffect, useRef } from "react"
-import { isTelegramWebApp } from "../services/helpers"
+import { getTelegramBackButton } from "../services/helpers"
 
-export function useTelegramBackButton(isVisible: boolean, onBack: () => void): boolean {
-  const backButton = isTelegramWebApp() ? window.Telegram?.WebApp?.BackButton : undefined
+export function useTelegramBackButton(isVisible: boolean, onBack: () => void) {
+  const hasTelegramBackButton = Boolean(getTelegramBackButton())
+
+  // Держим актуальный onBack в ref, чтобы кнопка не скрывалась при каждом рендере.
   const onBackRef = useRef(onBack)
-
-  // Свежий колбэк без повторного скрытия и показа кнопки.
   useEffect(function keepLatestBackHandler() {
     onBackRef.current = onBack
   }, [onBack])
 
   useEffect(function syncTelegramBackButton() {
-    if (!backButton || !isVisible) return
+    const backButton = getTelegramBackButton()
+    if (!backButton) return
+
+    if (!isVisible) {
+      backButton.hide()
+      return
+    }
 
     function handleBack() {
       onBackRef.current()
@@ -19,11 +25,12 @@ export function useTelegramBackButton(isVisible: boolean, onBack: () => void): b
 
     backButton.show()
     backButton.onClick(handleBack)
+
     return () => {
       backButton.offClick(handleBack)
       backButton.hide()
     }
-  }, [backButton, isVisible])
+  }, [hasTelegramBackButton, isVisible])
 
-  return Boolean(backButton)
+  return hasTelegramBackButton
 }

@@ -1,4 +1,7 @@
 import { Link, NavLink, useMatch } from 'react-router-dom'
+import HomeIcon from '../../../assets/navigation/home.svg?react'
+import NotificationsIcon from '../../../assets/navigation/notifications.svg?react'
+import PersonIcon from '../../../assets/navigation/person.svg?react'
 import styles from './Footer.module.css'
 
 export default function Footer() {
@@ -13,21 +16,21 @@ export default function Footer() {
         className={isCatalogActive ? `${styles.link} ${styles.active}` : styles.link}
         aria-current={isCatalogActive ? (isCatalogPage ? 'page' : 'location') : undefined}
       >
-        <span className={`${styles.icon} ${styles.homeIcon}`} aria-hidden="true" />
+        <HomeIcon className={styles.icon} aria-hidden="true" />
         <span className={styles.label}>Каталог</span>
       </Link>
       <NavLink
         to="/tracking"
         className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
       >
-        <span className={`${styles.icon} ${styles.trackingIcon}`} aria-hidden="true" />
+        <NotificationsIcon className={styles.icon} aria-hidden="true" />
         <span className={styles.label}>Отслеживания</span>
       </NavLink>
       <NavLink
         to="/profile"
         className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
       >
-        <span className={`${styles.icon} ${styles.profileIcon}`} aria-hidden="true" />
+        <PersonIcon className={styles.icon} aria-hidden="true" />
         <span className={styles.label}>Профиль</span>
       </NavLink>
     </nav>

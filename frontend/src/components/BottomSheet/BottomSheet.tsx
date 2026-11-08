@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react"
 import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion, type PanInfo } from "framer-motion"
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components"
 import CloseIcon from "../../assets/icons/close.svg?react"
+import TelegramBackButtonController from "../TelegramBackButton/TelegramBackButtonController"
 import styles from "./BottomSheet.module.css"
 
 type BottomSheetProps = {
@@ -23,6 +24,7 @@ function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheet
   const isPresent = useIsPresent()
   const closing = useRef(false)
   const offsetY = useMotionValue(0)
+  const hiddenOffset = prefersReducedMotion ? 0 : window.innerHeight
 
   useEffect(function resetClosing() {
     if (isPresent) closing.current = false
@@ -72,12 +74,13 @@ function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheet
           className={`${styles.sheet} ${size === "tall" ? styles.tall : ""}`}
           inert={!isPresent}
           style={{ y: offsetY }}
-          initial={{ y: prefersReducedMotion ? 0 : -window.innerHeight }}
+          initial={{ y: hiddenOffset }}
           animate={{ y: 0 }}
-          exit={{ y: prefersReducedMotion ? 0 : window.innerHeight }}
+          exit={{ y: hiddenOffset }}
           transition={{ duration: prefersReducedMotion ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
         >
           <Dialog aria-label={title} className={styles.dialog}>
+            {isPresent && <TelegramBackButtonController onBack={closeSheet} />}
             <motion.div className={styles.handleArea} onPan={moveHandle} onPanEnd={releaseHandle}>
               <div className={styles.handle} aria-hidden="true" />
             </motion.div>

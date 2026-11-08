@@ -68,6 +68,10 @@ export function isTelegramWebApp(): boolean {
   return Boolean(webApp()?.initData)
 }
 
+export function getTelegramBackButton(): BackButton | null {
+  return isTelegramWebApp() ? webApp()?.BackButton ?? null : null
+}
+
 export function getTelegramDevice(): TelegramDevice {
   if (!isTelegramWebApp()) return "unknown"
 

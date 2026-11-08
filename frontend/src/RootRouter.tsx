@@ -68,7 +68,7 @@ function RoutedViews() {
   useLayoutEffect(() => {
     if (!isProductOverlay) return
     setOverlayPresent(true)
-    productOverlayRef.current?.querySelector<HTMLElement>("button[aria-label='Назад']")?.focus({ preventScroll: true })
+    productOverlayRef.current?.querySelector<HTMLElement>("button[aria-label='Назад'], [role='heading']")?.focus({ preventScroll: true })
   }, [isProductOverlay, location.pathname])
 
   function rememberOpener(event: FocusEvent<HTMLDivElement>) {

@@ -1,10 +1,13 @@
+import { useIsPresent } from "framer-motion"
 import { useEffect, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import autorenewIcon from "../../assets/icons/autorenew.svg"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
 import magnitLogo from "../../assets/magnit.svg"
+import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
 import { useTrackingState } from "../../features/tracking/TrackingState"
 import { ApiError } from "../../services/api"
+import { getTelegramBackButton } from "../../services/helpers"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { fetchProduct, type ProductDetail } from "./product.api"
@@ -40,6 +43,8 @@ export default function ProductPage() {
   const { productId = "" } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
+  const isPresent = useIsPresent()
+  const hasTelegramBackButton = Boolean(getTelegramBackButton())
   const { trackedProductIds, productRules, isLoading: trackingLoading } = useTrackingState()
   const [product, setProduct] = useState<ProductDetail | null>(null)
   const [storeName, setStoreName] = useState("")
@@ -97,11 +102,14 @@ export default function ProductPage() {
 
   return (
     <main className={styles.sheet}>
+      {isPresent && !trackOpen && <TelegramBackButtonController onBack={goBack} />}
       <header className={styles.header}>
-        <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
-          <ChevronDownIcon aria-hidden="true" />
-        </button>
-        <div className={styles.headerTitle} role="heading" aria-level={1}>Товар</div>
+        {!hasTelegramBackButton && (
+          <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
+            <ChevronDownIcon aria-hidden="true" />
+          </button>
+        )}
+        <div className={styles.headerTitle} role="heading" aria-level={1} tabIndex={-1}>Товар</div>
       </header>
       <div className={styles.scrollArea}>
         {status === "loading" && (
