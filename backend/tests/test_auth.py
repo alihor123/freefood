@@ -694,7 +694,7 @@ def test_telegram_login_rejects_invalid_init_data(
         replacement = "0" if old_hash[0] != "0" else "1"
         init_data = f"{init_data[:hash_start]}{replacement}{old_hash[1:]}"
     elif invalid_kind == "stale":
-        init_data = init_data_factory(auth_date=now - 301)
+        init_data = init_data_factory(auth_date=now - 86_401)
     elif invalid_kind == "future":
         init_data = init_data_factory(auth_date=now + 90)
     elif invalid_kind == "duplicate":
@@ -707,6 +707,16 @@ def test_telegram_login_rejects_invalid_init_data(
     response = client.post("/api/auth/telegram", json={"init_data": init_data})
     assert response.status_code == 401
     assert client.portal.call(_count_users) == 0
+
+
+def test_telegram_login_accepts_signed_init_data_from_23_hours_ago(
+    client, init_data_factory
+):
+    init_data = init_data_factory(auth_date=int(time.time()) - 23 * 60 * 60)
+
+    response = client.post("/api/auth/telegram", json={"init_data": init_data})
+
+    assert response.status_code == 200
 
 
 def test_dev_mode_accepts_stale_data_but_keeps_other_init_data_checks(

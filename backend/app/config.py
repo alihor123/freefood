@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     JWT_COOKIE_SAMESITE: str = "lax"
 
     DEV_MODE: bool = False
-    TELEGRAM_INIT_DATA_TTL_SECONDS: int = 300
+    TELEGRAM_INIT_DATA_TTL_SECONDS: int = 86_400
     TELEGRAM_CLOCK_SKEW_SECONDS: int = 30
 
     DATABASE_NAME: str = "freefood.db"

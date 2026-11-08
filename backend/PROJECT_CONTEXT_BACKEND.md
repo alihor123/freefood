@@ -198,7 +198,7 @@ CSRF-проверки и CSRF cookies в MVP отключены. Ролей, per
 | JWT_COOKIE_SECURE | true | Передача cookies только по HTTPS |
 | JWT_COOKIE_SAMESITE | lax | Политика SameSite |
 | DEV_MODE | false | Локальный режим, в котором принимается просроченная подписанная initData |
-| TELEGRAM_INIT_DATA_TTL_SECONDS | 300 | Допустимый возраст initData |
+| TELEGRAM_INIT_DATA_TTL_SECONDS | 86400 | Допустимый возраст initData |
 | TELEGRAM_CLOCK_SKEW_SECONDS | 30 | Допустимое опережение времени Telegram |
 | DATABASE_NAME | freefood.db | Имя или путь SQLite |
 | MAX_ACTIVE_SESSIONS | 5 | Лимит действующих сессий пользователя |

@@ -39,7 +39,7 @@ os.environ.update(
         "JWT_COOKIE_SECURE": "false",
         "JWT_COOKIE_SAMESITE": "lax",
         "DEV_MODE": "false",
-        "TELEGRAM_INIT_DATA_TTL_SECONDS": "300",
+        "TELEGRAM_INIT_DATA_TTL_SECONDS": "86400",
         "TELEGRAM_CLOCK_SKEW_SECONDS": "30",
         "SESSION_CLEANUP_ENABLED": "false",
         "CATALOG_UPDATE_ENABLED": "false",
