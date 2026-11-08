@@ -18,7 +18,7 @@ function AuthGate() {
       ? "Ждём восстановления соединения…"
       : status === "error"
         ? error ?? "Не удалось проверить авторизацию"
-        : "Проверяем подключение…"
+        : undefined
 
     return (
       <main className={styles.authLoader}>
