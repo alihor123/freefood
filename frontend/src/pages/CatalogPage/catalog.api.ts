@@ -88,7 +88,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number, signa
     page_size: 20
   })
   try {
-    const response = await Api.fetchGet(`/api/products${params}`, {}, false, false, signal)
+    const response = await Api.fetchGet(`/api/products${params}`, {}, false, true, signal)
     return await parseApiResponse(response, productsResponseSchema)
   }
   catch (error) {
@@ -99,7 +99,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number, signa
 // Загружает список магазинов для фильтров каталога.
 export async function fetchStores(signal?: AbortSignal) {
   try {
-    const response = await Api.fetchGet("/api/stores", {}, false, false, signal)
+    const response = await Api.fetchGet("/api/stores", {}, false, true, signal)
     return (await parseApiResponse(response, storesResponseSchema)).items
   }
   catch (error) {
@@ -111,7 +111,7 @@ export async function fetchStores(signal?: AbortSignal) {
 export async function fetchCategories(storeIds: number[], signal?: AbortSignal) {
   const params = queryString({ store_ids: storeIds })
   try {
-    const response = await Api.fetchGet(`/api/categories${params}`, {}, false, false, signal)
+    const response = await Api.fetchGet(`/api/categories${params}`, {}, false, true, signal)
     return (await parseApiResponse(response, categoriesResponseSchema)).items
   }
   catch (error) {

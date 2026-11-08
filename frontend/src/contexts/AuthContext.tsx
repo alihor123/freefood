@@ -1,11 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useToast } from "./ToastContext"
-import { Api, ApiError, subscribeApiUnavailable } from "../services/api"
+import { Api, ApiError, TelegramAuthRequiredError, subscribeApiUnavailable } from "../services/api"
 import { getTelegramInitData, waitForTelegram } from "../services/helpers"
-import { parseApiResponse, throwApiResponseError } from "../services/response"
-import { authUserSchema, telegramAuthResponseSchema, type AuthUser } from "../services/authSchema"
+import { parseApiResponse } from "../services/response"
+import { authUserSchema, type AuthUser } from "../services/authSchema"
 
-export type AuthStatus = "loading" | "authenticated" | "guest" | "error" | "reconnecting"
+export type AuthStatus = "loading" | "authenticated" | "telegram-required" | "error" | "reconnecting"
 
 type AuthState = {
   status: AuthStatus
@@ -22,38 +22,19 @@ type AuthContextValue = AuthState & {
 const AuthContext = createContext<AuthContextValue | null>(null)
 const loadingState: AuthState = { status: "loading", user: null, error: null }
 let authRequest: Promise<AuthState> | null = null
-let telegramAuthSucceeded = false
+// При переподключении проверяем текущую сессию, если запуск уже подтверждён.
+let launchValidated = false
 
-// Сначала восстанавливаем сессию, затем пробуем вход по данным Telegram.
-async function getSessionUser(): Promise<AuthUser | null> {
-  let sessionUser: AuthUser | null = null
-  try {
-    try {
-      const response = await Api.fetchGet("/api/auth/me")
-      sessionUser = await parseApiResponse(response, authUserSchema)
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw error
-    }
-
+// Проверяет initData при каждом запуске, даже если браузер сохранил cookie.
+async function getSessionUser(): Promise<AuthUser> {
+  if (!launchValidated) {
     if (!getTelegramInitData()) await waitForTelegram()
-    const initData = getTelegramInitData()
-    if (!initData || (sessionUser && telegramAuthSucceeded)) return sessionUser
-
-    try {
-      const response = await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {
-        401: "Данные Telegram недействительны или устарели. Откройте приложение заново через Telegram"
-      }, false, false)
-      const data = await parseApiResponse(response, telegramAuthResponseSchema)
-      telegramAuthSucceeded = true
-      return data.user
-    } catch (error) {
-      // Устаревшие initData не должны выкидывать пользователя с действующей cookie-сессией.
-      if (sessionUser && error instanceof ApiError && error.status === 401) return sessionUser
-      throw error
-    }
-  } catch (error) {
-    throwApiResponseError(error)
+    await Api.loginWithTelegram()
   }
+  const response = await Api.fetchGet("/api/auth/me")
+  const user = await parseApiResponse(response, authUserSchema)
+  launchValidated = true
+  return user
 }
 
 // Общий запрос сохраняет единый результат при повторном запуске эффекта в Strict Mode.
@@ -66,8 +47,11 @@ function loadAuth(): Promise<AuthState> {
 async function loadAuthRequest(): Promise<AuthState> {
   try {
     const user = await getSessionUser()
-    return { status: user ? "authenticated" : "guest", user, error: null }
+    return { status: "authenticated", user, error: null }
   } catch (error) {
+    if (error instanceof TelegramAuthRequiredError) {
+      return { status: "telegram-required", user: null, error: error.message }
+    }
     const recoverable = error instanceof ApiError && (
       error.status === "network" || error.status === 502 || error.status === 503 || error.status === 504
     )
@@ -114,7 +98,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     stateRef.current = result
     setState(result)
 
-    if (result.status === "authenticated" || result.status === "guest") {
+    if (result.status === "authenticated" || result.status === "telegram-required") {
       lastToastKey.current = ""
       dismissAuthToast.current?.()
       dismissAuthToast.current = undefined
@@ -156,9 +140,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Запускает начальную проверку и подписывается на недоступность API.
   useEffect(function initializeAuth() {
     void runAuth()
+    // Блокирует весь интерфейс после отказа повторного Telegram-входа.
+    function handleTelegramAuthRequired() {
+      launchValidated = false
+      const next: AuthState = {
+        status: "telegram-required",
+        user: null,
+        error: "Вход доступен только через Telegram"
+      }
+      stateRef.current = next
+      setState(next)
+    }
+    window.addEventListener("telegram-auth-required", handleTelegramAuthRequired)
     // Перепроверяет сессию, когда обычный запрос обнаруживает недоступность API.
     const unsubscribe = subscribeApiUnavailable(function handleApiUnavailable() {
-      if (stateRef.current.status === "authenticated" || stateRef.current.status === "guest") {
+      if (stateRef.current.status === "authenticated") {
         void runAuth()
       }
     })
@@ -166,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Снимает подписку и инвалидирует незавершённую проверку сессии.
     return function cleanAuthCheck() {
       unsubscribe()
+      window.removeEventListener("telegram-auth-required", handleTelegramAuthRequired)
       attemptRef.current += 1
       requestInProgress.current = false
       if (retryTimer.current !== null) {

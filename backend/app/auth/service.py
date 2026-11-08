@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import ipaddress
 import logging
+import re
 from datetime import datetime
 from urllib.parse import urljoin, urlsplit
 from uuid import uuid4
@@ -56,6 +57,8 @@ def _safe_telegram_photo_url(photo_url: str | None) -> bool:
             host == "t.me"
             or host.endswith(".telegram.org")
             or host.endswith(".telegram-cdn.org")
+            or re.fullmatch(r"cdn\d+\.telesco\.pe", host)
+            or re.fullmatch(r"cdn\d+\.cdn-telegram\.org", host)
         )
     )
 
@@ -166,12 +169,23 @@ async def login_with_telegram(
     if identity is None:
         raise HTTPException(status_code=401, detail="Данные Telegram недействительны")
 
-    avatar = await _fetch_telegram_avatar(identity.get("photo_url"))
+    photo_url = identity.get("photo_url")
     user_fields = {key: value for key, value in identity.items() if key != "photo_url"}
 
     user = await db.scalar(
         select(User).where(User.telegram_id == identity["telegram_id"])
     )
+    source_hash = (
+        hashlib.sha256(photo_url.encode("utf-8")).hexdigest() if photo_url else None
+    )
+    avatar_is_unchanged = False
+    if user and source_hash and source_hash == user.avatar_source_hash and user.has_avatar:
+        avatar_is_unchanged = bool(
+            await db.scalar(select(User.avatar_bytes.is_not(None)).where(User.id == user.id))
+        )
+    # Скачиваем фото до записи, чтобы не держать блокировку SQLite во время запроса.
+    avatar = None if avatar_is_unchanged else await _fetch_telegram_avatar(photo_url)
+
     if user is None:
         user = User(**user_fields)
         db.add(user)
@@ -188,11 +202,14 @@ async def login_with_telegram(
 
     # UPDATE также упорядочивает одновременные входы одного пользователя.
     await db.execute(update(User).where(User.id == user.id).values(**user_fields))
-    if avatar is None:
-        user.avatar_bytes = None
-        user.avatar_content_type = None
-    else:
-        user.avatar_bytes, user.avatar_content_type = avatar
+    if not avatar_is_unchanged:
+        if avatar is None:
+            user.avatar_bytes = None
+            user.avatar_content_type = None
+            user.avatar_source_hash = None
+        else:
+            user.avatar_bytes, user.avatar_content_type = avatar
+            user.avatar_source_hash = source_hash
     return await create_or_update_session(user, device_id, db)
 
 

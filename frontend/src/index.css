@@ -19,6 +19,7 @@
 * {
   box-sizing: border-box;
   scrollbar-width: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 *::-webkit-scrollbar {
@@ -37,6 +38,8 @@ body,
 body {
   min-height: 100vh;
   min-height: 100dvh;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .page-title {

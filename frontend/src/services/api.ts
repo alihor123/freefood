@@ -1,3 +1,5 @@
+import { getTelegramInitData } from "./helpers"
+
 type ErrorCode =
   | 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 408 | 409
   | 410 | 411 | 412 | 413 | 414 | 415 | 416 | 417 | 418 | 421
@@ -17,6 +19,13 @@ export class ApiError extends Error {
     super(message)
     this.name = "ApiError"
     this.status = status
+  }
+}
+
+export class TelegramAuthRequiredError extends ApiError {
+  constructor() {
+    super("Вход доступен только через Telegram", 401)
+    this.name = "TelegramAuthRequiredError"
   }
 }
 
@@ -104,7 +113,9 @@ async function retryGet(fetchResponse: () => Promise<Response>, signal?: AbortSi
 }
 
 export class Api {
-  private static refreshPromise: Promise<boolean> | null = null
+  // Все запросы одной вкладки используют одно восстановление сессии.
+  private static recovery: Promise<void> | null = null
+  private static sessionVersion = 0
   private static deviceId: string | undefined
 
   // Добавляет сообщения конкретного запроса к общим текстам ошибок.
@@ -173,15 +184,40 @@ export class Api {
     return true
   }
 
-  // Параллельные запросы с 401 ждут одно обновление сессии.
-  private static async fetchRefresh(): Promise<boolean> {
-    if (Api.refreshPromise) return Api.refreshPromise
+  // Закрывает интерфейс, когда продолжить работу с текущей сессией нельзя.
+  private static requireTelegramLogin(): never {
+    window.dispatchEvent(new Event("telegram-auth-required"))
+    throw new TelegramAuthRequiredError()
+  }
 
-    Api.refreshPromise = Api.runRefresh()
+  // Начинает вход по подписанным данным Telegram и получает cookies сессии.
+  static async loginWithTelegram() {
+    const initData = getTelegramInitData()
+    if (!initData) Api.requireTelegramLogin()
     try {
-      return await Api.refreshPromise
+      await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {}, false, false)
+      Api.sessionVersion += 1
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) Api.requireTelegramLogin()
+      throw error
+    }
+  }
+
+  // При отказе refresh повторяет Telegram-вход тем же способом, что при запуске.
+  private static async recoverSession() {
+    if (await Api.runRefresh()) Api.sessionVersion += 1
+    else await Api.loginWithTelegram()
+  }
+
+  // Поздний 401 от предыдущего токена использует уже обновлённые cookies.
+  private static async ensureSession(version: number) {
+    if (Api.recovery) return Api.recovery
+    if (version !== Api.sessionVersion) return
+    Api.recovery = Api.recoverSession()
+    try {
+      await Api.recovery
     } finally {
-      Api.refreshPromise = null
+      Api.recovery = null
     }
   }
 
@@ -221,15 +257,17 @@ export class Api {
       throw new ApiError(Api.getErrorMessage(status, errors, errorsReplace), status)
     }
 
+    const sessionVersion = Api.sessionVersion
     let response: Response
     try {
       response = await doFetch()
 
       init.signal?.throwIfAborted()
       if (withAuth && response.status === 401) {
-        if (await Api.fetchRefresh()) {
-          response = await doFetch()
-        }
+        await Api.ensureSession(sessionVersion)
+        init.signal?.throwIfAborted()
+        response = await doFetch()
+        if (response.status === 401) Api.requireTelegramLogin()
       }
     }
     catch (error) {

@@ -1,10 +1,41 @@
 from datetime import timedelta
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 
 from app.catalog.models import ProductOffer, StoreLocation
 from app.database import AsyncSessionLocal, utc_now
+
+
+@pytest.fixture(autouse=True)
+def authenticate_catalog_requests(client, login):
+    client.headers.update(login())
+    yield
+    client.headers.pop("Authorization", None)
+
+
+def test_catalog_requires_authenticated_user(client, catalog, login):
+    client.headers.pop("Authorization", None)
+    paths = [
+        "/api/stores",
+        "/api/categories",
+        "/api/products",
+        f"/api/products/{catalog['chocolate']}",
+    ]
+
+    for path in paths:
+        assert client.get(path).status_code == 401
+
+    client.headers.update({"Authorization": "Bearer invalid-token"})
+    for path in paths:
+        assert client.get(path).status_code == 401
+
+    client.headers.update(login())
+    assert client.get("/api/stores").status_code == 200
+    assert client.get("/api/categories").status_code == 200
+    assert client.get("/api/products").status_code == 200
+    assert client.get(f"/api/products/{catalog['chocolate']}").status_code == 200
 
 
 def _names(response) -> list[str]:

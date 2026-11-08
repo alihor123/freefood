@@ -21,6 +21,7 @@ class User(Base):
     )
     avatar_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     avatar_content_type: Mapped[str | None] = mapped_column(String(32))
+    avatar_source_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
     @property

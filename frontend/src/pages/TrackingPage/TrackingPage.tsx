@@ -1,6 +1,4 @@
 import { useState } from "react"
-import { Link } from "react-router-dom"
-import { useAuth } from "../../contexts/AuthContext"
 import { useToast } from "../../contexts/ToastContext"
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
 import PageHeader from "../../components/PageHeader/PageHeader"
@@ -9,11 +7,12 @@ import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
 import { updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
 import { categoryIcons } from "../../services/categoryIcons"
+import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 
 // Показывает список правил отслеживания и позволяет менять их состояние.
 export default function TrackingPage() {
-  const { status } = useAuth()
   const { rules, isLoading, hasError, applyRule } = useTrackingState()
+  const showLoading = useDelayedLoading(isLoading)
   const [editingRule, setEditingRule] = useState<TrackingRule | undefined>()
   const [isEditorOpen, setIsEditorOpen] = useState(false)
   const [updatingRuleIds, setUpdatingRuleIds] = useState<Set<number>>(() => new Set())
@@ -63,17 +62,11 @@ export default function TrackingPage() {
     <div className={styles.page}>
       <PageHeader title="Мои отслеживания" />
 
-      {status === "guest" ? (
-        <div className={styles.state}>
-          <div className={styles.stateTitle}>Войдите, чтобы сохранять отслеживания</div>
-          <div className={styles.stateText}>Авторизуйтесь через Telegram, чтобы получать уведомления о скидках на выбранные товары и категории.</div>
-          <Link className={styles.primaryButton} to="/profile">Открыть профиль</Link>
-        </div>
-      ) : isLoading && rules.length === 0 ? (
+      {isLoading && rules.length === 0 ? showLoading ? (
         <div className={styles.list} role="region" aria-label="Загрузка отслеживаний" aria-busy="true">
           {Array.from({ length: 4 }, (_, index) => <div className={styles.skeleton} key={index} />)}
         </div>
-      ) : hasError && rules.length === 0 ? (
+      ) : null : hasError && rules.length === 0 ? (
         <div className={styles.state}>
           <div className={styles.stateTitle}>Не удалось загрузить список</div>
         </div>

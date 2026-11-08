@@ -4,6 +4,7 @@ import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
 import MagnitLogo from "../../assets/magnit.svg?react"
 import { useAuth } from "../../contexts/AuthContext"
 import { useNotifications } from "../../contexts/NotificationsContext"
+import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import { formatRelativeTime } from "../../services/relativeTime"
 import { categoryIcons } from "../../services/categoryIcons"
 import BottomSheet from "../BottomSheet/BottomSheet"
@@ -51,6 +52,7 @@ export default function NotificationsButton() {
   const location = useLocation()
   const [open, setOpen] = useState(false)
   const { items, loading, failed, reload, markRead } = useNotifications()
+  const showLoading = useDelayedLoading(loading)
   const userId = user?.id
 
   // Открывает окно и обновляет историю уведомлений.
@@ -76,7 +78,7 @@ export default function NotificationsButton() {
       </button>
       <BottomSheet open={open} onOpenChange={setOpen} title="Уведомления" size="tall">
         {userId === undefined && <div className={styles.state}>Откройте приложение через Telegram, чтобы увидеть уведомления</div>}
-        {userId !== undefined && loading && <div className={styles.state} role="status">Загружаем уведомления…</div>}
+        {userId !== undefined && loading && showLoading && <div className={styles.state} role="status">Загружаем уведомления…</div>}
         {userId !== undefined && !loading && failed && <div className={styles.state}>Не удалось загрузить уведомления</div>}
         {userId !== undefined && !loading && !failed && (items.length === 0
           ? <div className={`${styles.state} ${styles.emptyState}`}>

@@ -8,6 +8,7 @@ import TelegramBackButtonController from "../../components/TelegramBackButton/Te
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { ApiError } from "../../services/api"
 import { formatRelativeTime } from "../../services/relativeTime"
+import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { fetchProduct, type ProductDetail } from "./product.api"
@@ -42,6 +43,7 @@ export default function ProductPage() {
   const [storeName, setStoreName] = useState("")
   const [categoryName, setCategoryName] = useState("")
   const [status, setStatus] = useState<"loading" | "ready" | "not-found" | "error">("loading")
+  const showLoading = useDelayedLoading(status === "loading")
   const [trackOpen, setTrackOpen] = useState(false)
   const returnTo = (location.state as LocationState | null)?.returnTo
   const isTracked = product !== null && trackedProductIds.has(product.id)
@@ -111,7 +113,7 @@ export default function ProductPage() {
         <div className={styles.headerTitle} role="heading" aria-level={1} tabIndex={-1}>Товар</div>
       </header>
       <div className={styles.scrollArea}>
-        {status === "loading" && (
+        {status === "loading" && showLoading && (
           <div className={styles.skeleton} aria-label="Загружаем товар">
             <div className={styles.skeletonImage} />
             <div className={styles.skeletonLine} />
@@ -127,8 +129,8 @@ export default function ProductPage() {
               {product.image_url && <img className={styles.image} src={product.image_url} alt={product.name} />}
             </div>
             <div className={styles.titleBlock}>
-              <div className={styles.name} role="heading" aria-level={2}>{product.name}</div>
-              <div className={styles.prices}>
+              <div className={`${styles.name} ${styles.copyable}`} role="heading" aria-level={2}>{product.name}</div>
+              <div className={`${styles.prices} ${styles.copyable}`}>
                 <span className={hasDiscount ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(product.current_price)}</span>
                 {product.previous_price !== null && product.previous_price > (product.current_price ?? 0) && (
                   <span className={styles.oldPrice}>{formatPrice(product.previous_price)}</span>
@@ -157,7 +159,7 @@ export default function ProductPage() {
             {product.description && (
               <div className={styles.section}>
                 <div className={styles.sectionTitle} role="heading" aria-level={2}>Описание</div>
-                <div className={styles.description}>{product.description}</div>
+                <div className={`${styles.description} ${styles.copyable}`}>{product.description}</div>
               </div>
             )}
             <button
@@ -176,7 +178,7 @@ export default function ProductPage() {
                 <div className={styles.offer} key={offer.location_id}>
                   <div className={styles.offerDetails}>
                     <div className={styles.offerAddress}>{offer.address}</div>
-                    <div className={styles.offerPrice}>{formatPrice(offer.current_price)}</div>
+                    <div className={`${styles.offerPrice} ${styles.copyable}`}>{formatPrice(offer.current_price)}</div>
                   </div>
                   <span className={styles.offerStock} data-available={offer.in_stock === true}>
                     {offer.in_stock === true && <span className={styles.availabilityDot} />}

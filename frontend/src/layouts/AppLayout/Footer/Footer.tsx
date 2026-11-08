@@ -2,6 +2,9 @@ import { Link, NavLink, useMatch } from 'react-router-dom'
 import HomeIcon from '../../../assets/navigation/home.svg?react'
 import NotificationsIcon from '../../../assets/navigation/notifications.svg?react'
 import PersonIcon from '../../../assets/navigation/person.svg?react'
+import HomeActiveIcon from '../../../assets/navigation/home-active.svg?react'
+import NotificationsActiveIcon from '../../../assets/navigation/notifications-active.svg?react'
+import PersonActiveIcon from '../../../assets/navigation/person-active.svg?react'
 import styles from './Footer.module.css'
 
 type LinkClassNameProps = { isActive: boolean }
@@ -10,6 +13,8 @@ type LinkClassNameProps = { isActive: boolean }
 export default function Footer() {
   const isCatalogPage = Boolean(useMatch('/'))
   const isProductPage = Boolean(useMatch('/products/:productId'))
+  const isTrackingActive = Boolean(useMatch('/tracking'))
+  const isProfileActive = Boolean(useMatch('/profile'))
   const isCatalogActive = isCatalogPage || isProductPage
 
   return (
@@ -19,21 +24,21 @@ export default function Footer() {
         className={isCatalogActive ? `${styles.link} ${styles.active}` : styles.link}
         aria-current={isCatalogActive ? (isCatalogPage ? 'page' : 'location') : undefined}
       >
-        <HomeIcon className={styles.icon} aria-hidden="true" />
+        {isCatalogActive ? <HomeActiveIcon className={styles.icon} aria-hidden="true" /> : <HomeIcon className={styles.icon} aria-hidden="true" />}
         <span className={styles.label}>Каталог</span>
       </Link>
       <NavLink
         to="/tracking"
         className={trackingLinkClassName}
       >
-        <NotificationsIcon className={styles.icon} aria-hidden="true" />
+        {isTrackingActive ? <NotificationsActiveIcon className={styles.icon} aria-hidden="true" /> : <NotificationsIcon className={styles.icon} aria-hidden="true" />}
         <span className={styles.label}>Отслеживания</span>
       </NavLink>
       <NavLink
         to="/profile"
         className={profileLinkClassName}
       >
-        <PersonIcon className={styles.icon} aria-hidden="true" />
+        {isProfileActive ? <PersonActiveIcon className={styles.icon} aria-hidden="true" /> : <PersonIcon className={styles.icon} aria-hidden="true" />}
         <span className={styles.label}>Профиль</span>
       </NavLink>
     </nav>

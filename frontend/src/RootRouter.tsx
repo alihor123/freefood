@@ -11,17 +11,23 @@ import ProductPage from "./pages/ProductPage/ProductPage"
 import ProfilePage from "./pages/ProfilePage/ProfilePage"
 import TrackingPage from "./pages/TrackingPage/TrackingPage"
 import styles from "./RootRouter.module.css"
+import { useDelayedLoading } from "./hooks/useDelayedLoading"
 
 type ProductBackgroundState = { backgroundLocation?: ReturnType<typeof useLocation> }
 
 // Показывает состояние входа или открывает доступ к маршрутам.
 function AuthGate() {
   const { status, error, retry } = useAuth()
+  const showLoading = useDelayedLoading(status === "loading")
 
-  if (status === "loading" || status === "reconnecting" || status === "error") {
+  if (status === "loading" && !showLoading) return null
+
+  if (status === "loading" || status === "reconnecting" || status === "error" || status === "telegram-required") {
     const message = status === "reconnecting"
       ? "Ждём восстановления соединения…"
-      : status === "error"
+      : status === "telegram-required"
+        ? "Вход доступен только через Telegram"
+        : status === "error"
         ? error ?? "Не удалось проверить авторизацию"
         : undefined
 

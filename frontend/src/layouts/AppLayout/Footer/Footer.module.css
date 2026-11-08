@@ -47,10 +47,6 @@
   fill: none;
 }
 
-.active .icon [data-icon-fill] {
-  fill: currentColor;
-}
-
 .active .icon {
   animation: activeIconEnter 180ms ease-out;
 }

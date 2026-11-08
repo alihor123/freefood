@@ -123,7 +123,7 @@
   height: 26px;
   border-radius: 20px;
   background: #cbd2d7;
-  transition: none;
+  transition: background-color 180ms ease;
 }
 
 .switchTrack::after {
@@ -134,6 +134,7 @@
   border-radius: 50%;
   background: white;
   content: "";
+  transition: margin-left 180ms ease;
 }
 
 .switch input:checked + .switchTrack {
@@ -142,6 +143,13 @@
 
 .switch input:checked + .switchTrack::after {
   margin-left: 21px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switchTrack,
+  .switchTrack::after {
+    transition: none;
+  }
 }
 
 .switch input:focus-visible + .switchTrack,

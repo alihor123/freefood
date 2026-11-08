@@ -134,10 +134,10 @@
   border-radius: 20px;
   background: var(--border);
   cursor: pointer;
+  transition: background-color 180ms ease;
 }
 
 .switchOn {
-  justify-content: flex-end;
   background: var(--accent);
 }
 
@@ -146,6 +146,18 @@
   height: 22px;
   border-radius: 50%;
   background: #fff;
+  transition: transform 180ms ease;
+}
+
+.switchOn .switchThumb {
+  transform: translateX(20px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switchThumb {
+    transition: none;
+  }
 }
 
 .switch:disabled {

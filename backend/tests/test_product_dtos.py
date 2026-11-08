@@ -68,7 +68,7 @@ def test_tracking_and_adapter_dtos_reject_invalid_targets_and_money():
         ProductData(external_id="product-3", name="Товар", discount_percent=101)
 
 
-def test_get_contracts_use_query_parameters_and_reject_invalid_ranges(client):
+def test_get_contracts_use_query_parameters_and_reject_invalid_ranges(client, login):
     openapi = client.get("/openapi.json").json()
     for path in ("/api/stores", "/api/categories", "/api/products", "/api/tracking"):
         assert "requestBody" not in openapi["paths"][path]["get"]
@@ -85,12 +85,15 @@ def test_get_contracts_use_query_parameters_and_reject_invalid_ranges(client):
     assert product_parameters["min_price"] == "query"
     assert product_parameters["max_price"] == "query"
 
-    invalid_category = client.get("/api/categories", params={"store_id": 0})
+    headers = login()
+    invalid_category = client.get("/api/categories", params={"store_id": 0}, headers=headers)
     invalid_range = client.get(
-        "/api/products", params={"min_price": "10", "max_price": "9"}
+        "/api/products", params={"min_price": "10", "max_price": "9"}, headers=headers
     )
     valid_query = client.get(
-        "/api/products", params={"store_id": 1, "min_price": "1", "max_price": "10"}
+        "/api/products",
+        params={"store_id": 1, "min_price": "1", "max_price": "10"},
+        headers=headers,
     )
 
     assert invalid_category.status_code == 422

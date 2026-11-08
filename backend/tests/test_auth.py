@@ -114,7 +114,10 @@ def test_telegram_profile_keeps_names_without_language_code(client, init_data_fa
 def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatch):
     import app.auth.service as auth_service
 
+    fetch_calls = []
+
     async def fetch_avatar(photo_url):
+        fetch_calls.append(photo_url)
         return b"\x89PNG\r\n\x1a\nimage", "image/png"
 
     monkeypatch.setattr(
@@ -124,6 +127,9 @@ def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatc
     )
     user = {"id": 123456789, "first_name": "Тест", "photo_url": "https://t.me/avatar.png"}
     first = _login(client, init_data_factory(user=user))
+    repeated = _login(client, init_data_factory(user=user))
+    assert repeated["user"]["has_avatar"] is True
+    assert fetch_calls == [user["photo_url"]]
     headers = {"Authorization": f"Bearer {first['access_token']}"}
     assert first["user"]["has_avatar"] is True
     avatar = client.get("/api/auth/avatar", headers=headers)
@@ -141,6 +147,28 @@ def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatc
     refreshed_headers = {"Authorization": f"Bearer {refreshed['access_token']}"}
     assert refreshed["user"]["has_avatar"] is False
     assert client.get("/api/auth/avatar", headers=refreshed_headers).status_code == 404
+
+
+def test_telegram_avatar_retries_when_same_source_has_no_stored_image(
+    client, init_data_factory, monkeypatch
+):
+    import app.auth.service as auth_service
+
+    fetch_results = [None, (b"\x89PNG\r\n\x1a\nimage", "image/png")]
+    fetch_calls = []
+
+    async def fetch_avatar(photo_url):
+        fetch_calls.append(photo_url)
+        return fetch_results.pop(0)
+
+    monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch_avatar)
+    user = {"id": 123456789, "first_name": "Тест", "photo_url": "https://t.me/avatar.png"}
+    first = _login(client, init_data_factory(user=user))
+    assert first["user"]["has_avatar"] is False
+
+    second = _login(client, init_data_factory(user=user))
+    assert second["user"]["has_avatar"] is True
+    assert fetch_calls == [user["photo_url"], user["photo_url"]]
 
 
 def test_telegram_avatar_accepts_svg_after_trusted_redirect():
@@ -162,6 +190,26 @@ def test_telegram_avatar_accepts_svg_after_trusted_redirect():
     assert result == (svg, "image/svg+xml")
 
 
+@pytest.mark.parametrize("cdn_host", ["cdn4.telesco.pe", "cdn4.cdn-telegram.org"])
+def test_telegram_avatar_accepts_redirect_to_telegram_photo_cdns(cdn_host):
+    image = b"\x89PNG\r\n\x1a\nimage"
+
+    def serve_avatar(request):
+        if request.url.host == "t.me":
+            return httpx.Response(
+                302, headers={"location": f"https://{cdn_host}/file/avatar.png"}
+            )
+        assert request.url.host == cdn_host
+        return httpx.Response(
+            200, headers={"content-type": "image/png"}, content=image
+        )
+
+    result = asyncio.run(
+        _fetch_telegram_avatar("https://t.me/avatar", httpx.MockTransport(serve_avatar))
+    )
+    assert result == (image, "image/png")
+
+
 def test_telegram_avatar_rejects_redirect_to_another_origin():
     def redirect_avatar(request):
         assert request.url.host == "t.me"
@@ -178,8 +226,11 @@ def test_telegram_avatar_rejects_redirect_to_another_origin():
 def test_telegram_avatar_url_is_restricted():
     assert _safe_telegram_photo_url("https://t.me/i/userpic/1.jpg")
     assert _safe_telegram_photo_url("https://cdn.telegram.org/avatar.jpg")
+    assert _safe_telegram_photo_url("https://cdn4.telesco.pe/file/avatar.jpg")
+    assert _safe_telegram_photo_url("https://cdn4.cdn-telegram.org/file/avatar.jpg")
     assert not _safe_telegram_photo_url("http://t.me/avatar.jpg")
     assert not _safe_telegram_photo_url("https://telegram.org.attacker.example/avatar.jpg")
+    assert not _safe_telegram_photo_url("https://cdn4.telesco.pe.attacker.example/avatar.jpg")
     assert not _safe_telegram_photo_url("https://127.0.0.1/avatar.jpg")
 
 

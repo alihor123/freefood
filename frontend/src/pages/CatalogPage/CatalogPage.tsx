@@ -11,6 +11,7 @@ import FilterIcon from "../../assets/icons/filter.svg?react"
 import SearchIcon from "../../assets/icons/search.svg?react"
 import ChevronDown from "../../assets/icons/chevron-down.svg?react"
 import BottomLoader from "../../components/Loading/BottomLoader"
+import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
 import PageHeader from "../../components/PageHeader/PageHeader"
@@ -33,6 +34,8 @@ export default function CatalogPage() {
     products, stores, categories, filters, isLoading, isLoadingMore,
     loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize, cancelCurrentRequest
   } = useCatalog()
+  const showLoading = useDelayedLoading(isLoading)
+  const showMoreLoading = useDelayedLoading(isLoadingMore)
   const [isFilterOpen, setIsFilterOpen] = useState(false)
   const [draftFilters, setDraftFilters] = useState<CatalogFilters>(defaultCatalogFilters)
   const [searchValue, setSearchValue] = useState(filters.search)
@@ -208,7 +211,7 @@ export default function CatalogPage() {
         role="region"
         aria-label="Каталог"
       >
-        {isLoading && <div className={styles.grid} aria-label="Загружаем товары" aria-busy="true">
+        {showLoading && <div className={styles.grid} aria-label="Загружаем товары" aria-busy="true">
           {Array.from({ length: 8 }, (_, index) => <div className={styles.card} key={index} aria-hidden="true">
             <div className={`${styles.imageFrame} ${styles.skeletonImage}`} />
             <div className={styles.details}>
@@ -290,7 +293,7 @@ export default function CatalogPage() {
             })}
           </div>
           <div ref={endRef} className={styles.endMarker} aria-hidden="true" />
-          {isLoadingMore && <BottomLoader />}
+          {showMoreLoading && <BottomLoader />}
           {loadMoreError && <div className={styles.loadError}>Не удалось загрузить следующие товары. Прокрутите каталог вверх и вернитесь вниз, чтобы повторить.</div>}
         </>}
       </div>

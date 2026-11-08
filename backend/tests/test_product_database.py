@@ -519,6 +519,7 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                     "telegram_notifications_enabled",
                     "avatar_bytes",
                     "avatar_content_type",
+                    "avatar_source_hash",
                 }
                 and not (
                     name == "notifications"
