@@ -188,6 +188,11 @@ export default function ProductPage() {
                   </span>
                 </div>
               )) : <div className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</div>}
+              {product.checked_locations > 0 && product.checked_locations < product.total_locations && (
+                <div className={styles.coverageHint}>
+                  Проверена только часть магазинов. Товар может быть в наличии и по другим адресам.
+                </div>
+              )}
             </div>
 
           </div>
