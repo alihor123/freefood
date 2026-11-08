@@ -8,6 +8,7 @@ type PageHeaderProps = {
   brand?: boolean
 }
 
+// Показывает заголовок страницы и кнопку уведомлений.
 export default function PageHeader({ title, leading, brand }: PageHeaderProps) {
   return (
     <header className={styles.header}>

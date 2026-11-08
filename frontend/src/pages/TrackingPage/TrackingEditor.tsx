@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react"
 import { Radio, RadioGroup } from "react-aria-components"
 import { ApiError } from "../../services/api"
-import { useToast } from "../../components/Toast/ToastProvider"
+import { useToast } from "../../contexts/ToastContext"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
-import { useAuth } from "../../features/auth/AuthProvider"
-import { useTrackingState } from "../../features/tracking/TrackingState"
+import { useAuth } from "../../contexts/AuthContext"
+import { useTrackingState } from "../../contexts/TrackingContext"
 import { createTracking, deleteTracking, updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
 import magnitLogo from "../../assets/magnit.svg"
@@ -26,6 +26,7 @@ type TrackingEditorProps = {
   reactivateOnSave?: boolean
 }
 
+// Настраивает, сохраняет или удаляет правило отслеживания.
 export default function TrackingEditor({ open, onOpenChange, targets, rule, reactivateOnSave = false }: TrackingEditorProps) {
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [threshold, setThreshold] = useState(rule?.min_discount_percent ?? 10)
@@ -34,6 +35,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
   const { user } = useAuth()
   const { applyRule, removeRule } = useTrackingState()
 
+  // Заполняет форму при открытии по текущему правилу или значениям по умолчанию.
   useEffect(function resetTrackingFormOnOpen() {
     if (open) {
       setSelectedIndex(0)
@@ -41,6 +43,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
     }
   }, [open, rule])
 
+  // Сохраняет новое правило или обновлённые настройки.
   async function save() {
     const target = targets[selectedIndex]
     if (!target || isSaving) return
@@ -67,6 +70,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
     }
   }
 
+  // Удаляет текущее правило отслеживания.
   async function remove() {
     if (!rule || isSaving) return
     setIsSaving(true)
@@ -123,7 +127,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
           </div>
         )}
         <DiscountSlider value={threshold} onChange={setThreshold} min={1} label="Скидка от" />
-        <p className={styles.telegramHint}>Уведомления о скидках придут в Telegram</p>
+        <div className={styles.telegramHint}>Уведомления о скидках придут в Telegram</div>
         <button className={styles.primaryButton} type="button" disabled={isSaving || targets.length === 0} onClick={() => void save()}>
           {isSaving ? "Сохраняем…" : "Сохранить"}
         </button>

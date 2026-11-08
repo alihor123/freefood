@@ -4,6 +4,7 @@ import { useLocation, useOutlet } from 'react-router-dom'
 import Footer from './Footer/Footer'
 import styles from './AppLayout.module.css'
 
+// Собирает страницу приложения, область маршрутов и нижнюю навигацию.
 export default function AppLayout() {
   const location = useLocation()
   const reduceMotion = useReducedMotion()
@@ -29,6 +30,7 @@ type RoutePaneProps = {
   reduceMotion: boolean | null
 }
 
+// Показывает текущий маршрут с переходом между страницами.
 function RoutePane({ outlet, reduceMotion }: RoutePaneProps) {
   const isPresent = useIsPresent()
 

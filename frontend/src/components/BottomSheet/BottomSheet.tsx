@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react"
 import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion, type PanInfo } from "framer-motion"
-import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components"
+import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import TelegramBackButtonController from "../TelegramBackButton/TelegramBackButtonController"
 import styles from "./BottomSheet.module.css"
@@ -15,10 +15,12 @@ type BottomSheetProps = {
 
 const MotionModalOverlay = motion.create(ModalOverlay)
 
+// Показывает шторку и сохраняет её на время анимации закрытия.
 export default function BottomSheet({ open, ...props }: BottomSheetProps) {
   return <AnimatePresence>{open && <AnimatedSheet {...props} />}</AnimatePresence>
 }
 
+// Рисует лист и обрабатывает его жесты закрытия.
 function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheetProps, "open">) {
   const prefersReducedMotion = useReducedMotion()
   const isPresent = useIsPresent()
@@ -26,24 +28,29 @@ function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheet
   const offsetY = useMotionValue(0)
   const hiddenOffset = prefersReducedMotion ? 0 : window.innerHeight
 
+  // Сбрасывает блокировку закрытия после завершения анимации выхода.
   useEffect(function resetClosing() {
     if (isPresent) closing.current = false
   }, [isPresent])
 
+  // Закрывает лист только пока он присутствует.
   function closeSheet() {
     if (!isPresent || closing.current) return
     closing.current = true
     onOpenChange(false)
   }
 
+  // Передаёт запрос React Aria на закрытие листа.
   function changeOpen(isOpen: boolean) {
     if (!isOpen) closeSheet()
   }
 
+  // Сдвигает лист вниз вслед за пальцем.
   function moveHandle(_: PointerEvent, info: PanInfo) {
     if (isPresent && !closing.current) offsetY.set(Math.max(0, info.offset.y))
   }
 
+  // Закрывает лист при сильном жесте или возвращает его на место.
   function releaseHandle(event: PointerEvent, info: PanInfo) {
     if (!isPresent || closing.current) return
 
@@ -85,7 +92,7 @@ function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheet
               <div className={styles.handle} aria-hidden="true" />
             </motion.div>
             <div className={styles.header}>
-              <Heading slot="title" className={styles.title}>{title}</Heading>
+              <div className={styles.title} role="heading" aria-level={2}>{title}</div>
               <Button className={styles.close} aria-label="Закрыть" onPress={closeSheet}>
                 <CloseIcon className={styles.icon} aria-hidden="true" />
               </Button>

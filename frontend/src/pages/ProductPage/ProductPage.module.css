@@ -100,6 +100,7 @@
 .currentPrice {
   color: var(--text-main);
   font-size: 25px;
+  font-weight: 700;
 }
 
 .salePrice {

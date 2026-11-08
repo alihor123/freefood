@@ -12,6 +12,7 @@ export type Errors = Partial<Record<ErrorCode, string>> & {
 export class ApiError extends Error {
   status?: number | "network"
 
+  // Сохраняет HTTP-статус, чтобы вызывающий код мог разобрать ошибку.
   constructor(message: string, status?: number | "network") {
     super(message)
     this.name = "ApiError"
@@ -43,11 +44,13 @@ const unavailableListeners = new Set<() => void>()
 // Даёт маршрутам возможность проверить соединение после исчерпания повторов.
 export function subscribeApiUnavailable(listener: () => void) {
   unavailableListeners.add(listener)
+  // Позволяет маршруту отписаться от уведомлений о недоступности API.
   return function unsubscribeApiUnavailable() {
     unavailableListeners.delete(listener)
   }
 }
 
+// Определяет ошибки, после которых приложение проверяет соединение.
 function isUnavailable(status: number | "network") {
   return status === "network" || status === 502 || status === 503 || status === 504
 }
@@ -61,6 +64,7 @@ function isTimeout(error: unknown) {
 function waitForRetry(delay: number, signal?: AbortSignal | null) {
   signal?.throwIfAborted()
   return new Promise<void>((resolve, reject) => {
+    // Останавливает ожидание, если пользователь отменил запрос.
     function abort() {
       window.clearTimeout(timer)
       reject(signal?.reason)
@@ -73,13 +77,22 @@ function waitForRetry(delay: number, signal?: AbortSignal | null) {
   })
 }
 
-// Как в «Кампусе», сбой чтения допускает четыре повтора с растущей паузой.
+// Освобождает тело неудачного ответа, не задерживая следующую попытку.
+async function discardResponseBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel()
+  } catch {
+    // Ошибка закрытия тела не должна менять результат или повторы запроса.
+  }
+}
+
+// Повторяет GET при сетевом сбое или временной ошибке сервера с растущей паузой.
 async function retryGet(fetchResponse: () => Promise<Response>, signal?: AbortSignal | null): Promise<Response> {
   for (const delay of getRetryDelays) {
     try {
       const response = await fetchResponse()
       if (response.status < 500) return response
-      void response.body?.cancel().catch(() => undefined)
+      void discardResponseBody(response)
     } catch (error) {
       if (!(error instanceof TypeError) && !isTimeout(error)) throw error
     }
@@ -161,14 +174,15 @@ export class Api {
   }
 
   // Параллельные запросы с 401 ждут одно обновление сессии.
-  private static fetchRefresh(): Promise<boolean> {
-    if (!Api.refreshPromise) {
-      Api.refreshPromise = Api.runRefresh().finally(function clearRefreshPromise() {
-        Api.refreshPromise = null
-      })
-    }
+  private static async fetchRefresh(): Promise<boolean> {
+    if (Api.refreshPromise) return Api.refreshPromise
 
-    return Api.refreshPromise
+    Api.refreshPromise = Api.runRefresh()
+    try {
+      return await Api.refreshPromise
+    } finally {
+      Api.refreshPromise = null
+    }
   }
 
   // Отправляет запрос с cookies, таймаутом и одним повтором после обновления сессии.
@@ -185,6 +199,7 @@ export class Api {
       ? slowRequestTimeout
       : requestTimeout
 
+    // Добавляет credentials и таймаут к каждой попытке запроса.
     function fetchResponse() {
       const timeoutSignal = AbortSignal.timeout(timeout)
       return fetch(path, {
@@ -194,9 +209,11 @@ export class Api {
         signal: init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
       })
     }
+    // Повторяет только GET, сохраняя прежнее поведение остальных методов.
     async function doFetch() {
       return method === "GET" ? retryGet(fetchResponse, init.signal) : fetchResponse()
     }
+    // Преобразует HTTP или сетевую ошибку в пользовательскую ApiError.
     function fail(status: number | "network"): never {
       if (isUnavailable(status) && !path.startsWith("/api/auth/")) {
         unavailableListeners.forEach((listener) => listener())

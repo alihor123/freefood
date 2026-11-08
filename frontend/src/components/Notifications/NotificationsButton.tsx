@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
-import { useAuth } from "../../features/auth/AuthProvider"
+import { useAuth } from "../../contexts/AuthContext"
 import BottomSheet from "../BottomSheet/BottomSheet"
 import { getNotifications, type Notification } from "./notifications.api"
 import styles from "./NotificationsButton.module.css"
@@ -9,6 +9,7 @@ import styles from "./NotificationsButton.module.css"
 const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 })
 const timeFormatter = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" })
 
+// Показывает подробности уведомления о скидке.
 function NotificationContent({ notification }: { notification: Notification }) {
   return (
     <div className={styles.details}>
@@ -25,6 +26,7 @@ function NotificationContent({ notification }: { notification: Notification }) {
   )
 }
 
+// Открывает список уведомлений и загружает его содержимое.
 export default function NotificationsButton() {
   const { user } = useAuth()
   const location = useLocation()
@@ -35,10 +37,12 @@ export default function NotificationsButton() {
   const [loadVersion, setLoadVersion] = useState(0)
   const userId = user?.id
 
+  // Обновляет историю после входа и при открытии списка.
   useEffect(function loadNotificationsOnOpen() {
     if (userId === undefined) return
     const controller = new AbortController()
 
+    // Запрашивает уведомления и игнорирует ответ после отмены запроса.
     async function loadNotifications() {
       try {
         const notifications = await getNotifications(controller.signal)
@@ -54,6 +58,7 @@ export default function NotificationsButton() {
     return () => controller.abort()
   }, [loadVersion, userId])
 
+  // Открывает окно и запускает новую загрузку.
   function openNotifications() {
     setLoading(true)
     setFailed(false)
@@ -61,6 +66,7 @@ export default function NotificationsButton() {
     setLoadVersion((version) => version + 1)
   }
 
+  // Закрывает окно после перехода к товару.
   function closeNotifications() {
     setOpen(false)
   }

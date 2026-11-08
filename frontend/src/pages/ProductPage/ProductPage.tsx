@@ -5,7 +5,7 @@ import autorenewIcon from "../../assets/icons/autorenew.svg"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
 import magnitLogo from "../../assets/magnit.svg"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
-import { useTrackingState } from "../../features/tracking/TrackingState"
+import { useTrackingState } from "../../contexts/TrackingContext"
 import { ApiError } from "../../services/api"
 import { getTelegramBackButton } from "../../services/helpers"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
@@ -17,10 +17,12 @@ type LocationState = { returnTo?: string }
 
 const relativeTime = new Intl.RelativeTimeFormat("ru-RU", { numeric: "always" })
 
+// Форматирует цену товара для карточки.
 function formatPrice(price: number | null) {
   return price === null ? "Нет данных о цене" : `${new Intl.NumberFormat("ru-RU").format(price)} ₽`
 }
 
+// Показывает время последней проверки относительно текущего момента.
 function formatUpdatedAt(value: string | null) {
   if (!value) return "Время проверки неизвестно"
   const timestamp = Date.parse(value)
@@ -35,10 +37,12 @@ function formatUpdatedAt(value: string | null) {
   return `Обновлено ${relativeTime.format(-Math.floor(hours / 24), "day")}`
 }
 
+// Проверяет, что путь возврата ведёт на допустимую страницу приложения.
 function isSafeReturnPath(path: string | undefined) {
   return path === "/" || path === "/tracking" || path === "/profile"
 }
 
+// Загружает сведения о товаре и показывает карточку с отслеживанием.
 export default function ProductPage() {
   const { productId = "" } = useParams()
   const location = useLocation()
@@ -55,12 +59,14 @@ export default function ProductPage() {
   const isTracked = product !== null && trackedProductIds.has(product.id)
   const hasDiscount = (product?.discount_percent ?? 0) > 0
 
+  // Загружает данные товара и отменяет запрос при смене карточки.
   useEffect(function loadProduct() {
     const controller = new AbortController()
     let active = true
     setStatus("loading")
     setProduct(null)
 
+    // Дополняет карточку названиями магазина и категории.
     async function loadRelatedProductInfo(item: ProductDetail) {
       const [storesResult, categoriesResult] = await Promise.allSettled([
         fetchStores(controller.signal),
@@ -75,20 +81,27 @@ export default function ProductPage() {
       setStatus("ready")
     }
 
-    void fetchProduct(productId, controller.signal)
-      .then(loadRelatedProductInfo)
-      .catch(function handleProductLoadError(error: unknown) {
+    // Загружает товар и обрабатывает ошибки запроса.
+    async function loadProductDetails() {
+      try {
+        const item = await fetchProduct(productId, controller.signal)
+        await loadRelatedProductInfo(item)
+      } catch (error) {
         if (!active || controller.signal.aborted) return
         setStatus(error instanceof ApiError && error.status === 404 ? "not-found" : "error")
-      })
+      }
+    }
 
-    return () => {
+    void loadProductDetails()
+
+    // Отменяет запрос и блокирует запись запоздавшего ответа.
+    return function cancelProductLoad() {
       active = false
       controller.abort()
     }
   }, [productId])
 
-  // Переход из списка закрывает карточку по истории, прямой вход ведёт в каталог.
+  // Возвращает к предыдущему списку или открывает каталог при прямом входе.
   function goBack() {
     if (isSafeReturnPath(returnTo)) navigate(-1)
     else navigate("/", { replace: true })
@@ -119,8 +132,8 @@ export default function ProductPage() {
             <div className={styles.skeletonLineShort} />
           </div>
         )}
-        {status === "not-found" && <p className={styles.message}>Товар не найден</p>}
-        {status === "error" && <p className={styles.message}>Не удалось загрузить товар. Попробуйте вернуться и открыть его снова.</p>}
+        {status === "not-found" && <div className={styles.message}>Товар не найден</div>}
+        {status === "error" && <div className={styles.message}>Не удалось загрузить товар. Попробуйте вернуться и открыть его снова.</div>}
 
         {status === "ready" && product && (
           <div className={styles.content}>
@@ -130,7 +143,7 @@ export default function ProductPage() {
             <div className={styles.titleBlock}>
               <div className={styles.name} role="heading" aria-level={2}>{product.name}</div>
               <div className={styles.prices}>
-                <strong className={hasDiscount ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(product.current_price)}</strong>
+                <span className={hasDiscount ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(product.current_price)}</span>
                 {product.previous_price !== null && product.previous_price > (product.current_price ?? 0) && (
                   <span className={styles.oldPrice}>{formatPrice(product.previous_price)}</span>
                 )}
@@ -156,10 +169,10 @@ export default function ProductPage() {
             </div>
             <div className={styles.category}>Категория: {categoryName || "Не указана"}</div>
             {product.description && (
-              <section className={styles.section}>
+              <div className={styles.section}>
                 <div className={styles.sectionTitle} role="heading" aria-level={2}>Описание</div>
-                <p className={styles.description}>{product.description}</p>
-              </section>
+                <div className={styles.description}>{product.description}</div>
+              </div>
             )}
             <button
               className={isTracked ? `${styles.trackButton} ${styles.tracked}` : styles.trackButton}
@@ -170,9 +183,9 @@ export default function ProductPage() {
               {isTracked ? "Отслеживается" : "Отслеживать"}
             </button>
 
-            <section className={styles.section}>
+            <div className={styles.section} role="region" aria-label="Наличие и цены">
               <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
-              <p className={styles.coverage}>Проверены {product.checked_locations} из {product.total_locations} точек</p>
+              <div className={styles.coverage}>Проверены {product.checked_locations} из {product.total_locations} точек</div>
               {product.offers.length > 0 ? product.offers.map((offer) => (
                 <div className={styles.offer} key={offer.location_id}>
                   <div className={styles.offerDetails}>
@@ -184,8 +197,8 @@ export default function ProductPage() {
                     {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}
                   </span>
                 </div>
-              )) : <p className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</p>}
-            </section>
+              )) : <div className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</div>}
+            </div>
 
           </div>
         )}

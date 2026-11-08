@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
-import { useToast } from "../../components/Toast/ToastProvider"
-import { Api, ApiError, subscribeApiUnavailable } from "../../services/api"
-import { getTelegramInitData, waitForTelegram } from "../../services/helpers"
-import { parseApiResponse, throwApiResponseError } from "../../services/response"
-import { authUserSchema, telegramAuthResponseSchema, type AuthUser } from "./authSchema"
+import { useToast } from "./ToastContext"
+import { Api, ApiError, subscribeApiUnavailable } from "../services/api"
+import { getTelegramInitData, waitForTelegram } from "../services/helpers"
+import { parseApiResponse, throwApiResponseError } from "../services/response"
+import { authUserSchema, telegramAuthResponseSchema, type AuthUser } from "../services/authSchema"
 
 export type AuthStatus = "loading" | "authenticated" | "guest" | "error" | "reconnecting"
 
@@ -57,33 +57,35 @@ async function getSessionUser(): Promise<AuthUser | null> {
 }
 
 // Общий запрос сохраняет единый результат при повторном запуске эффекта в Strict Mode.
-function loadAuth() {
-  if (!authRequest) {
-    authRequest = getSessionUser()
-      .then<AuthState>(function createAuthState(user) {
-        return { status: user ? "authenticated" : "guest", user, error: null }
-      })
-      .catch(function handleAuthError(error: unknown): AuthState {
-        const recoverable = error instanceof ApiError && (
-          error.status === "network" || error.status === 502 || error.status === 503 || error.status === 504
-        )
-
-        return {
-          status: recoverable ? "reconnecting" : "error",
-          user: null,
-          error: error instanceof ApiError ? error.message : "Не удалось проверить авторизацию"
-        }
-      })
-      .finally(function clearAuthRequest() {
-        authRequest = null
-      })
-  }
-
+function loadAuth(): Promise<AuthState> {
+  if (!authRequest) authRequest = loadAuthRequest()
   return authRequest
 }
 
+// Преобразует результат проверки и освобождает общий запрос после завершения.
+async function loadAuthRequest(): Promise<AuthState> {
+  try {
+    const user = await getSessionUser()
+    return { status: user ? "authenticated" : "guest", user, error: null }
+  } catch (error) {
+    const recoverable = error instanceof ApiError && (
+      error.status === "network" || error.status === 502 || error.status === 503 || error.status === 504
+    )
+
+    return {
+      status: recoverable ? "reconnecting" : "error",
+      user: null,
+      error: error instanceof ApiError ? error.message : "Не удалось проверить авторизацию"
+    }
+  } finally {
+    authRequest = null
+  }
+}
+
+// Поддерживает состояние сессии, повторный вход и уведомления об ошибках.
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(loadingState)
+  // Создаёт начальную версию URL аватара для браузерного кэша.
   const [avatarVersion, setAvatarVersion] = useState(function getInitialAvatarVersion() {
     return Date.now()
   })
@@ -139,26 +141,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [showToast])
 
   // Ручной повтор обходит таймер и может снова показать ошибку.
-  const retry = useCallback(async function retryAuthManually() {
+  async function retry() {
     await runAuth(true)
-  }, [runAuth])
+  }
 
-  const updateUser = useCallback(function updateAuthenticatedUser(user: AuthUser) {
+  // Сохраняет обновлённые данные пользователя и обновляет версию аватара.
+  function updateUser(user: AuthUser) {
     const next: AuthState = { status: "authenticated", user, error: null }
     stateRef.current = next
     setState(next)
     setAvatarVersion(Date.now())
-  }, [])
+  }
 
+  // Запускает начальную проверку и подписывается на недоступность API.
   useEffect(function initializeAuth() {
     void runAuth()
+    // Перепроверяет сессию, когда обычный запрос обнаруживает недоступность API.
     const unsubscribe = subscribeApiUnavailable(function handleApiUnavailable() {
       if (stateRef.current.status === "authenticated" || stateRef.current.status === "guest") {
         void runAuth()
       }
     })
 
-    return () => {
+    // Снимает подписку и инвалидирует незавершённую проверку сессии.
+    return function cleanAuthCheck() {
       unsubscribe()
       attemptRef.current += 1
       requestInProgress.current = false
@@ -172,6 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={{ ...state, avatarVersion, retry, updateUser }}>{children}</AuthContext.Provider>
 }
 
+// Возвращает текущую сессию и действия авторизации.
 export function useAuth() {
   const context = useContext(AuthContext)
   if (!context) throw new Error("useAuth must be used within AuthProvider")

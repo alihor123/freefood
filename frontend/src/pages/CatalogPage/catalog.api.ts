@@ -2,6 +2,7 @@ import { z } from "zod"
 import { Api } from "../../services/api"
 import { parseApiResponse, throwApiResponseError } from "../../services/response"
 
+// Преобразует числовые строки, сохраняя null и некорректные значения для проверки схемой.
 function preprocessNullableNumber(value: unknown) {
   if (value === null || value === undefined) return value
   if (typeof value === "number") return value
@@ -62,6 +63,7 @@ export type CatalogFilters = {
   sort: "discount_desc" | "price_asc" | "price_desc" | "recently_checked"
 }
 
+// Собирает query параметры и повторяет ключи для массивов значений.
 function queryString(values: Record<string, unknown>) {
   const query = new URLSearchParams()
   Object.entries(values).forEach(([key, value]) => {
@@ -71,6 +73,7 @@ function queryString(values: Record<string, unknown>) {
   return query.size ? `?${query.toString()}` : ""
 }
 
+// Загружает страницу товаров с активными фильтрами каталога.
 export async function fetchProducts(filters: CatalogFilters, page: number, signal?: AbortSignal) {
   const params = queryString({
     search: filters.search.trim() || null,
@@ -93,6 +96,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number, signa
   }
 }
 
+// Загружает список магазинов для фильтров каталога.
 export async function fetchStores(signal?: AbortSignal) {
   try {
     const response = await Api.fetchGet("/api/stores", {}, false, false, signal)
@@ -103,6 +107,7 @@ export async function fetchStores(signal?: AbortSignal) {
   }
 }
 
+// Загружает категории выбранных магазинов.
 export async function fetchCategories(storeIds: number[], signal?: AbortSignal) {
   const params = queryString({ store_ids: storeIds })
   try {

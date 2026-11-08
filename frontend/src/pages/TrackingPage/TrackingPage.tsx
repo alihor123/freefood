@@ -1,15 +1,16 @@
 import { useState } from "react"
 import { Link } from "react-router-dom"
-import { useAuth } from "../../features/auth/AuthProvider"
-import { useToast } from "../../components/Toast/ToastProvider"
+import { useAuth } from "../../contexts/AuthContext"
+import { useToast } from "../../contexts/ToastContext"
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
 import PageHeader from "../../components/PageHeader/PageHeader"
-import { useTrackingState } from "../../features/tracking/TrackingState"
+import { useTrackingState } from "../../contexts/TrackingContext"
 import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
 import { updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
 import { categoryIcons } from "./categoryIcons"
 
+// Показывает список правил отслеживания и позволяет менять их состояние.
 export default function TrackingPage() {
   const { status } = useAuth()
   const { rules, isLoading, hasError, applyRule } = useTrackingState()
@@ -18,6 +19,7 @@ export default function TrackingPage() {
   const [updatingRuleIds, setUpdatingRuleIds] = useState<Set<number>>(() => new Set())
   const { showToast } = useToast()
 
+  // Включает или отключает правило и обновляет общий список.
   async function toggleRule(rule: TrackingRule) {
     if (updatingRuleIds.has(rule.id)) return
     const nextState = !rule.is_active
@@ -36,6 +38,7 @@ export default function TrackingPage() {
     }
   }
 
+  // Открывает редактор выбранного правила.
   function edit(rule: TrackingRule) {
     setEditingRule(rule)
     setIsEditorOpen(true)
@@ -61,33 +64,33 @@ export default function TrackingPage() {
       <PageHeader title="Мои отслеживания" />
 
       {status === "guest" ? (
-        <section className={styles.state}>
+        <div className={styles.state}>
           <div className={styles.stateTitle}>Войдите, чтобы сохранять отслеживания</div>
-          <p className={styles.stateText}>Авторизуйтесь через Telegram, чтобы получать уведомления о скидках на выбранные товары и категории.</p>
+          <div className={styles.stateText}>Авторизуйтесь через Telegram, чтобы получать уведомления о скидках на выбранные товары и категории.</div>
           <Link className={styles.primaryButton} to="/profile">Открыть профиль</Link>
-        </section>
+        </div>
       ) : isLoading && rules.length === 0 ? (
-        <section className={styles.list} aria-label="Загрузка отслеживаний" aria-busy="true">
+        <div className={styles.list} role="region" aria-label="Загрузка отслеживаний" aria-busy="true">
           {Array.from({ length: 4 }, (_, index) => <div className={styles.skeleton} key={index} />)}
-        </section>
+        </div>
       ) : hasError && rules.length === 0 ? (
-        <section className={styles.state}>
+        <div className={styles.state}>
           <div className={styles.stateTitle}>Не удалось загрузить список</div>
-        </section>
+        </div>
       ) : rules.length === 0 ? (
-        <section className={styles.state}>
+        <div className={styles.state}>
           <div className={styles.stateTitle}>Пока нет отслеживаний</div>
-          <p className={styles.stateText}>Добавьте товар или категорию из каталога, чтобы следить за скидками.</p>
-        </section>
+          <div className={styles.stateText}>Добавьте товар или категорию из каталога, чтобы следить за скидками.</div>
+        </div>
       ) : (
-        <section className={styles.list} aria-label="Список отслеживаний">
+        <div className={styles.list} role="region" aria-label="Список отслеживаний">
           {rules.map((rule) => {
             const product = rule.product
             const category = rule.category
             const isProduct = rule.product_id !== null
             const categoryIcon = !isProduct && category?.name ? categoryIcons[category.name] : undefined
             return (
-              <article className={styles.card} key={rule.id}>
+              <div className={styles.card} key={rule.id}>
                 {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : categoryIcon && <img className={`${styles.image} ${styles.categoryImage}`} src={categoryIcon} alt="" />}
                 <button className={styles.cardContent} type="button" onClick={() => edit(rule)}>
                   <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
@@ -101,10 +104,10 @@ export default function TrackingPage() {
                   <input type="checkbox" checked={rule.is_active} disabled={updatingRuleIds.has(rule.id)} onChange={() => void toggleRule(rule)} />
                   <span className={styles.switchTrack} aria-hidden="true" />
                 </label>
-              </article>
+              </div>
             )
           })}
-        </section>
+        </div>
       )}
 
       <TrackingEditor

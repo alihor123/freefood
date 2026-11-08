@@ -1,6 +1,7 @@
 import Spinner from "../../assets/icons/spinner.svg?react"
 import styles from "./Loading.module.css"
 
+// Показывает индикатор загрузки внизу списка.
 export default function BottomLoader() {
   return (
     <div className={styles.bottomArea} role="status" aria-label="Загружаем ещё">

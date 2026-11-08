@@ -4,6 +4,7 @@ type TelegramBackButtonControllerProps = {
   onBack: () => void
 }
 
+// Подключает Telegram BackButton на время показа родительского окна.
 export default function TelegramBackButtonController({
   onBack,
 }: TelegramBackButtonControllerProps) {

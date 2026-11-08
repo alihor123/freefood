@@ -34,6 +34,7 @@ declare global {
   }
 }
 
+// Возвращает доступный SDK Telegram в текущем окне.
 function webApp() {
   return window.Telegram?.WebApp
 }
@@ -51,10 +52,12 @@ const launchInitData = (function getLaunchInitData() {
 
 const launchSource = new URLSearchParams(window.location.search).get("src") ?? undefined
 
+// Читает источник, с которого пользователь открыл приложение.
 export function getLaunchSource() {
   return launchSource
 }
 
+// Возвращает данные авторизации Telegram или тестовое значение браузера.
 export function getTelegramInitData(): string | undefined {
   const genuineInitData = webApp()?.initData || launchInitData
   if (genuineInitData) return genuineInitData
@@ -68,10 +71,12 @@ export function isTelegramWebApp(): boolean {
   return Boolean(webApp()?.initData)
 }
 
+// Возвращает системную кнопку «Назад» только внутри Telegram.
 export function getTelegramBackButton(): BackButton | null {
   return isTelegramWebApp() ? webApp()?.BackButton ?? null : null
 }
 
+// Определяет тип устройства по платформе Telegram.
 export function getTelegramDevice(): TelegramDevice {
   if (!isTelegramWebApp()) return "unknown"
 
@@ -88,6 +93,7 @@ type EnterSubmitEvent = {
   preventDefault: () => void
 }
 
+// Отправляет форму по Enter на компьютере, оставляя Shift+Enter для переноса строки.
 export function onDesktopEnterSubmit(event: EnterSubmitEvent, onSubmit: () => void) {
   if (getTelegramDevice() !== "desktop") return
   if (event.key !== "Enter" || event.shiftKey) return
@@ -96,18 +102,22 @@ export function onDesktopEnterSubmit(event: EnterSubmitEvent, onSubmit: () => vo
   onSubmit()
 }
 
+// Запускает тактильный отклик выбранной интенсивности.
 export function hapticImpact(style: HapticImpact = "light") {
   if (isTelegramWebApp()) webApp()?.HapticFeedback?.impactOccurred?.(style)
 }
 
+// Запускает тактильный отклик для результата действия.
 export function hapticNotification(type: HapticNotification) {
   if (isTelegramWebApp()) webApp()?.HapticFeedback?.notificationOccurred?.(type)
 }
 
+// Уведомляет Telegram об изменении выбранного элемента.
 export function hapticSelection() {
   if (isTelegramWebApp()) webApp()?.HapticFeedback?.selectionChanged?.()
 }
 
+// Показывает сообщение через Telegram или браузер.
 export function showTelegramAlert(message: string) {
   const app = webApp()
   if (!browserTestMode && isTelegramWebApp() && app?.showAlert) {
@@ -118,6 +128,7 @@ export function showTelegramAlert(message: string) {
   window.alert(message)
 }
 
+// Копирует текст через Clipboard API с запасным способом для WebView.
 export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text)
@@ -152,6 +163,7 @@ export function downloadFile(url: string, fileName: string) {
   link.remove()
 }
 
+// Сообщает Telegram, что интерфейс приложения готов.
 export function telegramWebAppReady() {
   webApp()?.ready?.()
 }

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useRef, useState, type PropsWithChildren } from "react"
-import { useToast } from "../../components/Toast/ToastProvider"
-import { fetchCategories, fetchProducts, fetchStores, type CatalogFilters, type Category, type Product, type Store } from "./catalog.api"
+import { useToast } from "./ToastContext"
+import { fetchCategories, fetchProducts, fetchStores, type CatalogFilters, type Category, type Product, type Store } from "../pages/CatalogPage/catalog.api"
 
 type CatalogContextValue = {
   products: Product[]
@@ -34,12 +34,14 @@ export const defaultCatalogFilters: CatalogFilters = {
 
 const CatalogContext = createContext<CatalogContextValue | null>(null)
 
+// Объединяет страницы, оставляя одну запись на товар.
 function mergeProducts(current: Product[], incoming: Product[]) {
   const byId = new Map(current.map((product) => [product.id, product]))
   incoming.forEach((product) => byId.set(product.id, product))
   return Array.from(byId.values())
 }
 
+// Хранит каталог, применённые фильтры и позицию списка между экранами.
 export function CatalogProvider({ children }: PropsWithChildren) {
   const [products, setProducts] = useState<Product[]>([])
   const [stores, setStores] = useState<Store[]>([])
@@ -59,11 +61,13 @@ export function CatalogProvider({ children }: PropsWithChildren) {
   const appendInFlightRef = useRef(false)
   const filtersRef = useRef(defaultCatalogFilters)
   const { showToast } = useToast()
-  const cancelCurrentRequest = useCallback(function cancelCurrentRequest() {
-    requestRef.current?.abort()
-  }, [])
 
-  // Смена запроса отменяет старую загрузку и начинает список с первой страницы.
+  // Отменяет активный запрос каталога.
+  function cancelCurrentRequest() {
+    requestRef.current?.abort()
+  }
+
+  // Перезапускает первую страницу и делит один активный запрос между вызовами.
   const loadFirstPage = useCallback(function loadFirstPage(nextFilters: CatalogFilters) {
     const generation = ++generationRef.current
     requestRef.current?.abort()
@@ -78,28 +82,39 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     setLoadMoreError(false)
     setIsLoading(true)
     setError(false)
-    const request = Promise.all([
-      fetchProducts(nextFilters, 1, controller.signal),
-      stores.length ? Promise.resolve(stores) : fetchStores(controller.signal),
-      categories.length ? Promise.resolve(categories) : fetchCategories([], controller.signal)
-    ]).then(function storeFirstPage([result, nextStores, nextCategories]) {
-      if (generation !== generationRef.current) return
-      setProducts(result.items)
-      setPage(result.page)
-      setPages(result.pages)
-      setStores(nextStores)
-      setCategories(nextCategories)
-      initializedRef.current = true
-    }).catch(function handleFirstPageError(cause: unknown) {
-      if (cause instanceof DOMException && cause.name === "AbortError") return
-      if (generation === generationRef.current) {
-        setError(true)
-        showToast({ message: "Не удалось загрузить товары", type: "error" })
+
+    // Загружает товары и переиспользует справочники из состояния каталога.
+    async function loadFirstPageData() {
+      try {
+        const [result, nextStores, nextCategories] = await Promise.all([
+          fetchProducts(nextFilters, 1, controller.signal),
+          stores.length ? Promise.resolve(stores) : fetchStores(controller.signal),
+          categories.length ? Promise.resolve(categories) : fetchCategories([], controller.signal)
+        ])
+        if (generation !== generationRef.current) return
+        setProducts(result.items)
+        setPage(result.page)
+        setPages(result.pages)
+        setStores(nextStores)
+        setCategories(nextCategories)
+        initializedRef.current = true
       }
-    }).finally(function finishFirstPage() {
-      if (generation === generationRef.current) setIsLoading(false)
-      if (initialRequestRef.current === request) initialRequestRef.current = null
-    })
+      catch (cause) {
+        if (cause instanceof DOMException && cause.name === "AbortError") return
+        if (generation === generationRef.current) {
+          setError(true)
+          showToast({ message: "Не удалось загрузить товары", type: "error" })
+        }
+      }
+      finally {
+        if (generation === generationRef.current) {
+          setIsLoading(false)
+          initialRequestRef.current = null
+        }
+      }
+    }
+
+    const request = loadFirstPageData()
     initialRequestRef.current = request
     return request
   }, [categories, showToast, stores])
@@ -110,6 +125,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     return initialRequestRef.current ?? loadFirstPage(filtersRef.current)
   }, [loadFirstPage])
 
+  // Сохраняет фильтры и загружает соответствующий каталог.
   async function applyFilters(nextFilters: CatalogFilters) {
     filtersRef.current = nextFilters
     scrollPositionRef.current = 0
@@ -117,6 +133,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     await loadFirstPage(nextFilters)
   }
 
+  // Меняет поисковую строку, сохраняя остальные фильтры.
   const setSearch = useCallback(async function setSearch(search: string) {
     const nextFilters = { ...filtersRef.current, search }
     filtersRef.current = nextFilters
@@ -125,6 +142,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     await loadFirstPage(nextFilters)
   }, [loadFirstPage])
 
+  // Добавляет следующую страницу, если загрузка ещё не выполняется.
   async function loadNextPage() {
     if (appendInFlightRef.current || isLoading || page === 0 || page >= pages) return
     appendInFlightRef.current = true
@@ -179,6 +197,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
   )
 }
 
+// Возвращает состояние каталога внутри провайдера.
 export function useCatalog() {
   const context = useContext(CatalogContext)
   if (!context) throw new Error("useCatalog должен использоваться внутри CatalogProvider")

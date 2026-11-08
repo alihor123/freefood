@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
-import styles from "./ToastProvider.module.css"
+import styles from "../components/Toast/ToastProvider.module.css"
 
 type Toast = {
   message: string
@@ -17,10 +17,16 @@ type ToastContextValue = {
   closeToast: () => void
 }
 
+type ActiveToast = {
+  id: number
+  value: Toast
+}
+
 const ToastContext = createContext<ToastContextValue | null>(null)
 
+// Показывает уведомления поверх приложения и управляет их временем показа.
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<{ id: number; value: Toast } | null>(null)
+  const [toast, setToast] = useState<ActiveToast | null>(null)
   const closeTimer = useRef<number | undefined>(undefined)
   const nextToastId = useRef(0)
   const activeToast = useRef<number | undefined>(undefined)
@@ -50,12 +56,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       : window.setTimeout(closeToast, nextToast.duration ?? 3000)
 
     // Закрываем только это уведомление, если его ещё не заменило другое.
-    return () => {
+    return function dismissCurrentToast() {
       if (activeToast.current === id) closeToast()
     }
   }, [closeToast])
 
-  useEffect(() => () => window.clearTimeout(closeTimer.current), [])
+  // Регистрирует очистку таймера тоста.
+  useEffect(function cleanToastTimer() {
+    // Очищает таймер при размонтировании провайдера.
+    return function clearToastTimer() {
+      window.clearTimeout(closeTimer.current)
+    }
+  }, [])
 
   return (
     <ToastContext.Provider value={{ showToast, closeToast }}>
@@ -83,6 +95,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   )
 }
 
+// Возвращает действия для показа и закрытия уведомлений.
 export function useToast() {
   const context = useContext(ToastContext)
   if (!context) throw new Error("useToast нужно вызывать внутри ToastProvider")

@@ -8,6 +8,7 @@ type DiscountSliderProps = {
   label?: string
 }
 
+// Показывает ползунок выбора минимальной скидки.
 export default function DiscountSlider({ value, onChange, min = 0, label = "Скидка от" }: DiscountSliderProps) {
   return (
     <div>

@@ -1,14 +1,21 @@
 import { useState } from "react"
 import PageHeader from "../../components/PageHeader/PageHeader"
-import { useToast } from "../../components/Toast/ToastProvider"
-import { useAuth } from "../../features/auth/AuthProvider"
-import { authUserSchema } from "../../features/auth/authSchema"
+import { useToast } from "../../contexts/ToastContext"
+import { useAuth } from "../../contexts/AuthContext"
+import { authUserSchema } from "../../services/authSchema"
 import { Api } from "../../services/api"
 import { parseApiResponse } from "../../services/response"
 import LocationIcon from "../../assets/icons/location.svg?react"
 import styles from "./ProfilePage.module.css"
 
-function Avatar({ user, version, initials }: { user: NonNullable<ReturnType<typeof useAuth>["user"]>; version: number; initials: string }) {
+type AvatarProps = {
+  user: NonNullable<ReturnType<typeof useAuth>["user"]>
+  version: number
+  initials: string
+}
+
+// Показывает фото профиля или инициалы, если фото недоступно.
+function Avatar({ user, version, initials }: AvatarProps) {
   const [failed, setFailed] = useState(false)
 
   return (
@@ -26,6 +33,7 @@ function Avatar({ user, version, initials }: { user: NonNullable<ReturnType<type
   )
 }
 
+// Показывает профиль и настройки уведомлений пользователя.
 export default function ProfilePage() {
   const { user, updateUser, avatarVersion } = useAuth()
   const { showToast } = useToast()
@@ -57,26 +65,26 @@ export default function ProfilePage() {
     <div className={styles.page}>
       <PageHeader title="Профиль" />
 
-      <section className={styles.content} aria-label="Профиль пользователя">
+      <div className={styles.content} role="region" aria-label="Профиль пользователя">
         {user ? (
           <div className={`${styles.card} ${styles.identity}`}>
             <Avatar key={avatarVersion} user={user} version={avatarVersion} initials={initials} />
             <div className={styles.identityText}>
-              <p className={styles.name}>{displayName || `Пользователь ${user.telegram_id}`}</p>
-              <p className={styles.username}>{user.username ? `@${user.username}` : "Имя пользователя не указано"}</p>
+              <div className={styles.name}>{displayName || `Пользователь ${user.telegram_id}`}</div>
+              <div className={styles.username}>{user.username ? `@${user.username}` : "Имя пользователя не указано"}</div>
             </div>
           </div>
         ) : (
           <div className={styles.card}>
-            <p className={styles.name}>Войдите через Telegram</p>
-            <p className={styles.description}>Откройте приложение через Telegram, чтобы увидеть профиль и управлять уведомлениями.</p>
+            <div className={styles.name}>Войдите через Telegram</div>
+            <div className={styles.description}>Откройте приложение через Telegram, чтобы увидеть профиль и управлять уведомлениями.</div>
           </div>
         )}
 
         <div className={`${styles.card} ${styles.cityRow}`}>
           <div>
-            <p className={styles.label}>Город</p>
-            <p className={styles.city}><LocationIcon aria-hidden="true" /> Ханты-Мансийск</p>
+            <div className={styles.label}>Город</div>
+            <div className={styles.city}><LocationIcon aria-hidden="true" /> Ханты-Мансийск</div>
           </div>
           <button className={styles.cityButton} type="button" onClick={() => showToast({ message: "Смена города в разработке" })}>
             Изменить
@@ -86,8 +94,8 @@ export default function ProfilePage() {
         {user && (
             <div className={`${styles.card} ${styles.settings}`}>
               <div>
-                <p className={styles.settingTitle}>Уведомления в Telegram</p>
-                <p className={styles.description}>Сообщать о новых скидках</p>
+                <div className={styles.settingTitle}>Уведомления в Telegram</div>
+                <div className={styles.description}>Сообщать о новых скидках</div>
               </div>
               <button
                 className={`${styles.switch} ${user.telegram_notifications_enabled ? styles.switchOn : ""}`}
@@ -102,7 +110,7 @@ export default function ProfilePage() {
               </button>
             </div>
         )}
-      </section>
+      </div>
     </div>
   )
 }

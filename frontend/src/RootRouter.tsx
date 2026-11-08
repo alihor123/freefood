@@ -2,18 +2,19 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useMatch } from "react-router-dom"
 import { useLayoutEffect, useRef, useState, type FocusEvent } from "react"
 import Loading from "./components/Loading/Loading"
-import { useAuth } from "./features/auth/AuthProvider"
+import { useAuth } from "./contexts/AuthContext"
+import { CatalogProvider } from "./contexts/CatalogContext"
+import { TrackingStateProvider } from "./contexts/TrackingContext"
 import AppLayout from "./layouts/AppLayout/AppLayout"
 import CatalogPage from "./pages/CatalogPage/CatalogPage"
 import ProductPage from "./pages/ProductPage/ProductPage"
 import ProfilePage from "./pages/ProfilePage/ProfilePage"
 import TrackingPage from "./pages/TrackingPage/TrackingPage"
-import { CatalogProvider } from "./pages/CatalogPage/CatalogContext"
-import { TrackingStateProvider } from "./features/tracking/TrackingState"
 import styles from "./RootRouter.module.css"
 
 type ProductBackgroundState = { backgroundLocation?: ReturnType<typeof useLocation> }
 
+// Показывает состояние входа или открывает доступ к маршрутам.
 function AuthGate() {
   const { status, error, retry } = useAuth()
 
@@ -38,6 +39,7 @@ function AuthGate() {
   return <Outlet />
 }
 
+// Подключает браузерные маршруты и общие данные каталога и отслеживаний.
 export default function RootRouter() {
   return (
     <BrowserRouter>
@@ -54,6 +56,7 @@ export default function RootRouter() {
   )
 }
 
+// Открывает товар поверх текущего маршрута и сохраняет экран под ним.
 function RoutedViews() {
   const location = useLocation()
   const reduceMotion = useReducedMotion()
@@ -65,19 +68,25 @@ function RoutedViews() {
   const routeLocation = isProductOverlay ? backgroundLocation : location
   const backgroundInert = isProductOverlay || overlayPresent
 
-  useLayoutEffect(() => {
+  // Блокирует фон и переводит фокус в карточку при её открытии.
+  useLayoutEffect(function focusOpenedProduct() {
     if (!isProductOverlay) return
     setOverlayPresent(true)
     productOverlayRef.current?.querySelector<HTMLElement>("button[aria-label='Назад'], [role='heading']")?.focus({ preventScroll: true })
   }, [isProductOverlay, location.pathname])
 
+  // Запоминает последний элемент с фокусом на фоновом экране.
   function rememberOpener(event: FocusEvent<HTMLDivElement>) {
     if (event.currentTarget.contains(event.target)) openerRef.current = event.target
   }
 
+  // Разблокирует фон и возвращает фокус после выхода карточки.
   function restoreFocusAfterProduct() {
     setOverlayPresent(false)
-    requestAnimationFrame(() => openerRef.current?.focus({ preventScroll: true }))
+    // Ждёт снятия inert перед восстановлением фокуса.
+    requestAnimationFrame(function focusPreviousControl() {
+      openerRef.current?.focus({ preventScroll: true })
+    })
   }
 
   return (

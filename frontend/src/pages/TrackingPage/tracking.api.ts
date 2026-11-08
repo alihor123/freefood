@@ -33,7 +33,7 @@ const trackingListSchema = z.object({
   pages: z.number().int().nonnegative()
 })
 
-// Если правил больше лимита API, догружаем оставшиеся страницы.
+// Загружает все страницы правил, если список превышает лимит API.
 export async function loadTracking() {
   const items = new Map<number, TrackingRule>()
   let page = 1
@@ -46,6 +46,7 @@ export async function loadTracking() {
   }
 }
 
+// Создаёт активное правило для товара или категории.
 export async function createTracking(target: { type: "product" | "category", id: number }, threshold: number) {
   const response = await Api.fetchPost("/api/tracking", {
     [target.type === "product" ? "product_id" : "category_id"]: target.id,
@@ -55,11 +56,13 @@ export async function createTracking(target: { type: "product" | "category", id:
   return parseApiResponse(response, trackingRuleSchema)
 }
 
+// Обновляет параметры правила отслеживания.
 export async function updateTracking(id: number, values: { min_discount_percent?: number, is_active?: boolean }) {
   const response = await Api.fetchPatch(`/api/tracking/${id}`, values)
   return parseApiResponse(response, trackingRuleSchema)
 }
 
+// Удаляет правило отслеживания.
 export async function deleteTracking(id: number) {
   await Api.fetchDelete(`/api/tracking/${id}`)
 }

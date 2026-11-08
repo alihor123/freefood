@@ -4,6 +4,9 @@ import NotificationsIcon from '../../../assets/navigation/notifications.svg?reac
 import PersonIcon from '../../../assets/navigation/person.svg?react'
 import styles from './Footer.module.css'
 
+type LinkClassNameProps = { isActive: boolean }
+
+// Показывает основную навигацию приложения.
 export default function Footer() {
   const isCatalogPage = Boolean(useMatch('/'))
   const isProductPage = Boolean(useMatch('/products/:productId'))
@@ -21,18 +24,28 @@ export default function Footer() {
       </Link>
       <NavLink
         to="/tracking"
-        className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
+        className={trackingLinkClassName}
       >
         <NotificationsIcon className={styles.icon} aria-hidden="true" />
         <span className={styles.label}>Отслеживания</span>
       </NavLink>
       <NavLink
         to="/profile"
-        className={({ isActive }) => `${styles.link} ${isActive ? styles.active : ''}`}
+        className={profileLinkClassName}
       >
         <PersonIcon className={styles.icon} aria-hidden="true" />
         <span className={styles.label}>Профиль</span>
       </NavLink>
     </nav>
   )
+}
+
+// Возвращает оформление ссылки на отслеживания.
+function trackingLinkClassName({ isActive }: LinkClassNameProps) {
+  return `${styles.link} ${isActive ? styles.active : ''}`
+}
+
+// Возвращает оформление ссылки на профиль.
+function profileLinkClassName({ isActive }: LinkClassNameProps) {
+  return `${styles.link} ${isActive ? styles.active : ''}`
 }
