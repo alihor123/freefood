@@ -311,9 +311,9 @@ def test_category_events_are_sent_as_one_message(
 
     assert len(requests) == 1
     assert requests[0]["text"] == (
-        "Новые скидки в Магнит: <b>Сладости</b>\n"
-        "• Конфеты_ассорти — 250,00 ₽, −40%\n"
-        "• Тёмный ШОКОЛАД 70% — 129,99 ₽, −35%"
+        "🔥 Новые скидки в магазине «Магнит»\n<b>Сладости</b> — 2 товара\n\n"
+        "<blockquote>Конфеты_ассорти\n<b>−40%</b> · 250,00 ₽</blockquote>\n\n"
+        "<blockquote>Тёмный ШОКОЛАД 70%\n<b>−35%</b> · 129,99 ₽</blockquote>"
     )
     assert _statuses(client) == ["sent", "sent"]
     assert run_sender() == []
@@ -341,9 +341,32 @@ def test_category_message_shows_top_and_counts_rest():
         )
         for index in range(12)
     ]
-    lines = sender.format_category_message("Сладости <&>", "Магнит", items).split("\n")
+    blocks = sender.format_category_message("Сладости <&>", "Магнит", items).split(
+        "\n\n"
+    )
 
-    assert lines[0] == "Новые скидки в Магнит: <b>Сладости &lt;&amp;&gt;</b>"
-    assert lines[1] == "• Товар 11 — от 100,00 ₽, −21%"
-    assert len(lines) == 1 + sender.CATEGORY_MESSAGE_LIMIT + 1
-    assert lines[-1] == "И ещё 2 товара — в приложении"
+    assert blocks[0] == (
+        "🔥 Новые скидки в магазине «Магнит»\n"
+        "<b>Сладости &lt;&amp;&gt;</b> — 12 товаров"
+    )
+    assert blocks[1] == "<blockquote>Товар 11\n<b>−21%</b> · от 100,00 ₽</blockquote>"
+    assert len(blocks) == 1 + sender.CATEGORY_MESSAGE_LIMIT + 1
+    assert blocks[-1] == "И ещё 2 товара — в приложении"
+
+
+def test_message_has_mini_app_button(client, notification, run_sender, monkeypatch):
+    monkeypatch.setattr(
+        sender.settings, "TELEGRAM_MINI_APP_URL", "https://freefood.example/"
+    )
+    requests = run_sender()
+
+    assert requests[0]["reply_markup"] == {
+        "inline_keyboard": [
+            [
+                {
+                    "text": "Открыть Продукты Даром",
+                    "web_app": {"url": "https://freefood.example/"},
+                }
+            ]
+        ]
+    }

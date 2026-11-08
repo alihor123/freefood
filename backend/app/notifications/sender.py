@@ -124,34 +124,47 @@ def format_category_message(
         notifications,
         key=lambda item: (-item.discount_percent, _best_price(item)[0] or 0),
     )
-    lines = [
-        f"Новые скидки в {html.escape(store_name)}: "
-        f"<b>{html.escape(category_name)}</b>",
+    count = len(items)
+    blocks = [
+        f"🔥 Новые скидки в магазине «{html.escape(store_name)}»\n"
+        f"<b>{html.escape(category_name)}</b> — {count} {_products_word(count)}"
     ]
     for item in items[:CATEGORY_MESSAGE_LIMIT]:
-        line = f"• {html.escape(item.product_name)} — "
+        details = f"<b>−{_percent_label(item.discount_percent)}%</b>"
         price, varies = _best_price(item)
         if price is not None:
-            line += f"{'от ' if varies else ''}{_price_label(price)} ₽, "
-        line += f"−{_percent_label(item.discount_percent)}%"
-        lines.append(line)
-    hidden = len(items) - CATEGORY_MESSAGE_LIMIT
+            details += f" · {'от ' if varies else ''}{_price_label(price)} ₽"
+        blocks.append(
+            f"<blockquote>{html.escape(item.product_name)}\n{details}</blockquote>"
+        )
+    hidden = count - CATEGORY_MESSAGE_LIMIT
     if hidden > 0:
-        lines.append(f"И ещё {hidden} {_products_word(hidden)} — в приложении")
-    return "\n".join(lines)
+        blocks.append(f"И ещё {hidden} {_products_word(hidden)} — в приложении")
+    return "\n\n".join(blocks)
 
 
 async def send_message(client: httpx.AsyncClient, chat_id: int, text: str) -> None:
     """Отправляет сообщение и сводит ответ Telegram к двум видам ошибок."""
+    payload = {
+        "chat_id": chat_id,
+        "text": text,
+        "parse_mode": "HTML",
+        "link_preview_options": {"is_disabled": True},
+    }
+    if settings.TELEGRAM_MINI_APP_URL is not None:
+        payload["reply_markup"] = {
+            "inline_keyboard": [
+                [
+                    {
+                        "text": "Открыть Продукты Даром",
+                        "web_app": {"url": str(settings.TELEGRAM_MINI_APP_URL)},
+                    }
+                ]
+            ]
+        }
     try:
         response = await client.post(
-            f"/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage",
-            json={
-                "chat_id": chat_id,
-                "text": text,
-                "parse_mode": "HTML",
-                "link_preview_options": {"is_disabled": True},
-            },
+            f"/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage", json=payload
         )
     except httpx.TransportError as exc:
         # В repr ошибки нет адреса запроса, токен в лог не попадёт.
