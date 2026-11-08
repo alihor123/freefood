@@ -40,7 +40,7 @@ BATCH_SIZE = 100
 SEND_DELAY_SECONDS = 0.05
 CLAIM_TIMEOUT = timedelta(minutes=5)
 # Сколько товаров показывать в сообщении по категории, остальные смотрят в приложении.
-CATEGORY_MESSAGE_LIMIT = 10
+CATEGORY_MESSAGE_LIMIT = 6
 
 
 class TemporaryError(Exception):

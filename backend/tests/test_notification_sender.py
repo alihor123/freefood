@@ -351,7 +351,7 @@ def test_category_message_shows_top_and_counts_rest():
     )
     assert blocks[1] == "<blockquote>Товар 11\n<b>−21%</b> · от 100,00 ₽</blockquote>"
     assert len(blocks) == 1 + sender.CATEGORY_MESSAGE_LIMIT + 1
-    assert blocks[-1] == "И ещё 2 товара — в приложении"
+    assert blocks[-1] == "И ещё 6 товаров — в приложении"
 
 
 def test_message_has_mini_app_button(client, notification, run_sender, monkeypatch):
