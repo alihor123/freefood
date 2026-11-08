@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useLocation, useNavigate } from "react-router-dom"
 import {
   Autocomplete, Button as AriaButton, Input as AriaInput, Label, ListBox,
   ListBoxItem, Popover, SearchField, Select, SelectValue, useFilter
@@ -24,6 +24,7 @@ import styles from "./CatalogPage.module.css"
 const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 })
 
 export default function CatalogPage() {
+  const location = useLocation()
   const navigate = useNavigate()
   const { contains } = useFilter({ sensitivity: "base" })
   const { trackedProductIds, productRules, isLoading: isTrackingLoading } = useTrackingState()
@@ -207,7 +208,7 @@ export default function CatalogPage() {
               const hasDiscount = discount !== null && discount > 0
               const storeName = storeNames.get(product.store_id) ?? "Магазин"
               return <article className={styles.card} key={product.id}>
-                <button className={styles.productButton} type="button" onClick={() => navigate(`/products/${product.id}`, { state: { returnTo: "/" } })} aria-label={`Открыть товар ${product.name}`}>
+                <button className={styles.productButton} type="button" onClick={() => navigate(`/products/${product.id}`, { state: { returnTo: location.pathname, backgroundLocation: location } })} aria-label={`Открыть товар ${product.name}`}>
                   <div className={styles.imageFrame}>{product.image_url && <img className={styles.productImage} src={product.image_url} alt="" loading="lazy" onError={(event) => { event.currentTarget.hidden = true }} />}</div>
                   <div className={styles.details}>
                     <div className={styles.name}>{product.name}</div>

@@ -33,6 +33,12 @@
   background: #f2f4f5;
 }
 
+.categoryImage {
+  padding: 14px;
+  filter: grayscale(1);
+  opacity: .62;
+}
+
 .cardContent {
   display: grid;
   min-width: 0;

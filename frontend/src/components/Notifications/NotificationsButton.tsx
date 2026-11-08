@@ -83,7 +83,7 @@ export default function NotificationsButton() {
               {items.map((item) => item.product_id === null
                 ? <div key={item.id} className={styles.item}><NotificationContent notification={item} /></div>
                 : <Link key={item.id} className={styles.item} to={`/products/${item.product_id}`}
-                    state={{ returnTo: location.pathname }} onClick={closeNotifications}>
+                    state={{ returnTo: location.pathname, backgroundLocation: location }} onClick={closeNotifications}>
                     <NotificationContent notification={item} />
                     <ChevronIcon className={styles.icon} aria-hidden="true" />
                   </Link>)}

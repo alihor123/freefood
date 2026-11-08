@@ -1,4 +1,5 @@
-import type { ReactNode } from "react"
+import { useEffect, useRef, type ReactNode } from "react"
+import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion, type PanInfo } from "framer-motion"
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import styles from "./BottomSheet.module.css"
@@ -11,30 +12,85 @@ type BottomSheetProps = {
   size?: "tall"
 }
 
-export default function BottomSheet({ open, onOpenChange, title, children, size }: BottomSheetProps) {
+const MotionModalOverlay = motion.create(ModalOverlay)
+
+export default function BottomSheet({ open, ...props }: BottomSheetProps) {
+  return <AnimatePresence>{open && <AnimatedSheet {...props} />}</AnimatePresence>
+}
+
+function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheetProps, "open">) {
+  const prefersReducedMotion = useReducedMotion()
+  const isPresent = useIsPresent()
+  const closing = useRef(false)
+  const offsetY = useMotionValue(0)
+
+  useEffect(function resetClosing() {
+    if (isPresent) closing.current = false
+  }, [isPresent])
+
   function closeSheet() {
+    if (!isPresent || closing.current) return
+    closing.current = true
     onOpenChange(false)
   }
 
+  function changeOpen(isOpen: boolean) {
+    if (!isOpen) closeSheet()
+  }
+
+  function moveHandle(_: PointerEvent, info: PanInfo) {
+    if (isPresent && !closing.current) offsetY.set(Math.max(0, info.offset.y))
+  }
+
+  function releaseHandle(event: PointerEvent, info: PanInfo) {
+    if (!isPresent || closing.current) return
+
+    const movedFar = info.offset.y > 90
+    const flickedDown = info.offset.y > 24 && info.velocity.y > 700
+    if (event.type !== "pointercancel" && (movedFar || flickedDown)) {
+      closeSheet()
+      return
+    }
+
+    if (prefersReducedMotion) offsetY.set(0)
+    else animate(offsetY, 0, { type: "spring", stiffness: 450, damping: 38 })
+  }
+
   return (
-    <ModalOverlay
-      isOpen={open}
-      onOpenChange={onOpenChange}
+    <MotionModalOverlay
+      isOpen
       isDismissable
+      onOpenChange={changeOpen}
       className={styles.overlay}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
     >
-      <Modal className={`${styles.sheet} ${size === "tall" ? styles.tall : ""}`}>
-        <Dialog aria-label={title} className={styles.dialog}>
-          <div className={styles.handle} aria-hidden="true" />
-          <div className={styles.header}>
-            <Heading slot="title" className={styles.title}>{title}</Heading>
-            <Button className={styles.close} aria-label="Закрыть" onPress={closeSheet}>
-              <CloseIcon className={styles.icon} aria-hidden="true" />
-            </Button>
-          </div>
-          <div className={styles.body}>{children}</div>
-        </Dialog>
+      <Modal className={styles.modal}>
+        <motion.div
+          className={`${styles.sheet} ${size === "tall" ? styles.tall : ""}`}
+          inert={!isPresent}
+          style={{ y: offsetY }}
+          initial={{ y: prefersReducedMotion ? 0 : -window.innerHeight }}
+          animate={{ y: 0 }}
+          exit={{ y: prefersReducedMotion ? 0 : window.innerHeight }}
+          transition={{ duration: prefersReducedMotion ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <Dialog aria-label={title} className={styles.dialog}>
+            <motion.div className={styles.handleArea} onPan={moveHandle} onPanEnd={releaseHandle}>
+              <div className={styles.handle} aria-hidden="true" />
+            </motion.div>
+            <div className={styles.header}>
+              <Heading slot="title" className={styles.title}>{title}</Heading>
+              <Button className={styles.close} aria-label="Закрыть" onPress={closeSheet}>
+                <CloseIcon className={styles.icon} aria-hidden="true" />
+              </Button>
+            </div>
+            <div className={styles.body}>{children}</div>
+          </Dialog>
+        </motion.div>
       </Modal>
-    </ModalOverlay>
+    </MotionModalOverlay>
   )
 }

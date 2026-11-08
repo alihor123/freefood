@@ -1,14 +1,51 @@
-import { Outlet } from 'react-router-dom'
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion'
+import type { ReactNode } from 'react'
+import { useLocation, useOutlet } from 'react-router-dom'
 import Footer from './Footer/Footer'
 import styles from './AppLayout.module.css'
 
 export default function AppLayout() {
+  const location = useLocation()
+  const reduceMotion = useReducedMotion()
+  const outlet = useOutlet()
+  const routeKey = location.pathname
+
   return (
     <div className={styles.app}>
       <main className={styles.main}>
-        <Outlet />
+        <div className={styles.content}>
+          <AnimatePresence initial={false} mode="sync">
+            <RoutePane key={routeKey} outlet={outlet} reduceMotion={reduceMotion} />
+          </AnimatePresence>
+        </div>
       </main>
       <Footer />
     </div>
+  )
+}
+
+type RoutePaneProps = {
+  outlet: ReactNode
+  reduceMotion: boolean | null
+}
+
+function RoutePane({ outlet, reduceMotion }: RoutePaneProps) {
+  const isPresent = useIsPresent()
+
+  return (
+    <motion.section
+      className={styles.routePane}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{
+        opacity: [1, 1, 0],
+        transition: { duration: reduceMotion ? 0 : 0.29, times: [0, 0.99, 1], ease: "linear" },
+      }}
+      inert={!isPresent}
+      data-exiting={!isPresent || undefined}
+      transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.22, 1, 0.36, 1] }}
+    >
+      {outlet}
+    </motion.section>
   )
 }

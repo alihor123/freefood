@@ -8,6 +8,7 @@ import { useTrackingState } from "../../features/tracking/TrackingState"
 import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
 import { updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
+import { categoryIcons } from "./categoryIcons"
 
 export default function TrackingPage() {
   const { status } = useAuth()
@@ -84,9 +85,10 @@ export default function TrackingPage() {
             const product = rule.product
             const category = rule.category
             const isProduct = rule.product_id !== null
+            const categoryIcon = !isProduct && category?.name ? categoryIcons[category.name] : undefined
             return (
               <article className={styles.card} key={rule.id}>
-                {product?.image_url && <img className={styles.image} src={product.image_url} alt="" />}
+                {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : categoryIcon && <img className={`${styles.image} ${styles.categoryImage}`} src={categoryIcon} alt="" />}
                 <button className={styles.cardContent} type="button" onClick={() => edit(rule)}>
                   <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
                   <span className={styles.targetMeta}>{isProduct ? "Товар" : "Категория"} · скидка от {rule.min_discount_percent}%</span>

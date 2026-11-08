@@ -25,6 +25,10 @@
   outline-offset: 2px;
 }
 
+.link:active {
+  scale: 0.98;
+}
+
 .active {
   color: var(--accent);
 }
@@ -74,6 +78,32 @@
 .active .profileIcon {
   mask-image: url('../../../assets/navigation/person.svg');
   -webkit-mask-image: url('../../../assets/navigation/person.svg');
+}
+
+.active .icon {
+  animation: activeIconEnter 180ms ease-out;
+}
+
+@keyframes activeIconEnter {
+  from {
+    scale: 0.88;
+    opacity: 0.75;
+  }
+
+  to {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .link:active {
+    scale: 1;
+  }
+
+  .active .icon {
+    animation: none;
+  }
 }
 
 .label {

@@ -58,3 +58,15 @@ select,
 textarea {
   font: inherit;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  [role="button"] {
+    transition: scale 110ms ease-out;
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    scale: 0.98;
+  }
+}

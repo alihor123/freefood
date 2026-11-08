@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import styles from "./ToastProvider.module.css"
 
 type Toast = {
@@ -19,9 +20,11 @@ type ToastContextValue = {
 const ToastContext = createContext<ToastContextValue | null>(null)
 
 export function ToastProvider({ children }: { children: ReactNode }) {
-  const [toast, setToast] = useState<Toast | null>(null)
+  const [toast, setToast] = useState<{ id: number; value: Toast } | null>(null)
   const closeTimer = useRef<number | undefined>(undefined)
-  const activeToast = useRef<symbol | undefined>(undefined)
+  const nextToastId = useRef(0)
+  const activeToast = useRef<number | undefined>(undefined)
+  const prefersReducedMotion = useReducedMotion()
 
   // Сбрасывает текущее уведомление вместе с таймером.
   const closeToast = useCallback(function closeToast() {
@@ -39,9 +42,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }
 
     window.clearTimeout(closeTimer.current)
-    const id = Symbol()
+    const id = ++nextToastId.current
     activeToast.current = id
-    setToast(nextToast)
+    setToast({ id, value: nextToast })
     closeTimer.current = nextToast.persistent
       ? undefined
       : window.setTimeout(closeToast, nextToast.duration ?? 3000)
@@ -59,11 +62,20 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       {createPortal(
         <div className={styles.viewport} role="status" aria-atomic="true">
-          {toast && (
-            <div className={`${styles.toast} ${toast.type === "error" ? styles.error : styles.neutral}`}>
-              {toast.message}
-            </div>
-          )}
+          <AnimatePresence mode="wait">
+            {toast && (
+              <motion.div
+                key={toast.id}
+                className={`${styles.toast} ${toast.value.type === "error" ? styles.error : styles.neutral}`}
+                initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 15, scale: prefersReducedMotion ? 1 : 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: prefersReducedMotion ? 0 : 15, scale: prefersReducedMotion ? 1 : 0.96 }}
+                transition={{ duration: prefersReducedMotion ? 0 : 0.6, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {toast.value.message}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>,
         document.body,
       )}
