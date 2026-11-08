@@ -5,6 +5,7 @@ import logging
 from contextlib import asynccontextmanager, suppress
 
 from aiogram import Bot, Dispatcher, F
+from aiogram.enums import ParseMode
 from aiogram.filters import CommandStart
 from aiogram.types import (
     InlineKeyboardButton,
@@ -29,8 +30,9 @@ async def send_welcome(message: Message, mini_app_url: str) -> None:
         ]
     )
     await message.answer(
-        "👋 Добро пожаловать в «Продукты Даром»!\n"
+        "👋 Добро пожаловать в <b>Продукты Даром</b>!\n"
         "🛒 Находи скидки в магазине и получай уведомления о снижении цен.",
+        parse_mode=ParseMode.HTML,
         reply_markup=keyboard,
     )
 
