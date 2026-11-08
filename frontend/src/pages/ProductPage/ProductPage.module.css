@@ -68,7 +68,7 @@
   place-items: center;
   overflow: hidden;
   border-radius: 18px;
-  background: var(--surface-muted, #f5f6f8);
+  background: #ffffff;
 }
 
 .image {

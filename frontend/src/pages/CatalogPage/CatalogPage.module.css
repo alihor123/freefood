@@ -134,7 +134,7 @@
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   overflow: hidden;
-  background: #f4f5f6;
+  background: #ffffff;
 }
 
 .productImage {
