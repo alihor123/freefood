@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 
@@ -97,3 +98,69 @@ def test_read_notification_is_owner_scoped_and_idempotent(client, login):
         client.patch(f"/api/notifications/{pending_id}/read", headers=owner).status_code
         == 404
     )
+
+
+def test_history_cursor_pages_all_rows_with_stable_ties_and_owner_scope(client, login):
+    owner = login(123456789)
+    login(987654321)
+
+    async def add_notifications():
+        async with AsyncSessionLocal() as db:
+            users = dict((await db.execute(select(User.telegram_id, User.id))).all())
+            created_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
+            rows = [
+                Notification(
+                    user_id=users[123456789],
+                    product_name=f"Уведомление {index}",
+                    store_name="Магнит",
+                    discount_percent=Decimal("20"),
+                    status="sent",
+                    created_at=created_at,
+                )
+                for index in range(67)
+            ]
+            foreign = Notification(
+                user_id=users[987654321],
+                product_name="Чужое",
+                store_name="Магнит",
+                discount_percent=Decimal("20"),
+                status="sent",
+                created_at=created_at,
+            )
+            pending = Notification(
+                user_id=users[123456789],
+                product_name="Ожидающее",
+                store_name="Магнит",
+                discount_percent=Decimal("20"),
+                status="pending",
+                created_at=created_at,
+            )
+            db.add_all([*rows, foreign, pending])
+            await db.flush()
+            foreign_id, pending_id = foreign.id, pending.id
+            ids = [row.id for row in rows]
+            await db.commit()
+            return ids, foreign_id, pending_id
+
+    ids, foreign_id, pending_id = client.portal.call(add_notifications)
+    first = client.get("/api/notifications?limit=30", headers=owner)
+    assert first.status_code == 200
+    assert len(first.json()) == 30
+    second = client.get(
+        f"/api/notifications?limit=30&before_id={first.json()[-1]['id']}",
+        headers=owner,
+    )
+    assert second.status_code == 200
+    third = client.get(
+        f"/api/notifications?before_id={second.json()[-1]['id']}", headers=owner
+    )
+    assert third.status_code == 200
+    all_items = first.json() + second.json() + third.json()
+    assert len(all_items) == 67
+    assert [item["id"] for item in all_items] == sorted(ids, reverse=True)
+    assert client.get(
+        f"/api/notifications?before_id={foreign_id}", headers=owner
+    ).status_code == 404
+    assert client.get(
+        f"/api/notifications?before_id={pending_id}", headers=owner
+    ).status_code == 404

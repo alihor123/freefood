@@ -20,11 +20,14 @@ const notificationSchema = z.object({
 const markNotificationReadSchema = z.object({ read_at: z.string() })
 
 export type Notification = z.infer<typeof notificationSchema>
+export const NOTIFICATIONS_PAGE_SIZE = 30
 
 // Загружает историю отправленных уведомлений.
-export async function getNotifications(signal: AbortSignal) {
+export async function getNotifications(signal: AbortSignal, beforeId?: number) {
   try {
-    const response = await Api.fetchGet("/api/notifications", {}, false, true, signal)
+    const query = new URLSearchParams({ limit: String(NOTIFICATIONS_PAGE_SIZE) })
+    if (beforeId !== undefined) query.set("before_id", String(beforeId))
+    const response = await Api.fetchGet(`/api/notifications?${query}`, {}, false, true, signal)
     return await parseApiResponse(response, z.array(notificationSchema))
   } catch (error) {
     throwApiResponseError(error)

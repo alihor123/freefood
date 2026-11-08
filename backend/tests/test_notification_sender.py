@@ -305,8 +305,9 @@ def _statuses(client) -> list[str]:
 
 
 def test_category_events_are_sent_as_one_message(
-    client, category_notifications, run_sender
+    client, category_notifications, run_sender, monkeypatch
 ):
+    monkeypatch.setattr(sender, "BATCH_SIZE", 1)
     requests = run_sender()
 
     assert len(requests) == 1
@@ -327,7 +328,7 @@ def test_category_message_failure_applies_to_all_events(
     assert _statuses(client) == ["pending", "pending"]
 
 
-def test_category_message_shows_top_and_counts_rest():
+def test_category_message_includes_all_items_that_fit():
     items = [
         Notification(
             product_name=f"Товар {index}",
@@ -350,8 +351,34 @@ def test_category_message_shows_top_and_counts_rest():
         "<b>Сладости &lt;&amp;&gt;</b> — 12 товаров"
     )
     assert blocks[1] == "<blockquote>Товар 11\n<b>−21%</b> · от 100,00 ₽</blockquote>"
-    assert len(blocks) == 1 + sender.CATEGORY_MESSAGE_LIMIT + 1
-    assert blocks[-1] == "И ещё 6 товаров — в приложении"
+    assert len(blocks) == 1 + len(items)
+    assert all(f"Товар {index}" in "\n\n".join(blocks) for index in range(12))
+
+
+def test_category_message_reserves_suffix_within_telegram_limit():
+    items = [
+        Notification(
+            product_name="А" * 3900,
+            store_name="Магнит",
+            price_kopecks=10000,
+            discount_percent=Decimal(50),
+        ),
+        Notification(
+            product_name="Б" * 3900,
+            store_name="Магнит",
+            price_kopecks=10000,
+            discount_percent=Decimal(40),
+        ),
+    ]
+
+    text = sender.format_category_message("Сладости", "Магнит", items)
+    blocks = text.split("\n\n")
+
+    assert len(blocks) == 3
+    assert blocks[-1] == "И ещё 1 товар — в приложении"
+    assert "А" * 3900 in blocks[1]
+    assert "Б" * 3900 not in text
+    assert sender._visible_text_length(text) <= sender.TELEGRAM_MESSAGE_LIMIT
 
 
 def test_message_has_mini_app_button(client, notification, run_sender, monkeypatch):

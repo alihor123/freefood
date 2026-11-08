@@ -1,7 +1,7 @@
 """История уведомлений текущего пользователя."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
@@ -19,16 +19,40 @@ notifications_router = APIRouter(prefix="/notifications", tags=["Уведомл�
 @notifications_router.get("", response_model=list[NotificationRead])
 async def list_notifications(
     limit: int = Query(default=30, ge=1, le=100),
+    before_id: int | None = Query(default=None, gt=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationRead]:
-    """Возвращает последние отправленные уведомления текущего пользователя."""
+    """Возвращает страницу отправленных уведомлений текущего пользователя."""
+    cursor_created_at = None
+    if before_id is not None:
+        cursor_created_at = await db.scalar(
+            select(Notification.created_at).where(
+                Notification.id == before_id,
+                Notification.user_id == user.id,
+                Notification.status == "sent",
+            )
+        )
+        if cursor_created_at is None:
+            raise HTTPException(status_code=404, detail="Уведомление не найдено")
+
+    filters = [Notification.user_id == user.id, Notification.status == "sent"]
+    if before_id is not None:
+        filters.append(
+            or_(
+                Notification.created_at < cursor_created_at,
+                and_(
+                    Notification.created_at == cursor_created_at,
+                    Notification.id < before_id,
+                ),
+            )
+        )
     rows = await db.execute(
         select(Notification, Product.image_url, Category.name, TrackingRule.category_id)
         .outerjoin(Product, Product.id == Notification.product_id)
         .outerjoin(Category, Category.id == Product.category_id)
         .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
-        .where(Notification.user_id == user.id, Notification.status == "sent")
+        .where(*filters)
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit)
     )

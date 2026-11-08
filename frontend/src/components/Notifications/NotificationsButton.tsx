@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
 import MagnitLogo from "../../assets/magnit.svg?react"
@@ -51,8 +51,10 @@ export default function NotificationsButton() {
   const { user } = useAuth()
   const location = useLocation()
   const [open, setOpen] = useState(false)
-  const { items, loading, failed, reload, markRead } = useNotifications()
+  const { items, loading, failed, loadingMore, hasMore, loadMoreFailed, reload, loadNextPage, markRead } = useNotifications()
   const showLoading = useDelayedLoading(loading)
+  const showLoadingMore = useDelayedLoading(loadingMore)
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
   const userId = user?.id
 
   // Открывает окно и обновляет историю уведомлений.
@@ -71,6 +73,17 @@ export default function NotificationsButton() {
     void markRead(id)
   }
 
+  // Подгружает следующую страницу при приближении к концу области прокрутки.
+  useEffect(function observeNotificationHistory() {
+    const sentinel = sentinelRef.current
+    if (!open || !sentinel || !hasMore || loading || loadingMore || loadMoreFailed) return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadNextPage()
+    }, { root: sentinel.parentElement?.parentElement ?? null, rootMargin: "160px" })
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [hasMore, loadMoreFailed, loadNextPage, loading, loadingMore, open, items.length])
+
   return (
     <>
       <button type="button" className={`${styles.button} ${userId !== undefined && items.some((item) => item.read_at === null) ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
@@ -78,14 +91,14 @@ export default function NotificationsButton() {
       </button>
       <BottomSheet open={open} onOpenChange={setOpen} title="Уведомления" size="tall">
         {userId === undefined && <div className={styles.state}>Откройте приложение через Telegram, чтобы увидеть уведомления</div>}
-        {userId !== undefined && loading && showLoading && <div className={styles.state} role="status">Загружаем уведомления…</div>}
-        {userId !== undefined && !loading && failed && <div className={styles.state}>Не удалось загрузить уведомления</div>}
-        {userId !== undefined && !loading && !failed && (items.length === 0
+        {userId !== undefined && loading && showLoading && items.length === 0 && <div className={styles.state} role="status">Загружаем уведомления…</div>}
+        {userId !== undefined && !loading && failed && items.length === 0 && <div className={styles.state}>Не удалось загрузить уведомления</div>}
+        {userId !== undefined && (items.length === 0 && !loading && !failed
           ? <div className={`${styles.state} ${styles.emptyState}`}>
               <span className={`${styles.emptyIcon} ${styles.bellIcon}`} aria-hidden="true" />
               <span>Уведомлений пока нет</span>
             </div>
-          : <div className={styles.list}>
+          : items.length > 0 && <div className={styles.list}>
               {items.map((item) => {
                 const className = `${styles.item} ${item.read_at === null ? styles.unread : ""}`
                 return item.product_id === null
@@ -101,6 +114,10 @@ export default function NotificationsButton() {
                       <ChevronIcon className={styles.icon} aria-hidden="true" />
                     </Link>
               })}
+              {hasMore && <div ref={sentinelRef} className={styles.loadMoreState} role="status">
+                {showLoadingMore && "Загружаем…"}
+                {loadMoreFailed && "Не удалось загрузить следующие уведомления"}
+              </div>}
             </div>)}
       </BottomSheet>
     </>

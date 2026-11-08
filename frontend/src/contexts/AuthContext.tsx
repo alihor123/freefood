@@ -16,7 +16,6 @@ type AuthState = {
 type AuthContextValue = AuthState & {
   // Адрес загруженного аватара, null пока фото нет или оно не загрузилось.
   avatarUrl: string | null
-  retry: () => Promise<void>
   updateUser: (user: AuthUser) => void
 }
 
@@ -80,7 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { showToast } = useToast()
 
   // Показываем одно уведомление на эпизод: таймерные повторы не должны спамить пользователя.
-  const runAuth = useCallback(async function runAuth(manual = false) {
+  const runAuth = useCallback(async function runAuth() {
     if (requestInProgress.current) return
     requestInProgress.current = true
     const attempt = ++attemptRef.current
@@ -88,8 +87,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(retryTimer.current)
       retryTimer.current = null
     }
-    if (manual) setState({ status: "reconnecting", user: null, error: null })
-
     const result = await loadAuth()
     if (attempt !== attemptRef.current) return
     requestInProgress.current = false
@@ -104,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     const toastKey = `${result.status}:${result.error}`
-    if (manual || toastKey !== lastToastKey.current) {
+    if (toastKey !== lastToastKey.current) {
       dismissAuthToast.current = showToast({
         type: "error",
         message: result.error ?? "Не удалось проверить авторизацию",
@@ -121,11 +118,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }, 5000)
     }
   }, [showToast])
-
-  // Ручной повтор обходит таймер и может снова показать ошибку.
-  async function retry() {
-    await runAuth(true)
-  }
 
   // Сохраняет обновлённые данные пользователя.
   function updateUser(user: AuthUser) {
@@ -194,7 +186,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [runAuth])
 
-  return <AuthContext.Provider value={{ ...state, avatarUrl, retry, updateUser }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ ...state, avatarUrl, updateUser }}>{children}</AuthContext.Provider>
 }
 
 // Возвращает текущую сессию и действия авторизации.

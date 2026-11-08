@@ -1,4 +1,4 @@
-import { Link, NavLink, useMatch } from 'react-router-dom'
+import { useMatch, useNavigate } from 'react-router-dom'
 import HomeIcon from '../../../assets/navigation/home.svg?react'
 import NotificationsIcon from '../../../assets/navigation/notifications.svg?react'
 import PersonIcon from '../../../assets/navigation/person.svg?react'
@@ -7,10 +7,9 @@ import NotificationsActiveIcon from '../../../assets/navigation/notifications-ac
 import PersonActiveIcon from '../../../assets/navigation/person-active.svg?react'
 import styles from './Footer.module.css'
 
-type LinkClassNameProps = { isActive: boolean }
-
 // Показывает основную навигацию приложения.
 export default function Footer() {
+  const navigate = useNavigate()
   const isCatalogPage = Boolean(useMatch('/'))
   const isProductPage = Boolean(useMatch('/products/:productId'))
   const isTrackingActive = Boolean(useMatch('/tracking'))
@@ -19,38 +18,33 @@ export default function Footer() {
 
   return (
     <nav className={styles.footer} aria-label="Основная навигация">
-      <Link
-        to="/"
+      <button
+        type="button"
+        onClick={() => navigate('/')}
         className={isCatalogActive ? `${styles.link} ${styles.active}` : styles.link}
         aria-current={isCatalogActive ? (isCatalogPage ? 'page' : 'location') : undefined}
       >
         {isCatalogActive ? <HomeActiveIcon className={styles.icon} aria-hidden="true" /> : <HomeIcon className={styles.icon} aria-hidden="true" />}
         <span className={styles.label}>Каталог</span>
-      </Link>
-      <NavLink
-        to="/tracking"
-        className={trackingLinkClassName}
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate('/tracking')}
+        className={isTrackingActive ? `${styles.link} ${styles.active}` : styles.link}
+        aria-current={isTrackingActive ? 'page' : undefined}
       >
         {isTrackingActive ? <NotificationsActiveIcon className={styles.icon} aria-hidden="true" /> : <NotificationsIcon className={styles.icon} aria-hidden="true" />}
         <span className={styles.label}>Отслеживания</span>
-      </NavLink>
-      <NavLink
-        to="/profile"
-        className={profileLinkClassName}
+      </button>
+      <button
+        type="button"
+        onClick={() => navigate('/profile')}
+        className={isProfileActive ? `${styles.link} ${styles.active}` : styles.link}
+        aria-current={isProfileActive ? 'page' : undefined}
       >
         {isProfileActive ? <PersonActiveIcon className={styles.icon} aria-hidden="true" /> : <PersonIcon className={styles.icon} aria-hidden="true" />}
         <span className={styles.label}>Профиль</span>
-      </NavLink>
+      </button>
     </nav>
   )
-}
-
-// Возвращает оформление ссылки на отслеживания.
-function trackingLinkClassName({ isActive }: LinkClassNameProps) {
-  return `${styles.link} ${isActive ? styles.active : ''}`
-}
-
-// Возвращает оформление ссылки на профиль.
-function profileLinkClassName({ isActive }: LinkClassNameProps) {
-  return `${styles.link} ${isActive ? styles.active : ''}`
 }

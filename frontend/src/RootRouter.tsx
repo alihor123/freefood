@@ -17,7 +17,7 @@ type ProductBackgroundState = { backgroundLocation?: ReturnType<typeof useLocati
 
 // Показывает состояние входа или открывает доступ к маршрутам.
 function AuthGate() {
-  const { status, error, retry } = useAuth()
+  const { status, error } = useAuth()
   const showLoading = useDelayedLoading(status === "loading")
 
   if (status === "loading" && !showLoading) return null
@@ -33,11 +33,7 @@ function AuthGate() {
 
     return (
       <main className={styles.authLoader}>
-        <Loading message={message}>
-          {status === "error" && (
-            <button type="button" onClick={() => void retry()}>Повторить</button>
-          )}
-        </Loading>
+        <Loading message={message} />
       </main>
     )
   }

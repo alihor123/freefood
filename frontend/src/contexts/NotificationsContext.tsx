@@ -1,13 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useAuth } from "./AuthContext"
 import { useToast } from "./ToastContext"
-import { getNotifications, markNotificationRead, type Notification } from "../components/Notifications/notifications.api"
+import { getNotifications, markNotificationRead, NOTIFICATIONS_PAGE_SIZE, type Notification } from "../components/Notifications/notifications.api"
 
 type NotificationsContextValue = {
   items: Notification[]
   loading: boolean
   failed: boolean
+  loadingMore: boolean
+  hasMore: boolean
+  loadMoreFailed: boolean
   reload: () => Promise<void>
+  loadNextPage: () => Promise<void>
   markRead: (id: number) => Promise<void>
 }
 
@@ -21,28 +25,46 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<Notification[]>([])
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
+  const [loadMoreFailed, setLoadMoreFailed] = useState(false)
   const generation = useRef(0)
   const request = useRef<AbortController | null>(null)
   const readAtById = useRef(new Map<number, string>())
   const pendingReads = useRef(new Set<number>())
+  const appendRequest = useRef<AbortController | null>(null)
+  const appendInFlight = useRef(false)
+
+  // Объединяет страницы в том же порядке, что использует сервер для курсора.
+  function mergeNotifications(current: Notification[], incoming: Notification[]) {
+    const byId = new Map(current.map((item) => [item.id, item]))
+    incoming.forEach((item) => byId.set(item.id, {
+      ...item,
+      read_at: readAtById.current.get(item.id) ?? item.read_at
+    }))
+    return Array.from(byId.values())
+  }
 
   // Загружает уведомления и сохраняет более новые отметки о прочтении.
   const reload = useCallback(async function reloadNotifications() {
     if (status !== "authenticated") return
     request.current?.abort()
+    appendRequest.current?.abort()
+    appendRequest.current = null
+    appendInFlight.current = false
     const controller = new AbortController()
     request.current = controller
     const currentGeneration = generation.current
     setLoading(true)
     setFailed(false)
+    setLoadingMore(false)
+    setLoadMoreFailed(false)
 
     try {
       const notifications = await getNotifications(controller.signal)
       if (generation.current !== currentGeneration || request.current !== controller) return
-      setItems(notifications.map((item) => ({
-        ...item,
-        read_at: readAtById.current.get(item.id) ?? item.read_at
-      })))
+      setItems(mergeNotifications([], notifications))
+      setHasMore(notifications.length === NOTIFICATIONS_PAGE_SIZE)
     }
     catch {
       if (generation.current === currentGeneration && request.current === controller && !controller.signal.aborted) setFailed(true)
@@ -54,6 +76,34 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [status])
+
+  // Загружает следующую страницу от самого старого уже показанного уведомления.
+  async function loadNextPage() {
+    if (status !== "authenticated" || appendInFlight.current || !hasMore || !items.length) return
+    appendInFlight.current = true
+    const currentGeneration = generation.current
+    const controller = new AbortController()
+    appendRequest.current?.abort()
+    appendRequest.current = controller
+    setLoadingMore(true)
+    setLoadMoreFailed(false)
+
+    try {
+      const oldestId = items[items.length - 1].id
+      const notifications = await getNotifications(controller.signal, oldestId)
+      if (generation.current !== currentGeneration || appendRequest.current !== controller) return
+      setItems((current) => mergeNotifications(current, notifications))
+      setHasMore(notifications.length === NOTIFICATIONS_PAGE_SIZE)
+    } catch {
+      if (generation.current === currentGeneration && appendRequest.current === controller && !controller.signal.aborted) setLoadMoreFailed(true)
+    } finally {
+      if (generation.current === currentGeneration && appendRequest.current === controller) {
+        appendRequest.current = null
+        appendInFlight.current = false
+        setLoadingMore(false)
+      }
+    }
+  }
 
   // Сразу отмечает уведомление и откатывает изменение при ошибке сервера.
   async function markRead(id: number) {
@@ -89,22 +139,29 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     generation.current += 1
     request.current?.abort()
     request.current = null
+    appendRequest.current?.abort()
+    appendRequest.current = null
+    appendInFlight.current = false
     pendingReads.current.clear()
     readAtById.current.clear()
     setItems([])
     setLoading(false)
     setFailed(false)
+    setLoadingMore(false)
+    setHasMore(false)
+    setLoadMoreFailed(false)
     if (status === "authenticated" && userId !== undefined) void reload()
 
     // Отменяет запросы предыдущего профиля или закрытого приложения.
     return function cancelNotificationLoad() {
       generation.current += 1
       request.current?.abort()
+      appendRequest.current?.abort()
     }
   }, [reload, status, userId])
 
   return (
-    <NotificationsContext.Provider value={{ items, loading, failed, reload, markRead }}>
+    <NotificationsContext.Provider value={{ items, loading, failed, loadingMore, hasMore, loadMoreFailed, reload, loadNextPage, markRead }}>
       {children}
     </NotificationsContext.Provider>
   )
