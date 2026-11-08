@@ -9,33 +9,28 @@ import LocationIcon from "../../assets/icons/location.svg?react"
 import styles from "./ProfilePage.module.css"
 
 type AvatarProps = {
-  user: NonNullable<ReturnType<typeof useAuth>["user"]>
-  version: number
+  url: string | null
   initials: string
 }
 
 // Показывает фото профиля или инициалы, если фото недоступно.
-function Avatar({ user, version, initials }: AvatarProps) {
+function Avatar({ url, initials }: AvatarProps) {
   const [failed, setFailed] = useState(false)
 
   return (
     <div className={styles.avatar} aria-hidden="true">
-      {user.has_avatar && !failed ? (
-        <img
-          className={styles.avatarImage}
-          src={`/api/auth/avatar?v=${version}`}
-          alt=""
-          onError={() => setFailed(true)}
-        />
-      ) : null}
-      {!user.has_avatar || failed ? <span>{initials}</span> : null}
+      {url && !failed ? (
+        <img className={styles.avatarImage} src={url} alt="" onError={() => setFailed(true)} />
+      ) : (
+        <span>{initials}</span>
+      )}
     </div>
   )
 }
 
 // Показывает профиль и настройки уведомлений пользователя.
 export default function ProfilePage() {
-  const { user, updateUser, avatarVersion } = useAuth()
+  const { user, updateUser, avatarUrl } = useAuth()
   const { showToast } = useToast()
   const [saving, setSaving] = useState(false)
   if (!user) return null
@@ -64,7 +59,7 @@ export default function ProfilePage() {
 
       <div className={styles.content} role="region" aria-label="Профиль пользователя">
         <div className={`${styles.card} ${styles.identity}`}>
-          <Avatar key={avatarVersion} user={user} version={avatarVersion} initials={initials} />
+          <Avatar key={avatarUrl} url={avatarUrl} initials={initials} />
           <div className={styles.identityText}>
             <div className={styles.name}>{displayName || `Пользователь ${user.telegram_id}`}</div>
             <div className={styles.username}>{user.username ? `@${user.username}` : "Имя пользователя не указано"}</div>

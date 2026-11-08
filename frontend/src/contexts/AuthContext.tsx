@@ -14,7 +14,8 @@ type AuthState = {
 }
 
 type AuthContextValue = AuthState & {
-  avatarVersion: number
+  // Адрес загруженного аватара, null пока фото нет или оно не загрузилось.
+  avatarUrl: string | null
   retry: () => Promise<void>
   updateUser: (user: AuthUser) => void
 }
@@ -69,10 +70,7 @@ async function loadAuthRequest(): Promise<AuthState> {
 // Поддерживает состояние сессии, повторный вход и уведомления об ошибках.
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(loadingState)
-  // Создаёт начальную версию URL аватара для браузерного кэша.
-  const [avatarVersion, setAvatarVersion] = useState(function getInitialAvatarVersion() {
-    return Date.now()
-  })
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const stateRef = useRef(state)
   const requestInProgress = useRef(false)
   const retryTimer = useRef<number | null>(null)
@@ -129,13 +127,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await runAuth(true)
   }
 
-  // Сохраняет обновлённые данные пользователя и обновляет версию аватара.
+  // Сохраняет обновлённые данные пользователя.
   function updateUser(user: AuthUser) {
     const next: AuthState = { status: "authenticated", user, error: null }
     stateRef.current = next
     setState(next)
-    setAvatarVersion(Date.now())
   }
+
+  const userId = state.user?.id
+  const hasAvatar = state.user?.has_avatar ?? false
+
+  // Загружает аватар один раз на пользователя, чтобы профиль не запрашивал его при каждом открытии.
+  useEffect(function loadAvatar() {
+    if (userId === undefined || !hasAvatar) return
+    const controller = new AbortController()
+    let url: string | null = null
+
+    Api.fetchGet("/api/auth/avatar", {}, false, true, controller.signal)
+      .then((response) => response.blob())
+      .then(function saveAvatar(blob) {
+        url = URL.createObjectURL(blob)
+        setAvatarUrl(url)
+      })
+      // Без фото профиль покажет инициалы.
+      .catch(() => undefined)
+
+    return function releaseAvatar() {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+      setAvatarUrl(null)
+    }
+  }, [userId, hasAvatar])
 
   // Запускает начальную проверку и подписывается на недоступность API.
   useEffect(function initializeAuth() {
@@ -172,7 +194,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [runAuth])
 
-  return <AuthContext.Provider value={{ ...state, avatarVersion, retry, updateUser }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ ...state, avatarUrl, retry, updateUser }}>{children}</AuthContext.Provider>
 }
 
 // Возвращает текущую сессию и действия авторизации.
