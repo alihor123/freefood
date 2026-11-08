@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import HttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +18,7 @@ class Settings(BaseSettings):
 
     JWT_SECRET_KEY: str
     TELEGRAM_BOT_TOKEN: str
+    TELEGRAM_MINI_APP_URL: HttpUrl | None = None
     JWT_ACCESS_TTL_MINUTES: int = 10
     JWT_REFRESH_TTL_DAYS: int = 7
     JWT_COOKIE_SECURE: bool = True
@@ -38,6 +40,17 @@ class Settings(BaseSettings):
 
     NOTIFICATIONS_SEND_ENABLED: bool = True
     NOTIFICATIONS_SEND_INTERVAL_SECONDS: int = 60
+
+    @field_validator("TELEGRAM_MINI_APP_URL", mode="before")
+    @classmethod
+    def parse_mini_app_url(cls, value: str | HttpUrl | None) -> HttpUrl | None:
+        """Отключает бота при пустом URL и принимает HTTPS для Mini App."""
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return None
+        url = HttpUrl(value)
+        if url.scheme != "https":
+            raise ValueError("Для Telegram Mini App нужен HTTPS")
+        return url
 
     @property
     def get_database_url(self) -> str:

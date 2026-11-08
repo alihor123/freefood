@@ -18,6 +18,7 @@ from app.logging_config import setup_logging
 from app.notifications.sender import send_pending_notifications
 from app.tasks.cleanup import cleanup_old_sessions
 from app.tracking.router import tracking_router
+from app.telegram_bot import telegram_bot_lifespan
 
 
 logger = logging.getLogger(__name__)
@@ -69,7 +70,11 @@ async def lifespan(app: FastAPI):
             )
         if scheduler.get_jobs():
             scheduler.start()
-        yield
+        mini_app_url = settings.TELEGRAM_MINI_APP_URL
+        async with telegram_bot_lifespan(
+            settings.TELEGRAM_BOT_TOKEN, str(mini_app_url) if mini_app_url else None
+        ):
+            yield
     finally:
         if scheduler.running:
             scheduler.shutdown(wait=False)
