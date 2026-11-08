@@ -7,10 +7,12 @@ import httpx
 import pytest
 from sqlalchemy import select, update
 
-from app.catalog.models import ProductOffer, StoreLocation
+from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.database import AsyncSessionLocal, utc_now
 from app.notifications import sender
 from app.notifications.models import Notification
+from app.notifications.service import build_offer_notification
+from app.tracking.models import TrackingRule
 
 
 @pytest.fixture(autouse=True)
@@ -246,3 +248,102 @@ def test_message_escapes_html_and_links_product():
         "Скидка 50% в Магнит\n<b>Сыр &lt;Российский&gt; &amp; Ко</b>\n"
         '<a href="https://magnit.ru/product/1?shopCode=2&amp;x=1">Открыть товар</a>'
     )
+
+
+@pytest.fixture
+def category_notifications(client, catalog, login):
+    """Правило на «Сладости» и по событию на шоколад и конфеты."""
+    headers = login()
+    rule = client.post(
+        "/api/tracking",
+        json={"category_id": catalog["sweets"], "min_discount_percent": 30},
+        headers=headers,
+    ).json()
+
+    async def add_events():
+        async with AsyncSessionLocal() as db:
+            location = await db.scalar(
+                select(StoreLocation).where(StoreLocation.external_id == "860497")
+            )
+            user_id = await db.scalar(
+                select(TrackingRule.user_id).where(TrackingRule.id == rule["id"])
+            )
+            for key, price, discount in (
+                ("chocolate", 12999, 35),
+                ("candy", 25000, 40),
+            ):
+                product = await db.get(Product, catalog[key])
+                offer = ProductOffer(
+                    product_id=product.id,
+                    location_id=location.id,
+                    current_price_kopecks=price,
+                    discount_percent=Decimal(discount),
+                    in_stock=True,
+                    last_checked=utc_now(),
+                )
+                db.add(offer)
+                await db.flush()
+                db.add(
+                    build_offer_notification(
+                        product, "Магнит", user_id, rule["id"], [(offer, location)]
+                    )
+                )
+            await db.commit()
+
+    client.portal.call(add_events)
+    return rule
+
+
+def _statuses(client) -> list[str]:
+    async def run():
+        async with AsyncSessionLocal() as db:
+            return (
+                await db.scalars(select(Notification.status).order_by(Notification.id))
+            ).all()
+
+    return client.portal.call(run)
+
+
+def test_category_events_are_sent_as_one_message(
+    client, category_notifications, run_sender
+):
+    requests = run_sender()
+
+    assert len(requests) == 1
+    assert requests[0]["text"] == (
+        "Новые скидки в Магнит: <b>Сладости</b>\n"
+        "• Конфеты_ассорти — 250,00 ₽, −40%\n"
+        "• Тёмный ШОКОЛАД 70% — 129,99 ₽, −35%"
+    )
+    assert _statuses(client) == ["sent", "sent"]
+    assert run_sender() == []
+
+
+def test_category_message_failure_applies_to_all_events(
+    client, category_notifications, run_sender
+):
+    run_sender(500)
+
+    assert _statuses(client) == ["pending", "pending"]
+
+
+def test_category_message_shows_top_and_counts_rest():
+    items = [
+        Notification(
+            product_name=f"Товар {index}",
+            store_name="Магнит",
+            price_kopecks=10000,
+            discount_percent=Decimal(10 + index),
+            offers=[
+                {"price_kopecks": 10000, "discount_percent": str(10 + index)},
+                {"price_kopecks": 12000, "discount_percent": "10"},
+            ],
+        )
+        for index in range(12)
+    ]
+    lines = sender.format_category_message("Сладости <&>", "Магнит", items).split("\n")
+
+    assert lines[0] == "Новые скидки в Магнит: <b>Сладости &lt;&amp;&gt;</b>"
+    assert lines[1] == "• Товар 11 — от 100,00 ₽, −21%"
+    assert len(lines) == 1 + sender.CATEGORY_MESSAGE_LIMIT + 1
+    assert lines[-1] == "И ещё 2 товара — в приложении"

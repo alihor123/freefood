@@ -3,12 +3,15 @@
 Задача запускается планировщиком раз в минуту. Событие отправляется только
 если правило ещё существует, активно и порог выполняется, иначе cancelled.
 Временная ошибка переносит попытку по графику RETRY_DELAYS, постоянная
-сразу даёт failed.
+сразу даёт failed. События одного правила категории, готовые к отправке
+в одном проходе, уходят одним сообщением.
 """
 
 import asyncio
 import html
 import logging
+from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -16,7 +19,7 @@ import httpx
 from sqlalchemy import or_, select, update
 
 from app.auth.models import User
-from app.catalog.models import Product, ProductOffer, StoreLocation
+from app.catalog.models import Category, Product, ProductOffer, StoreLocation
 from app.catalog.service import kopecks_to_rubles
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
@@ -36,6 +39,8 @@ BATCH_SIZE = 100
 # Telegram разрешает боту около 30 сообщений в секунду.
 SEND_DELAY_SECONDS = 0.05
 CLAIM_TIMEOUT = timedelta(minutes=5)
+# Сколько товаров показывать в сообщении по категории, остальные смотрят в приложении.
+CATEGORY_MESSAGE_LIMIT = 10
 
 
 class TemporaryError(Exception):
@@ -66,27 +71,73 @@ def next_attempt_at(created_at: datetime, now: datetime) -> datetime:
     return attempt_at
 
 
+def _price_label(kopecks: int) -> str:
+    return f"{kopecks_to_rubles(kopecks):.2f}".replace(".", ",")
+
+
+def _percent_label(percent: Decimal | str) -> str:
+    return f"{Decimal(percent).normalize():f}"
+
+
+def _products_word(count: int) -> str:
+    if count % 10 == 1 and count % 100 != 11:
+        return "товар"
+    if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
+        return "товара"
+    return "товаров"
+
+
 def format_message(notification: Notification, product_url: str | None) -> str:
     """Текст сообщения в HTML-разметке Telegram."""
-    discount = f"{notification.discount_percent.normalize():f}"
     lines = [
-        f"Скидка {discount}% в {html.escape(notification.store_name)}",
+        f"Скидка {_percent_label(notification.discount_percent)}% "
+        f"в {html.escape(notification.store_name)}",
         f"<b>{html.escape(notification.product_name)}</b>",
     ]
     if notification.offers:
         for offer in notification.offers:
-            price = kopecks_to_rubles(offer["price_kopecks"])
-            percent = f"{Decimal(offer['discount_percent']).normalize():f}"
-            price_label = f"{price:.2f}".replace(".", ",")
             lines.append(
-                f"{html.escape(offer['address'])} — {price_label} ₽, −{percent}%"
+                f"{html.escape(offer['address'])} — "
+                f"{_price_label(offer['price_kopecks'])} ₽, "
+                f"−{_percent_label(offer['discount_percent'])}%"
             )
-    else:
-        price = kopecks_to_rubles(notification.price_kopecks)
-        if price is not None:
-            lines.append(f"Цена {price:.2f} ₽".replace(".", ","))
+    elif notification.price_kopecks is not None:
+        lines.append(f"Цена {_price_label(notification.price_kopecks)} ₽")
     if product_url:
         lines.append(f'<a href="{html.escape(product_url)}">Открыть товар</a>')
+    return "\n".join(lines)
+
+
+def _best_price(notification: Notification) -> tuple[int | None, bool]:
+    """Самая низкая цена товара и признак, что в других точках она выше."""
+    if not notification.offers:
+        return notification.price_kopecks, False
+    prices = {offer["price_kopecks"] for offer in notification.offers}
+    return min(prices), len(prices) > 1
+
+
+def format_category_message(
+    category_name: str, store_name: str, notifications: list[Notification]
+) -> str:
+    """Одно сообщение о нескольких товарах категории, самые большие скидки первыми."""
+    items = sorted(
+        notifications,
+        key=lambda item: (-item.discount_percent, _best_price(item)[0] or 0),
+    )
+    lines = [
+        f"Новые скидки в {html.escape(store_name)}: "
+        f"<b>{html.escape(category_name)}</b>",
+    ]
+    for item in items[:CATEGORY_MESSAGE_LIMIT]:
+        line = f"• {html.escape(item.product_name)} — "
+        price, varies = _best_price(item)
+        if price is not None:
+            line += f"{'от ' if varies else ''}{_price_label(price)} ₽, "
+        line += f"−{_percent_label(item.discount_percent)}%"
+        lines.append(line)
+    hidden = len(items) - CATEGORY_MESSAGE_LIMIT
+    if hidden > 0:
+        lines.append(f"И ещё {hidden} {_products_word(hidden)} — в приложении")
     return "\n".join(lines)
 
 
@@ -206,17 +257,184 @@ async def _current_offers(notification: Notification, rule: TrackingRule) -> lis
     return [valid[location_id] for location_id in snapshots if location_id in valid]
 
 
+@dataclass
+class ReadyNotification:
+    """Захваченное событие, прошедшее проверки перед отправкой."""
+
+    notification: Notification
+    claim: datetime
+    telegram_id: int
+    # Название категории, если событие создано правилом категории.
+    category_name: str | None
+    product_url: str | None
+    offers: list[dict] | None
+
+
+async def _claim_and_check(
+    notification_id: int, stats: Counter
+) -> ReadyNotification | None:
+    """Захватывает событие и проверяет, что его ещё нужно отправить.
+
+    Ненужное событие сразу получает итоговый статус, тогда возвращается None.
+    """
+    claim = utc_now()
+    async with AsyncSessionLocal() as db:
+        claimed = await db.execute(
+            update(Notification)
+            .where(
+                Notification.id == notification_id,
+                Notification.status.in_(("pending", "sending")),
+                Notification.next_attempt_at <= claim,
+                or_(
+                    Notification.claimed_at.is_(None),
+                    Notification.claimed_at <= claim - CLAIM_TIMEOUT,
+                ),
+            )
+            .values(status="sending", claimed_at=claim)
+        )
+        await db.commit()
+        if not claimed.rowcount:
+            return None
+        row = (
+            await db.execute(
+                select(
+                    Notification,
+                    User.telegram_id,
+                    User.telegram_notifications_enabled,
+                    TrackingRule,
+                    Product,
+                    Category.name,
+                )
+                .join(User, User.id == Notification.user_id)
+                .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
+                .outerjoin(Product, Product.id == Notification.product_id)
+                .outerjoin(Category, Category.id == TrackingRule.category_id)
+                .where(Notification.id == notification_id)
+            )
+        ).one_or_none()
+    if row is None:
+        return None
+    notification, telegram_id, notifications_enabled, rule, product, category_name = row
+    if not notifications_enabled:
+        logger.info(
+            "Уведомление %s отменено: пользователь отключил уведомления",
+            notification.id,
+        )
+        await _set_status(notification.id, claim, "cancelled")
+        stats["cancelled"] += 1
+        return None
+    reason = _skip_reason(notification, rule, product)
+    offers = None
+    if reason is None and notification.offers is not None:
+        offers = await _current_offers(notification, rule)
+        if not offers:
+            reason = "подтверждённых предложений больше нет"
+        else:
+            notification.offers = offers
+            notification.discount_percent = max(
+                Decimal(offer["discount_percent"]) for offer in offers
+            )
+    if reason is not None:
+        logger.info("Уведомление %s отменено: %s", notification.id, reason)
+        await _set_status(notification.id, claim, "cancelled")
+        stats["cancelled"] += 1
+        return None
+    if claim - notification.created_at >= MAX_AGE:
+        logger.warning("Уведомление %s не доставлено за сутки", notification.id)
+        await _set_status(notification.id, claim, "failed")
+        stats["failed"] += 1
+        return None
+
+    # Скидки по точкам требуют повторной проверки, пользователь мог
+    # выключить уведомления пока выполнялся запрос к каталогу.
+    async with AsyncSessionLocal() as db:
+        notifications_enabled = await db.scalar(
+            select(User.telegram_notifications_enabled).where(
+                User.id == notification.user_id
+            )
+        )
+    if not notifications_enabled:
+        await _set_status(notification.id, claim, "cancelled")
+        stats["cancelled"] += 1
+        return None
+
+    return ReadyNotification(
+        notification=notification,
+        claim=claim,
+        telegram_id=telegram_id,
+        category_name=category_name,
+        product_url=(
+            product.source_url if product is not None and offers is None else None
+        ),
+        offers=offers,
+    )
+
+
+def _group_messages(ready: list[ReadyNotification]) -> list[list[ReadyNotification]]:
+    """Собирает события правила категории в одно сообщение, товарные идут поодиночке."""
+    groups: dict[tuple, list[ReadyNotification]] = {}
+    for item in ready:
+        notification = item.notification
+        if item.category_name is None:
+            key = ("product", notification.id)
+        else:
+            key = ("category", notification.rule_id, notification.store_name)
+        groups.setdefault(key, []).append(item)
+    return list(groups.values())
+
+
+async def _send_group(
+    client: httpx.AsyncClient, group: list[ReadyNotification], stats: Counter
+) -> None:
+    """Отправляет одно сообщение и ставит общий итог всем его событиям."""
+    first = group[0]
+    if len(group) == 1:
+        text = format_message(first.notification, first.product_url)
+    else:
+        text = format_category_message(
+            first.category_name,
+            first.notification.store_name,
+            [item.notification for item in group],
+        )
+    ids = ", ".join(str(item.notification.id) for item in group)
+    try:
+        await send_message(client, first.telegram_id, text)
+    except PermanentError as exc:
+        logger.warning("Уведомление %s не доставлено: %s", ids, exc)
+        for item in group:
+            await _set_status(item.notification.id, item.claim, "failed")
+        stats["failed"] += len(group)
+    except TemporaryError as exc:
+        earliest = None
+        if exc.retry_after is not None:
+            earliest = utc_now() + timedelta(seconds=exc.retry_after)
+        for item in group:
+            attempt_at = next_attempt_at(item.notification.created_at, utc_now())
+            if earliest is not None:
+                attempt_at = max(attempt_at, earliest)
+            await _set_status(item.notification.id, item.claim, "pending", attempt_at)
+        logger.warning("Уведомление %s отложено: %s", ids, exc)
+        stats["postponed"] += len(group)
+    else:
+        for item in group:
+            await _set_status(
+                item.notification.id, item.claim, "sent", offers=item.offers
+            )
+        stats["sent"] += len(group)
+
+
 async def send_pending_notifications(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> None:
     """Отправляет события, время попытки которых наступило.
 
-    Пачка читается одной короткой сессией, статус каждого события пишется
-    отдельно после ответа Telegram, HTTP-запрос транзакцию не держит.
+    Пачка читается одной короткой сессией, каждое событие захватывается
+    и проверяется отдельно, статус пишется после ответа Telegram,
+    HTTP-запрос транзакцию не держит.
     """
     now = utc_now()
     async with AsyncSessionLocal() as db:
-        # Берём события по одному. После сбоя старый захват истечёт.
+        # Событие захватывается по одному. После сбоя старый захват истечёт.
         notification_ids = (
             await db.scalars(
                 select(Notification.id)
@@ -235,125 +453,24 @@ async def send_pending_notifications(
     if not notification_ids:
         return
 
-    sent = cancelled = failed = postponed = 0
+    stats = Counter()
+    ready = []
+    for notification_id in notification_ids:
+        item = await _claim_and_check(notification_id, stats)
+        if item is not None:
+            ready.append(item)
+
     async with httpx.AsyncClient(
         base_url=TELEGRAM_API_URL, timeout=10, transport=transport
     ) as client:
-        for notification_id in notification_ids:
-            claim = utc_now()
-            async with AsyncSessionLocal() as db:
-                claimed = await db.execute(
-                    update(Notification)
-                    .where(
-                        Notification.id == notification_id,
-                        Notification.status.in_(("pending", "sending")),
-                        Notification.next_attempt_at <= claim,
-                        or_(
-                            Notification.claimed_at.is_(None),
-                            Notification.claimed_at <= claim - CLAIM_TIMEOUT,
-                        ),
-                    )
-                    .values(status="sending", claimed_at=claim)
-                )
-                await db.commit()
-                if not claimed.rowcount:
-                    continue
-                row = (
-                    await db.execute(
-                        select(
-                            Notification,
-                            User.telegram_id,
-                            User.telegram_notifications_enabled,
-                            TrackingRule,
-                            Product,
-                        )
-                        .join(User, User.id == Notification.user_id)
-                        .outerjoin(
-                            TrackingRule, TrackingRule.id == Notification.rule_id
-                        )
-                        .outerjoin(Product, Product.id == Notification.product_id)
-                        .where(Notification.id == notification_id)
-                    )
-                ).one_or_none()
-            if row is None:
-                continue
-            notification, telegram_id, notifications_enabled, rule, product = row
-            if not notifications_enabled:
-                logger.info(
-                    "Уведомление %s отменено: пользователь отключил уведомления",
-                    notification.id,
-                )
-                await _set_status(notification.id, claim, "cancelled")
-                cancelled += 1
-                continue
-            reason = _skip_reason(notification, rule, product)
-            offers = None
-            if reason is None and notification.offers is not None:
-                offers = await _current_offers(notification, rule)
-                if not offers:
-                    reason = "подтверждённых предложений больше нет"
-                else:
-                    notification.offers = offers
-                    notification.discount_percent = max(
-                        Decimal(offer["discount_percent"]) for offer in offers
-                    )
-            if reason is not None:
-                logger.info("Уведомление %s отменено: %s", notification.id, reason)
-                await _set_status(notification.id, claim, "cancelled")
-                cancelled += 1
-                continue
-            if claim - notification.created_at >= MAX_AGE:
-                logger.warning("Уведомление %s не доставлено за сутки", notification.id)
-                await _set_status(notification.id, claim, "failed")
-                failed += 1
-                continue
-
-            # Скидки по точкам требуют повторной проверки, пользователь мог
-            # выключить уведомления пока выполнялся запрос к каталогу.
-            async with AsyncSessionLocal() as db:
-                notifications_enabled = await db.scalar(
-                    select(User.telegram_notifications_enabled).where(
-                        User.id == notification.user_id
-                    )
-                )
-            if not notifications_enabled:
-                await _set_status(notification.id, claim, "cancelled")
-                cancelled += 1
-                continue
-
-            text = format_message(
-                notification,
-                product.source_url if product is not None and offers is None else None,
-            )
-            try:
-                await send_message(client, telegram_id, text)
-            except PermanentError as exc:
-                logger.warning("Уведомление %s не доставлено: %s", notification.id, exc)
-                await _set_status(notification.id, claim, "failed")
-                failed += 1
-            except TemporaryError as exc:
-                attempt_at = next_attempt_at(notification.created_at, utc_now())
-                if exc.retry_after is not None:
-                    attempt_at = max(
-                        attempt_at, utc_now() + timedelta(seconds=exc.retry_after)
-                    )
-                logger.warning(
-                    "Уведомление %s отложено до %s: %s",
-                    notification.id,
-                    attempt_at.isoformat(timespec="seconds"),
-                    exc,
-                )
-                await _set_status(notification.id, claim, "pending", attempt_at)
-                postponed += 1
-            else:
-                await _set_status(notification.id, claim, "sent", offers=offers)
-                sent += 1
+        for group in _group_messages(ready):
+            await _send_group(client, group, stats)
             await asyncio.sleep(SEND_DELAY_SECONDS)
 
     logger.info(
         "Отправка уведомлений: отправлено %s, отложено %s, отменено %s, не доставлено %s",
-        sent,
-        postponed,
-        cancelled,
-        failed,
+        stats["sent"],
+        stats["postponed"],
+        stats["cancelled"],
+        stats["failed"],
     )
