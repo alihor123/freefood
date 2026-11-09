@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { AnimatePresence } from "framer-motion"
 import { useLocation, useNavigate } from "react-router-dom"
 import {
   Autocomplete, Button as AriaButton, Input as AriaInput, Label, ListBox,
@@ -11,6 +12,7 @@ import FilterIcon from "../../assets/icons/filter.svg?react"
 import SearchIcon from "../../assets/icons/search.svg?react"
 import ChevronDown from "../../assets/icons/chevron-down.svg?react"
 import BottomLoader from "../../components/Loading/BottomLoader"
+import TopLoader from "../../components/Loading/TopLoader"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
@@ -212,6 +214,9 @@ export default function CatalogPage() {
           <button className={styles.filterButton} type="button" onClick={openFilters} aria-label="Открыть фильтры" disabled={cityStatus !== "ready"}>
             <FilterIcon aria-hidden="true" />
           </button>
+        </div>
+        <div className={styles.topLoaderArea}>
+          <AnimatePresence>{showLoading && <TopLoader />}</AnimatePresence>
         </div>
       </div>
 

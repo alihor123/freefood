@@ -41,19 +41,20 @@ async def _city_status(
     )
     if any(state.last_success_at is not None for state in states):
         return CityStatus(city=city, status="ready")
+    has_preview = any(state.status == "partial" for state in states)
     if not await db.scalar(
         select(City.id).where(City.id == city.id, city_has_locations())
     ):
         return CityStatus(city=city, status="failed")
     jobs = request.app.state.city_catalog_jobs
     if city.id in jobs:
-        return CityStatus(city=city, status="loading")
+        return CityStatus(city=city, status="ready" if has_preview else "loading")
     if not settings.CATALOG_UPDATE_ENABLED or (
         not retry and any(state.status == "failed" for state in states)
     ):
-        return CityStatus(city=city, status="failed")
+        return CityStatus(city=city, status="ready" if has_preview else "failed")
     jobs[city.id] = asyncio.create_task(_load_city_catalog(city.id, jobs))
-    return CityStatus(city=city, status="loading")
+    return CityStatus(city=city, status="ready" if has_preview else "loading")
 
 
 @cities_router.get("")

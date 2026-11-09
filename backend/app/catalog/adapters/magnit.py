@@ -157,6 +157,7 @@ async def request(
     *,
     categories: list[str] | None = None,
     store_type: str = STORE_TYPE,
+    max_pages: int | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[list[dict]]:
     """Отдаёт товары магазина по страницам за один полный обход каталога.
@@ -184,6 +185,7 @@ async def request(
                 for category in category_list
                 if str(category["id"]) in selected_ids
             ]
+        pages = 0
         for category in category_list:
             offset = 0
             while True:
@@ -201,6 +203,7 @@ async def request(
                         "catalogType": CATALOG_TYPE,
                     },
                 )
+                pages += 1
                 items = []
                 for raw in page["items"]:
                     items.append(
@@ -214,6 +217,10 @@ async def request(
                     )
                 if items:
                     yield items
+                if max_pages is not None and pages >= max_pages:
+                    return
+                if max_pages is not None:
+                    break
 
                 pagination = page["pagination"]
                 if not pagination["hasMore"]:

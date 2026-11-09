@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     SESSION_CLEANUP_INTERVAL_HOURS: int = 24
 
     CATALOG_UPDATE_ENABLED: bool = True
+    CATALOG_PRELOAD_ENABLED: bool = False
     CITY_PILOT_CODES: str = ""
     CATALOG_UPDATE_INTERVAL_HOURS: int = 24
     TRACKED_UPDATE_INTERVAL_HOURS: int = 6

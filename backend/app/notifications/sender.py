@@ -290,7 +290,7 @@ async def _current_offers(notification: Notification, rule: TrackingRule) -> lis
     )
     async with AsyncSessionLocal() as db:
         query = (
-            select(ProductOffer)
+            select(ProductOffer, StoreLocation.address)
             .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
             .where(
                 ProductOffer.product_id == notification.product_id,
@@ -303,15 +303,16 @@ async def _current_offers(notification: Notification, rule: TrackingRule) -> lis
         )
         if notification.city_id is not None:
             query = query.where(StoreLocation.city_id == notification.city_id)
-        current = await db.scalars(query)
+        current = await db.execute(query)
         valid = {}
-        for offer in current:
+        for offer, address in current:
             snapshot = snapshots[offer.location_id]
             if offer.discount_percent == Decimal(
                 snapshot["discount_percent"]
             ) and rule_matches(rule, offer.discount_percent):
                 valid[offer.location_id] = {
                     **snapshot,
+                    "address": address,
                     "price_kopecks": offer.current_price_kopecks,
                     "previous_price_kopecks": offer.previous_price_kopecks,
                 }

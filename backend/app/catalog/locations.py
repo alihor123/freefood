@@ -63,9 +63,22 @@ def _region_key(region: str) -> str:
 
 def _address_city(name: str) -> str:
     """Убирает обозначение города из его названия в адресе."""
-    return re.sub(
-        r"^(город|г\.?)(?:\s+)", "", name.casefold().replace("ё", "е")
-    ).strip()
+    name = re.sub(r"^(город|г\.?)(?:\s+)", "", name.casefold().replace("ё", "е"))
+    return re.sub(r"\s+(город|г\.?)$", "", name).strip()
+
+
+def _display_address(address: str, city_name: str, region: str) -> str:
+    """Оставляет населённый пункт и адрес точки для показа пользователю."""
+    parts = [part.strip() for part in address.split(",") if part.strip()]
+    if parts and parts[0].isdigit():
+        parts = parts[1:]
+    city_key = _address_city(city_name)
+    for index, part in enumerate(parts):
+        if _address_city(part) == city_key:
+            return ", ".join([city_name, *parts[index + 1 :]])
+    if parts and _region_key(parts[0]) == _region_key(region):
+        parts = parts[1:]
+    return ", ".join(parts) or city_name
 
 
 def _match_cities(points: list[dict], directory: dict) -> list[tuple[dict, str]]:
@@ -172,7 +185,7 @@ async def import_locations(
             city = cities[fias_id]
             address = item["address"]
             location.city_id = city.id
-            location.address = address.partition(city.name)[2].strip(", ") or address
+            location.address = _display_address(address, city.name, city.region)
             location.latitude = item["coordinates"]["latitude"]
             location.longitude = item["coordinates"]["longitude"]
         await db.commit()

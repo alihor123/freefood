@@ -68,6 +68,22 @@
   stroke-width: 6;
 }
 
+.topShell {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 15%);
+}
+
+.topShell .bottomSpinner {
+  width: 22px;
+  height: 22px;
+}
+
 @keyframes rotate {
   100% {
     transform: rotate(360deg);

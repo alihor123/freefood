@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.catalog import sync
 from app.catalog.models import Category, Product, ProductOffer, StoreLocation
+from app.cities.models import CityCatalogState
 from app.database import AsyncSessionLocal
 from app.notifications.models import Notification
 
@@ -283,6 +284,34 @@ def test_first_load_keeps_existing_catalog(client, run_sync):
     client.portal.call(partial(sync.update_catalog, city_id=1))
 
     assert _offer(client, "1").last_checked == last_checked
+
+
+def test_preload_saves_preview_and_full_refresh_replaces_it(client, monkeypatch):
+    location = _query(
+        client, select(StoreLocation).where(StoreLocation.external_id == "860497")
+    )[0]
+    calls = []
+
+    async def active_locations():
+        return [location]
+
+    async def request(**kwargs):
+        calls.append(kwargs.get("max_pages"))
+        yield [_raw("1" if kwargs.get("max_pages") else "2", 30)]
+
+    monkeypatch.setattr(sync, "_active_locations", active_locations)
+    monkeypatch.setattr(sync.magnit, "request", request)
+    client.portal.call(partial(sync.update_catalog, preview=True))
+    client.portal.call(partial(sync.update_catalog, preview=True))
+    assert calls == [3]
+    assert _query(client, select(CityCatalogState))[0].status == "partial"
+    assert _offer(client, "1").is_catalog
+
+    client.portal.call(partial(sync.update_catalog, city_id=location.city_id))
+    assert calls == [3, None]
+    assert _query(client, select(CityCatalogState))[0].last_success_at is not None
+    assert _offer(client, "2").is_catalog
+    assert not _offer(client, "1").is_catalog
 
 
 def test_rate_limit_stops_fallback_and_pauses_tracked_job(client, monkeypatch):

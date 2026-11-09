@@ -13,7 +13,7 @@ from app.catalog.router import catalog_router
 from app.catalog.sync import update_catalog, update_tracked_offers
 from app.cities.router import cities_router
 from app.config import BACKEND_DIR, settings
-from app.database import engine
+from app.database import engine, utc_now
 from app.exceptions import register_exception_handlers
 from app.notifications.router import notifications_router
 from app.logging_config import setup_logging
@@ -45,6 +45,17 @@ async def lifespan(app: FastAPI):
                 coalesce=True,
             )
         if settings.CATALOG_UPDATE_ENABLED:
+            if settings.CATALOG_PRELOAD_ENABLED:
+                scheduler.add_job(
+                    update_catalog,
+                    "interval",
+                    hours=24,
+                    next_run_time=utc_now(),
+                    kwargs={"preview": True},
+                    id="preload_city_catalogs",
+                    max_instances=1,
+                    coalesce=True,
+                )
             scheduler.add_job(
                 update_catalog,
                 "cron",

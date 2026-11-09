@@ -7,10 +7,23 @@
 }
 
 .heading {
+  position: relative;
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
   gap: 16px;
+}
+
+.topLoaderArea {
+  position: absolute;
+  z-index: 1;
+  inset: 100% 0 auto;
+  display: flex;
+  height: 50px;
+  justify-content: center;
+  align-items: flex-start;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .logo {

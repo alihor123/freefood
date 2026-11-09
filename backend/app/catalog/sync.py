@@ -69,6 +69,7 @@ async def _read_catalog(
     categories: list[str] | None = None,
     *,
     products: dict[str, ProductData] | None = None,
+    max_pages: int | None = None,
 ) -> tuple[dict[str, ProductData], bool]:
     """Оставляет первую валидную карточку товара и отмечает пробелы в обходе."""
     if products is None:
@@ -79,6 +80,7 @@ async def _read_catalog(
         store_code=location.external_id,
         categories=categories,
         store_type=location.store_type,
+        **({"max_pages": max_pages} if max_pages is not None else {}),
     ):
         for raw in page:
             external_id = (
@@ -176,19 +178,26 @@ async def _save_catalog_state(
     if state is None:
         state = CityCatalogState(city_id=city_id, store_id=store_id)
         db.add(state)
+    elif status == "failed" and state.status == "partial":
+        return
     state.status = status
     state.updated_at = utc_now()
     if status == "ready":
         state.last_success_at = state.updated_at
 
 
-async def _refresh_city_catalog(locations: list[StoreLocation]) -> None:
+async def _refresh_city_catalog(
+    locations: list[StoreLocation], *, preview: bool = False
+) -> None:
     """Заменяет снимок города после первого полного успешного ответа."""
     first = locations[0]
     if not _paused_until or utc_now() >= _paused_until:
-        for location in locations:
+        for location in locations[:3] if preview else locations:
             try:
-                items, complete = await _read_catalog(location)
+                if preview:
+                    items, complete = await _read_catalog(location, max_pages=3)
+                else:
+                    items, complete = await _read_catalog(location)
             except magnit.MagnitRateLimitError as exc:
                 _pause_source(exc)
                 break
@@ -197,13 +206,25 @@ async def _refresh_city_catalog(locations: list[StoreLocation]) -> None:
                     "Магнит: обход точки %s не завершён", location.external_id
                 )
                 continue
-            if not items or not complete:
+            if not items or (not complete and not preview):
                 logger.warning(
                     "Магнит: неполный каталог точки %s", location.external_id
                 )
                 continue
 
             async with AsyncSessionLocal() as db:
+                if preview:
+                    await _save_offers(db, location, items, [], is_catalog=True)
+                    await _save_catalog_state(
+                        db, location.city_id, location.store_id, "partial"
+                    )
+                    await db.commit()
+                    logger.info(
+                        "Первые товары города %s сохранены: %s",
+                        location.city_id,
+                        len(items),
+                    )
+                    return
                 await db.execute(
                     update(ProductOffer)
                     .where(
@@ -250,27 +271,39 @@ async def _refresh_city_catalog(locations: list[StoreLocation]) -> None:
             )
             return
 
-    async with AsyncSessionLocal() as db:
-        await _save_catalog_state(db, first.city_id, first.store_id, "failed")
-        await db.commit()
+    if not preview:
+        async with AsyncSessionLocal() as db:
+            await _save_catalog_state(db, first.city_id, first.store_id, "failed")
+            await db.commit()
 
 
-async def update_catalog(*, city_id: int | None = None) -> None:
-    """Обновляет один новый город или каталоги всех выбранных городов."""
+async def update_catalog(*, city_id: int | None = None, preview: bool = False) -> None:
+    """Обновляет выбранные каталоги или сохраняет первые товары для всех городов."""
     cities = {city_id} if city_id is not None else await _catalog_cities()
     by_city = {}
     for location in await _active_locations():
-        if location.city_id in cities:
+        if preview or location.city_id in cities:
             by_city.setdefault(location.city_id, []).append(location)
-    for locations in by_city.values():
+    ordered_ids = sorted(by_city, key=lambda candidate: candidate not in cities)
+    for current_city_id in ordered_ids:
+        locations = by_city[current_city_id]
+        if preview and _paused_until and utc_now() < _paused_until:
+            await asyncio.sleep((_paused_until - utc_now()).total_seconds())
         async with _source_lock:
-            if city_id is not None:
+            if preview or city_id is not None:
                 async with AsyncSessionLocal() as db:
                     state = await db.get(
-                        CityCatalogState, (city_id, locations[0].store_id)
+                        CityCatalogState, (current_city_id, locations[0].store_id)
                     )
                     if state is not None and state.last_success_at is not None:
-                        return
+                        continue
+                    has_preview = state is not None and state.status == "partial"
+                if preview and has_preview:
+                    continue
+                if not has_preview:
+                    await _refresh_city_catalog(locations, preview=True)
+                if preview:
+                    continue
             await _refresh_city_catalog(locations)
 
 
