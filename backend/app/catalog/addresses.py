@@ -3,6 +3,17 @@
 import re
 
 
+STREET_PART = re.compile(
+    r"(?:^|\s)(?:ул|улица|пер|переулок|проспект|пр-кт|пр-т|ш|шоссе|наб|набережная|"
+    r"б-р|бульвар|пл|площадь|проезд|аллея|тупик|тракт|линия)(?:\.|\s|$)",
+    re.IGNORECASE,
+)
+LOCALITY_PART = re.compile(
+    r"^(?:город|г|район|р-н|микрорайон|мкр|поселок|посёлок|пос|пгт|п|село|с|деревня|д)\.?\s+(?!\d)",
+    re.IGNORECASE,
+)
+
+
 def address_city(name: str) -> str:
     """Убирает обозначение города при сопоставлении с адресом."""
     name = re.sub(r"^(город|г\.?)\s+", "", name.casefold().replace("ё", "е"))
@@ -31,17 +42,13 @@ def street_address(address: str, city: str, region: str) -> str:
     region_name = region_key(region)
     for index, part in enumerate(parts[:-1]):
         if address_city(part) == city_key:
-            return ", ".join(parts[index + 1 :])
+            parts = parts[index + 1 :]
+            break
         if index == 0 and region_key(part) == region_name:
             continue
         # Город может идти после обрезанного названия региона или района.
-        if not re.search(
-            r"\b(ул|улица|пер|переулок|проспект|пр-кт|шоссе|д|дом|зд|здание|корп)\b",
-            part,
-            re.IGNORECASE,
-        ):
-            continue
-        break
+        if STREET_PART.search(part):
+            break
 
     # Старые записи иногда начинались с одного обрезанного обозначения.
     while len(parts) > 1 and (
@@ -49,4 +56,10 @@ def street_address(address: str, city: str, region: str) -> str:
         or parts[0].casefold().rstrip(".") in {"обл", "респ", "ао", "г"}
     ):
         parts.pop(0)
+    # Район нужен как ориентир только у адресов без отдельной улицы.
+    for index, part in enumerate(parts):
+        if STREET_PART.search(part):
+            if index and all(LOCALITY_PART.match(prefix) for prefix in parts[:index]):
+                parts = parts[index:]
+            break
     return ", ".join(parts) or address.strip()
