@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion"
-import { useEffect, useLayoutEffect, useRef } from "react"
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
 import MagnitLogo from "../../assets/magnit.svg?react"
@@ -62,7 +62,7 @@ export default function NotificationsButton() {
 }
 
 // Показывает историю уведомлений при открытии её маршрута.
-export function NotificationsSheet({ open }: { open: boolean }) {
+export function NotificationsSheet({ open, covered, overlay }: { open: boolean, covered: boolean, overlay?: ReactNode }) {
   const { user } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
@@ -118,6 +118,8 @@ export function NotificationsSheet({ open }: { open: boolean }) {
         onOpenChange={changeOpen}
         title="Уведомления"
         size="tall"
+        covered={covered}
+        overlay={overlay}
         footer={
           <AnimatePresence initial={false}>
             {userId !== undefined && !loading && !failed && hasUnread && (

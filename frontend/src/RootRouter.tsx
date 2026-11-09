@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
-import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useMatch } from "react-router-dom"
+import { BrowserRouter, matchPath, Navigate, Outlet, Route, Routes, useLocation, useMatch } from "react-router-dom"
+import { Dialog, Modal, ModalOverlay } from "react-aria-components"
 import { useLayoutEffect, useRef, useState, type FocusEvent } from "react"
 import Loading from "./components/Loading/Loading"
 import { NotificationsSheet } from "./components/Notifications/NotificationsButton"
@@ -16,6 +17,8 @@ import styles from "./RootRouter.module.css"
 import { useDelayedLoading } from "./hooks/useDelayedLoading"
 
 type ProductBackgroundState = { backgroundLocation?: ReturnType<typeof useLocation> }
+
+const MotionModalOverlay = motion.create(ModalOverlay)
 
 // При открытии уведомлений по прямой ссылке оставляет каталог под шторкой.
 function pageUnderNotifications(location: ReturnType<typeof useLocation>) {
@@ -85,9 +88,9 @@ function RoutedViews() {
   const [overlayPresent, setOverlayPresent] = useState(false)
   const backgroundLocation = (location.state as ProductBackgroundState | null)?.backgroundLocation
   const isProductOverlay = useMatch("/products/:productId") !== null
-  const isNotificationsRoute = useMatch("/notifications") !== null
   const pageLocation = isProductOverlay ? backgroundLocation : location
-  const routeLocation = pageLocation?.pathname === "/notifications" ? pageUnderNotifications(pageLocation) : pageLocation
+  const notificationsLocation = pageLocation && matchPath("/notifications", pageLocation.pathname) ? pageLocation : undefined
+  const routeLocation = notificationsLocation ? pageUnderNotifications(notificationsLocation) : pageLocation
   const backgroundInert = isProductOverlay || overlayPresent
 
   // Сохраняет блокировку фона до завершения анимации закрытия.
@@ -104,11 +107,39 @@ function RoutedViews() {
   // Разблокирует фон и возвращает фокус после выхода карточки.
   function restoreFocusAfterProduct() {
     setOverlayPresent(false)
+    // Вложенный диалог сам возвращает фокус в уведомления.
+    if (notificationsLocation) return
     // Ждёт снятия inert перед восстановлением фокуса.
     requestAnimationFrame(function focusPreviousControl() {
       openerRef.current?.focus({ preventScroll: true })
     })
   }
+
+  const productLayer = (
+    <AnimatePresence onExitComplete={restoreFocusAfterProduct}>
+      {isProductOverlay && (
+        <MotionModalOverlay
+          key={location.pathname}
+          isOpen
+          isKeyboardDismissDisabled
+          className={styles.productOverlay}
+          data-product-overlay="true"
+          initial={{ y: reduceMotion ? 0 : "100%" }}
+          animate={{ y: 0 }}
+          exit={{ y: reduceMotion ? 0 : "100%" }}
+          transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <Modal>
+            <Dialog aria-label="Карточка товара" className={styles.productDialog}>
+              <Routes location={location}>
+                <Route path="/products/:productId" element={<ProductPage />} />
+              </Routes>
+            </Dialog>
+          </Modal>
+        </MotionModalOverlay>
+      )}
+    </AnimatePresence>
+  )
 
   return (
     <>
@@ -124,24 +155,12 @@ function RoutedViews() {
           </Routes>
         )}
       </div>
-      <NotificationsSheet open={isNotificationsRoute} />
-      <AnimatePresence onExitComplete={restoreFocusAfterProduct}>
-        {isProductOverlay && (
-          <motion.div
-            key={location.pathname}
-            className={styles.productOverlay}
-            data-product-overlay="true"
-            initial={{ y: reduceMotion ? 0 : "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: reduceMotion ? 0 : "100%" }}
-            transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <Routes location={location}>
-              <Route path="/products/:productId" element={<ProductPage />} />
-            </Routes>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <NotificationsSheet
+        open={Boolean(notificationsLocation)}
+        covered={Boolean(notificationsLocation) && backgroundInert}
+        overlay={notificationsLocation ? productLayer : undefined}
+      />
+      {!notificationsLocation && productLayer}
     </>
   )
 }

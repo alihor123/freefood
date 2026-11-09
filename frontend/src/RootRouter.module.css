@@ -21,3 +21,7 @@
   background: var(--surface, #fff);
   will-change: transform;
 }
+
+.productDialog:focus {
+  outline: none;
+}

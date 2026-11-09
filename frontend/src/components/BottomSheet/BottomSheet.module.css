@@ -10,6 +10,10 @@
   backdrop-filter: blur(2px);
 }
 
+.covered {
+  z-index: 4;
+}
+
 .modal {
   width: 100%;
 }
