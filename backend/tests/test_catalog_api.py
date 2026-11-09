@@ -143,11 +143,7 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert unknown["current_price"] is None
     assert unknown["discount_percent"] is None
     assert unknown["in_stock"] is None
-    assert len(unknown["offers"]) == 24
-    assert all(
-        offer["in_stock"] is None and offer["last_checked"] is None
-        for offer in unknown["offers"]
-    )
+    assert unknown["offers"] == []
     assert unknown["checked_locations"] == 0
     assert unknown["total_locations"] == 24
 
@@ -208,6 +204,7 @@ def test_catalog_uses_best_available_discount_and_counts_known_addresses(
                 in_stock=True,
                 last_checked=now - timedelta(days=2),
             ),
+            "867039": dict(current_price_kopecks=1000, last_checked=now),
         },
     )
     card = client.get(f"/api/products/{product_id}").json()
@@ -219,18 +216,12 @@ def test_catalog_uses_best_available_discount_and_counts_known_addresses(
     assert card["previous_price"] == "209.5"
     assert card["checked_locations"] == 4
     assert card["total_locations"] == 24
-    assert len(card["offers"]) == 24
-    assert len({row["location_id"] for row in card["offers"]}) == 24
-    assert [(row["address"], row["in_stock"]) for row in card["offers"][:4]] == [
+    assert [(row["address"], row["in_stock"]) for row in card["offers"]] == [
         ("ул. Уральская, 7", True),
         ("ул. Энгельса, 1", True),
         ("ул. Пионерская, 70", True),
         ("ул. Светлая, 67", False),
     ]
-    assert all(row["in_stock"] is None for row in card["offers"][4:])
-    stale = next(row for row in card["offers"] if row["address"] == "ул. Доронина, 19")
-    assert stale["current_price"] is None
-    assert stale["last_checked"] is None
 
     products = client.get("/api/products", params={"min_discount_percent": 40}).json()
     assert products["total"] == 1

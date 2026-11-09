@@ -8,6 +8,7 @@ import { useNotifications } from "../../contexts/NotificationsContext"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import { formatRelativeTime } from "../../services/relativeTime"
 import BottomSheet from "../BottomSheet/BottomSheet"
+import BottomLoader from "../Loading/BottomLoader"
 import type { Notification } from "./notifications.api"
 import styles from "./NotificationsButton.module.css"
 
@@ -140,9 +141,9 @@ export default function NotificationsButton() {
                       <ChevronIcon className={styles.icon} aria-hidden="true" />
                     </Link>
               })}
-              {hasMore && <div ref={sentinelRef} className={styles.loadMoreState} role="status">
-                {showLoadingMore && "Загружаем…"}
-                {loadMoreFailed && "Не удалось загрузить следующие уведомления"}
+              {hasMore && <div ref={sentinelRef} className={styles.loadMoreState}>
+                {showLoadingMore && <BottomLoader />}
+                {loadMoreFailed && <span role="status">Не удалось загрузить следующие уведомления</span>}
               </div>}
             </div>)}
       </BottomSheet>

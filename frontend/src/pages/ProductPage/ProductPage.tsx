@@ -174,7 +174,7 @@ export default function ProductPage() {
             <div className={styles.section} role="region" aria-label="Наличие и цены">
               <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
               <div className={styles.coverage}>Актуальные данные по {product.checked_locations} из {product.total_locations} точек</div>
-              {product.offers.length > 0 ? product.offers.map((offer) => (
+              {product.offers.map((offer) => (
                 <div className={styles.offer} key={offer.location_id}>
                   <div className={styles.offerDetails}>
                     <div className={styles.offerAddress}>{offer.address}</div>
@@ -184,10 +184,10 @@ export default function ProductPage() {
                   </div>
                   <span className={styles.offerStock} data-available={offer.in_stock === true}>
                     {offer.in_stock === true && <span className={styles.availabilityDot} />}
-                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Нет данных"}
+                    {offer.in_stock === true ? "В наличии" : "Нет в наличии"}
                   </span>
                 </div>
-              )) : <div className={styles.noOffers}>Нет активных точек магазина.</div>}
+              ))}
             </div>
 
           </div>
