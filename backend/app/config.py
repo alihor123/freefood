@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     JWT_COOKIE_SAMESITE: str = "lax"
 
     DEV_MODE: bool = False
+    # Временный вход без Telegram под общим тестовым пользователем.
+    TEST_LOGIN_ENABLED: bool = False
     TELEGRAM_INIT_DATA_TTL_SECONDS: int = 86_400
     TELEGRAM_CLOCK_SKEW_SECONDS: int = 30
 

@@ -193,12 +193,23 @@ export class Api {
   // Начинает вход по подписанным данным Telegram и получает cookies сессии.
   static async loginWithTelegram() {
     const initData = getTelegramInitData()
-    if (!initData) Api.requireTelegramLogin()
+    if (!initData) return Api.loginAsTestUser()
     try {
       await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {}, false, false)
       Api.sessionVersion += 1
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) Api.requireTelegramLogin()
+      throw error
+    }
+  }
+
+  // Временный вход без Telegram, сервер отвечает 404, пока он выключен.
+  private static async loginAsTestUser() {
+    try {
+      await Api.fetchPost("/api/auth/test-login", {}, {}, false, false)
+      Api.sessionVersion += 1
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) Api.requireTelegramLogin()
       throw error
     }
   }

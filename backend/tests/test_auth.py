@@ -837,3 +837,28 @@ def test_cleanup_removes_expired_and_revoked_sessions_without_retention(
         ).status_code
         == 200
     )
+
+
+def test_test_login_is_disabled_by_default(client):
+    assert client.post("/api/auth/test-login").status_code == 404
+
+
+def test_test_login_uses_one_shared_test_user(client, monkeypatch):
+    monkeypatch.setattr(settings, "TEST_LOGIN_ENABLED", True)
+
+    first = client.post("/api/auth/test-login")
+    second = client.post("/api/auth/test-login", headers={"X-Device-Id": str(uuid4())})
+
+    assert first.status_code == second.status_code == 200
+    assert "set-cookie" in first.headers
+    users = [
+        client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {response.json()['access_token']}"},
+        ).json()
+        for response in (first, second)
+    ]
+    assert users[0]["id"] == users[1]["id"]
+    assert users[0]["telegram_id"] == 0
+    assert users[0]["first_name"] == "Тестовый"
+    assert users[0]["telegram_notifications_enabled"] is False

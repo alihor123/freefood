@@ -213,6 +213,36 @@ async def login_with_telegram(
     return await create_or_update_session(user, device_id, db)
 
 
+# Telegram не выдаёт ID 0, поэтому тестовый пользователь не совпадёт с настоящим.
+TEST_USER_TELEGRAM_ID = 0
+
+
+async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
+    """Создаёт сессию общего тестового пользователя для входа без Telegram."""
+    user = await db.scalar(
+        select(User).where(User.telegram_id == TEST_USER_TELEGRAM_ID)
+    )
+    if user is None:
+        user = User(
+            telegram_id=TEST_USER_TELEGRAM_ID,
+            first_name="Тестовый",
+            last_name="пользователь",
+            telegram_notifications_enabled=False,
+        )
+        db.add(user)
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            # Другой первый вход мог успеть создать эту запись.
+            user = await db.scalar(
+                select(User).where(User.telegram_id == TEST_USER_TELEGRAM_ID)
+            )
+            if user is None:
+                raise
+    return await create_or_update_session(user, device_id, db)
+
+
 async def create_or_update_session(
     user: User,
     device_id: str,

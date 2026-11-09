@@ -11,13 +11,24 @@ from app.auth.schemas import (
     UserSettingsUpdate,
     UserDTO,
 )
-from app.auth.service import login_with_telegram, refresh_tokens
+from app.auth.service import login_test_user, login_with_telegram, refresh_tokens
 from app.auth.tokens import security
 from app.config import settings
 from app.database import get_db
 
 
 auth_router = APIRouter(prefix="/auth", tags=["Auth"])
+
+
+def _set_auth_cookies(tokens: AccessRefreshDTO, response: Response) -> None:
+    security.set_access_cookies(
+        tokens.access_token, response, max_age=settings.JWT_ACCESS_TTL_MINUTES * 60
+    )
+    security.set_refresh_cookies(
+        tokens.refresh_token,
+        response,
+        max_age=settings.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60,
+    )
 
 
 @auth_router.post("/telegram", response_model=AccessRefreshDTO)
@@ -29,14 +40,21 @@ async def telegram_auth(
 ) -> AccessRefreshDTO:
     """Проверяет initData и создаёт или обновляет сессию устройства."""
     tokens = await login_with_telegram(body.init_data, str(x_device_id), db)
-    security.set_access_cookies(
-        tokens.access_token, response, max_age=settings.JWT_ACCESS_TTL_MINUTES * 60
-    )
-    security.set_refresh_cookies(
-        tokens.refresh_token,
-        response,
-        max_age=settings.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60,
-    )
+    _set_auth_cookies(tokens, response)
+    return tokens
+
+
+@auth_router.post("/test-login", response_model=AccessRefreshDTO)
+async def test_login(
+    response: Response,
+    x_device_id: UUID = Header(),
+    db: AsyncSession = Depends(get_db),
+) -> AccessRefreshDTO:
+    """Временный вход без Telegram, доступен только с TEST_LOGIN_ENABLED."""
+    if not settings.TEST_LOGIN_ENABLED:
+        raise HTTPException(status_code=404, detail="Not Found")
+    tokens = await login_test_user(str(x_device_id), db)
+    _set_auth_cookies(tokens, response)
     return tokens
 
 
@@ -49,14 +67,7 @@ async def refresh(
     """Обновляет пару по JSON-токену или refresh cookie."""
     token = await security.get_refresh_token_from_request(request)
     tokens = await refresh_tokens(token, db)
-    security.set_access_cookies(
-        tokens.access_token, response, max_age=settings.JWT_ACCESS_TTL_MINUTES * 60
-    )
-    security.set_refresh_cookies(
-        tokens.refresh_token,
-        response,
-        max_age=settings.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60,
-    )
+    _set_auth_cookies(tokens, response)
     return tokens
 
 
