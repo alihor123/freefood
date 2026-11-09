@@ -98,8 +98,8 @@ def test_pending_notification_is_sent(client, notification, run_sender):
     assert requests[0]["chat_id"] == 123456789
     assert requests[0]["parse_mode"] == "HTML"
     assert requests[0]["text"] == (
-        "Скидка 35% в Магнит\n<b>Тёмный ШОКОЛАД 70%</b>\n"
-        "ул. Энгельса, 1 — 129,99 ₽, −35%"
+        "🔥 Скидка 35% в магазине «Магнит»\n<b>Тёмный ШОКОЛАД 70%</b>\n\n"
+        "<blockquote>ул. Энгельса, 1\n<b>−35%</b> · 129,99 ₽</blockquote>"
     )
     assert _stored(client).status == "sent"
     assert run_sender() == []
@@ -248,6 +248,54 @@ def test_message_escapes_html_and_links_product():
         "Скидка 50% в Магнит\n<b>Сыр &lt;Российский&gt; &amp; Ко</b>\n"
         '<a href="https://magnit.ru/product/1?shopCode=2&amp;x=1">Открыть товар</a>'
     )
+
+
+def test_product_offer_addresses_use_separate_quotes():
+    item = Notification(
+        product_name="Сыр <Российский>",
+        store_name="Магнит",
+        discount_percent=Decimal("35"),
+        offers=[
+            {
+                "address": "ул. Первая, 1",
+                "price_kopecks": 12999,
+                "discount_percent": "35",
+            },
+            {
+                "address": "ТЦ <Город> & Ко",
+                "price_kopecks": 14999,
+                "discount_percent": "25",
+            },
+        ],
+    )
+
+    assert sender.format_message(item, "https://example.com/product").split("\n\n") == [
+        "🔥 Скидка 35% в магазине «Магнит»\n<b>Сыр &lt;Российский&gt;</b>",
+        "<blockquote>ул. Первая, 1\n<b>−35%</b> · 129,99 ₽</blockquote>",
+        "<blockquote>ТЦ &lt;Город&gt; &amp; Ко\n<b>−25%</b> · 149,99 ₽</blockquote>",
+        '<a href="https://example.com/product">Открыть товар</a>',
+    ]
+
+
+def test_product_offer_message_reserves_space_for_hidden_addresses_and_link():
+    item = Notification(
+        product_name="Сыр",
+        store_name="Магнит",
+        discount_percent=Decimal("35"),
+        offers=[
+            {"address": "А" * 250, "price_kopecks": 12999, "discount_percent": "35"}
+            for _ in range(30)
+        ],
+    )
+
+    text = sender.format_message(item, "https://example.com/product")
+    quoted_count = text.count("<blockquote>")
+
+    assert 0 < quoted_count < len(item.offers)
+    assert text.count("</blockquote>") == quoted_count
+    assert f"Остальные адреса в приложении ({len(item.offers) - quoted_count})" in text
+    assert text.endswith('<a href="https://example.com/product">Открыть товар</a>')
+    assert sender._visible_text_length(text) <= sender.TELEGRAM_MESSAGE_LIMIT
 
 
 @pytest.fixture

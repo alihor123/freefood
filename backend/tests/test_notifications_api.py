@@ -164,3 +164,58 @@ def test_history_cursor_pages_all_rows_with_stable_ties_and_owner_scope(client, 
     assert client.get(
         f"/api/notifications?before_id={pending_id}", headers=owner
     ).status_code == 404
+
+
+def test_read_all_marks_unloaded_sent_history_of_current_user(client, login):
+    assert client.patch("/api/notifications/read-all").status_code == 401
+    owner = login(123456789)
+    other_user = login(987654321)
+    created_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
+
+    async def add_notifications():
+        async with AsyncSessionLocal() as db:
+            users = dict((await db.execute(select(User.telegram_id, User.id))).all())
+            rows = [
+                Notification(
+                    user_id=users[telegram_id],
+                    product_name=name,
+                    store_name="Магнит",
+                    discount_percent=Decimal("20"),
+                    status=status,
+                    created_at=created_at,
+                    read_at=read_at,
+                )
+                for telegram_id, name, status, read_at in (
+                    (123456789, "Старое", "sent", None),
+                    (123456789, "Уже прочитано", "sent", created_at),
+                    (123456789, "Ожидающее", "pending", None),
+                    (987654321, "Чужое", "sent", None),
+                )
+            ]
+            db.add_all(rows)
+            await db.commit()
+
+    client.portal.call(add_notifications)
+    first = client.get("/api/notifications?limit=1", headers=owner)
+    assert first.json()[0]["read_at"] is not None
+    assert first.headers["X-Has-Older-Unread"] == "1"
+
+    response = client.patch("/api/notifications/read-all", headers=owner)
+    assert response.status_code == 200
+    assert client.patch("/api/notifications/read-all", headers=owner).status_code == 200
+    after = client.get("/api/notifications", headers=owner)
+    assert after.headers["X-Has-Older-Unread"] == "0"
+    assert [item["read_at"] for item in after.json()] == [
+        first.json()[0]["read_at"],
+        response.json()["read_at"],
+    ]
+    foreign = client.get("/api/notifications", headers=other_user)
+    assert foreign.json()[0]["read_at"] is None
+
+    async def pending_read_at():
+        async with AsyncSessionLocal() as db:
+            return await db.scalar(
+                select(Notification.read_at).where(Notification.status == "pending")
+            )
+
+    assert client.portal.call(pending_read_at) is None

@@ -10,6 +10,7 @@ type BottomSheetProps = {
   onOpenChange: (open: boolean) => void
   title: string
   children: ReactNode
+  footer?: ReactNode
   size?: "tall"
 }
 
@@ -21,7 +22,7 @@ export default function BottomSheet({ open, ...props }: BottomSheetProps) {
 }
 
 // Рисует лист и обрабатывает его жесты закрытия.
-function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheetProps, "open">) {
+function AnimatedSheet({ onOpenChange, title, children, footer, size }: Omit<BottomSheetProps, "open">) {
   const prefersReducedMotion = useReducedMotion()
   const isPresent = useIsPresent()
   const closing = useRef(false)
@@ -98,6 +99,7 @@ function AnimatedSheet({ onOpenChange, title, children, size }: Omit<BottomSheet
               </Button>
             </div>
             <div className={styles.body}>{children}</div>
+            {footer}
           </Dialog>
         </motion.div>
       </Modal>

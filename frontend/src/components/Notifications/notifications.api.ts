@@ -28,7 +28,9 @@ export async function getNotifications(signal: AbortSignal, beforeId?: number) {
     const query = new URLSearchParams({ limit: String(NOTIFICATIONS_PAGE_SIZE) })
     if (beforeId !== undefined) query.set("before_id", String(beforeId))
     const response = await Api.fetchGet(`/api/notifications?${query}`, {}, false, true, signal)
-    return await parseApiResponse(response, z.array(notificationSchema))
+    const hasOlderUnread = response.headers.get("X-Has-Older-Unread") === "1"
+    const items = await parseApiResponse(response, z.array(notificationSchema))
+    return { items, hasOlderUnread }
   } catch (error) {
     throwApiResponseError(error)
   }
@@ -38,6 +40,16 @@ export async function getNotifications(signal: AbortSignal, beforeId?: number) {
 export async function markNotificationRead(id: number) {
   try {
     const response = await Api.fetchPatch(`/api/notifications/${id}/read`, {})
+    return await parseApiResponse(response, markNotificationReadSchema)
+  } catch (error) {
+    throwApiResponseError(error)
+  }
+}
+
+// Сохраняет отметку о прочтении всей истории.
+export async function markAllNotificationsRead() {
+  try {
+    const response = await Api.fetchPatch("/api/notifications/read-all", {})
     return await parseApiResponse(response, markNotificationReadSchema)
   } catch (error) {
     throwApiResponseError(error)

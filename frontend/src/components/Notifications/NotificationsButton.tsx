@@ -1,3 +1,4 @@
+import { AnimatePresence, motion } from "framer-motion"
 import { useEffect, useRef, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
@@ -6,19 +7,14 @@ import { useAuth } from "../../contexts/AuthContext"
 import { useNotifications } from "../../contexts/NotificationsContext"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import { formatRelativeTime } from "../../services/relativeTime"
-import { categoryIcons } from "../../services/categoryIcons"
 import BottomSheet from "../BottomSheet/BottomSheet"
 import type { Notification } from "./notifications.api"
 import styles from "./NotificationsButton.module.css"
 
 const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 })
 
-// Показывает цену и описание уведомления о скидке.
+// Показывает фото и цену товара из уведомления.
 function NotificationContent({ notification }: { notification: Notification }) {
-  const categoryImage = notification.category_name ? categoryIcons[notification.category_name] : undefined
-  const thumbnail = notification.is_category
-    ? categoryImage ?? notification.image_url
-    : notification.image_url ?? categoryImage
   const previousPrice = notification.previous_price_kopecks
   const hasPreviousPrice = previousPrice !== null
     && notification.price_kopecks !== null
@@ -27,7 +23,7 @@ function NotificationContent({ notification }: { notification: Notification }) {
   return (
     <>
       <span className={styles.thumbnail}>
-        {thumbnail && <img src={thumbnail} alt="" />}
+        {notification.image_url && <img src={notification.image_url} alt="" />}
       </span>
       <span className={styles.details}>
         <span className={styles.title}>{notification.product_name}</span>
@@ -51,7 +47,10 @@ export default function NotificationsButton() {
   const { user } = useAuth()
   const location = useLocation()
   const [open, setOpen] = useState(false)
-  const { items, loading, failed, loadingMore, hasMore, loadMoreFailed, reload, loadNextPage, markRead } = useNotifications()
+  const {
+    items, loading, failed, loadingMore, hasMore, loadMoreFailed, hasUnread,
+    readingAll, reload, loadNextPage, markRead, markAllRead
+  } = useNotifications()
   const showLoading = useDelayedLoading(loading)
   const showLoadingMore = useDelayedLoading(loadingMore)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
@@ -73,6 +72,11 @@ export default function NotificationsButton() {
     void markRead(id)
   }
 
+  // Отмечает всю историю прочитанной, включая ещё не загруженные страницы.
+  function readAllNotifications() {
+    void markAllRead()
+  }
+
   // Подгружает следующую страницу при приближении к концу области прокрутки.
   useEffect(function observeNotificationHistory() {
     const sentinel = sentinelRef.current
@@ -86,10 +90,32 @@ export default function NotificationsButton() {
 
   return (
     <>
-      <button type="button" className={`${styles.button} ${userId !== undefined && items.some((item) => item.read_at === null) ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
+      <button type="button" className={`${styles.button} ${userId !== undefined && hasUnread ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
         <span className={`${styles.icon} ${styles.bellIcon}`} aria-hidden="true" />
       </button>
-      <BottomSheet open={open} onOpenChange={setOpen} title="Уведомления" size="tall">
+      <BottomSheet
+        open={open}
+        onOpenChange={setOpen}
+        title="Уведомления"
+        size="tall"
+        footer={
+          <AnimatePresence initial={false}>
+            {userId !== undefined && !loading && !failed && hasUnread && (
+              <motion.div
+                className={styles.footer}
+                initial={{ opacity: 0, y: 4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 4 }}
+                transition={{ duration: 0.05 }}
+              >
+                <button type="button" className={styles.readAllButton} disabled={readingAll} onClick={readAllNotifications}>
+                  Прочитать все
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        }
+      >
         {userId === undefined && <div className={styles.state}>Откройте приложение через Telegram, чтобы увидеть уведомления</div>}
         {userId !== undefined && loading && showLoading && items.length === 0 && <div className={styles.state} role="status">Загружаем уведомления…</div>}
         {userId !== undefined && !loading && failed && items.length === 0 && <div className={styles.state}>Не удалось загрузить уведомления</div>}

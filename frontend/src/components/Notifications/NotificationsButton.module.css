@@ -172,3 +172,26 @@
   width: 16px;
   height: 16px;
 }
+
+.footer {
+  display: flex;
+  height: 50px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+}
+
+.readAllButton {
+  border: 0;
+  background: transparent;
+  color: var(--text-accent);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.readAllButton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

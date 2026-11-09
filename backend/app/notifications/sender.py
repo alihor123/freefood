@@ -94,22 +94,46 @@ def _visible_text_length(text: str) -> int:
 
 def format_message(notification: Notification, product_url: str | None) -> str:
     """Текст сообщения в HTML-разметке Telegram."""
-    lines = [
-        f"Скидка {_percent_label(notification.discount_percent)}% "
-        f"в {html.escape(notification.store_name)}",
-        f"<b>{html.escape(notification.product_name)}</b>",
-    ]
+    discount = _percent_label(notification.discount_percent)
+    store_name = html.escape(notification.store_name)
+    product_name = html.escape(notification.product_name)
+    link = (
+        f'<a href="{html.escape(product_url)}">Открыть товар</a>'
+        if product_url
+        else None
+    )
     if notification.offers:
-        for offer in notification.offers:
-            lines.append(
-                f"{html.escape(offer['address'])} — "
-                f"{_price_label(offer['price_kopecks'])} ₽, "
-                f"−{_percent_label(offer['discount_percent'])}%"
+        blocks = [
+            f"🔥 Скидка {discount}% в магазине «{store_name}»\n<b>{product_name}</b>"
+        ]
+        count = len(notification.offers)
+        for index, offer in enumerate(notification.offers, start=1):
+            block = (
+                f"<blockquote>{html.escape(offer['address'])}\n"
+                f"<b>−{_percent_label(offer['discount_percent'])}%</b> · "
+                f"{_price_label(offer['price_kopecks'])} ₽</blockquote>"
             )
-    elif notification.price_kopecks is not None:
+            hidden = count - index
+            candidate = [*blocks, block]
+            if hidden:
+                candidate.append(f"Остальные адреса в приложении ({hidden})")
+            if link:
+                candidate.append(link)
+            if _visible_text_length("\n\n".join(candidate)) > TELEGRAM_MESSAGE_LIMIT:
+                break
+            blocks.append(block)
+        hidden = count - (len(blocks) - 1)
+        if hidden:
+            blocks.append(f"Остальные адреса в приложении ({hidden})")
+        if link:
+            blocks.append(link)
+        return "\n\n".join(blocks)
+
+    lines = [f"Скидка {discount}% в {store_name}", f"<b>{product_name}</b>"]
+    if notification.price_kopecks is not None:
         lines.append(f"Цена {_price_label(notification.price_kopecks)} ₽")
-    if product_url:
-        lines.append(f'<a href="{html.escape(product_url)}">Открыть товар</a>')
+    if link:
+        lines.append(link)
     return "\n".join(lines)
 
 

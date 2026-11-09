@@ -1,8 +1,11 @@
 """История уведомлений текущего пользователя."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
@@ -16,37 +19,34 @@ from app.tracking.models import TrackingRule
 notifications_router = APIRouter(prefix="/notifications", tags=["Уведомления"])
 
 
+def _older_than(created_at: datetime, notification_id: int) -> ColumnElement[bool]:
+    """Сравнивает уведомления в порядке курсора истории."""
+    return or_(
+        Notification.created_at < created_at,
+        and_(Notification.created_at == created_at, Notification.id < notification_id),
+    )
+
+
 @notifications_router.get("", response_model=list[NotificationRead])
 async def list_notifications(
+    response: Response,
     limit: int = Query(default=30, ge=1, le=100),
     before_id: int | None = Query(default=None, gt=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[NotificationRead]:
     """Возвращает страницу отправленных уведомлений текущего пользователя."""
-    cursor_created_at = None
+    filters = [Notification.user_id == user.id, Notification.status == "sent"]
     if before_id is not None:
         cursor_created_at = await db.scalar(
             select(Notification.created_at).where(
                 Notification.id == before_id,
-                Notification.user_id == user.id,
-                Notification.status == "sent",
+                *filters,
             )
         )
         if cursor_created_at is None:
             raise HTTPException(status_code=404, detail="Уведомление не найдено")
-
-    filters = [Notification.user_id == user.id, Notification.status == "sent"]
-    if before_id is not None:
-        filters.append(
-            or_(
-                Notification.created_at < cursor_created_at,
-                and_(
-                    Notification.created_at == cursor_created_at,
-                    Notification.id < before_id,
-                ),
-            )
-        )
+        filters.append(_older_than(cursor_created_at, before_id))
     rows = await db.execute(
         select(Notification, Product.image_url, Category.name, TrackingRule.category_id)
         .outerjoin(Product, Product.id == Notification.product_id)
@@ -56,7 +56,7 @@ async def list_notifications(
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit)
     )
-    return [
+    notifications = [
         NotificationRead(
             id=notification.id,
             product_id=notification.product_id,
@@ -73,6 +73,42 @@ async def list_notifications(
         )
         for notification, image_url, category_name, category_id in rows
     ]
+    has_older_unread = False
+    if len(notifications) == limit:
+        oldest = notifications[-1]
+        has_older_unread = bool(
+            await db.scalar(
+                select(Notification.id)
+                .where(
+                    *filters,
+                    _older_than(oldest.created_at, oldest.id),
+                    Notification.read_at.is_(None),
+                )
+                .limit(1)
+            )
+        )
+    response.headers["X-Has-Older-Unread"] = "1" if has_older_unread else "0"
+    return notifications
+
+
+@notifications_router.patch("/read-all", response_model=NotificationReadAt)
+async def mark_all_notifications_read(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> NotificationReadAt:
+    """Отмечает прочитанной всю отправленную историю текущего пользователя."""
+    read_at = utc_now()
+    await db.execute(
+        update(Notification)
+        .where(
+            Notification.user_id == user.id,
+            Notification.status == "sent",
+            Notification.read_at.is_(None),
+        )
+        .values(read_at=read_at)
+    )
+    await db.commit()
+    return NotificationReadAt(read_at=read_at)
 
 
 @notifications_router.patch(
