@@ -63,18 +63,16 @@ function RoutedViews() {
   const location = useLocation()
   const reduceMotion = useReducedMotion()
   const openerRef = useRef<HTMLElement | null>(null)
-  const productOverlayRef = useRef<HTMLDivElement>(null)
   const [overlayPresent, setOverlayPresent] = useState(false)
   const backgroundLocation = (location.state as ProductBackgroundState | null)?.backgroundLocation
   const isProductOverlay = useMatch("/products/:productId") !== null
   const routeLocation = isProductOverlay ? backgroundLocation : location
   const backgroundInert = isProductOverlay || overlayPresent
 
-  // Блокирует фон и переводит фокус в карточку при её открытии.
-  useLayoutEffect(function focusOpenedProduct() {
+  // Сохраняет блокировку фона до завершения анимации закрытия.
+  useLayoutEffect(function keepBackgroundInert() {
     if (!isProductOverlay) return
     setOverlayPresent(true)
-    productOverlayRef.current?.querySelector<HTMLElement>("button[aria-label='Назад'], [role='heading']")?.focus({ preventScroll: true })
   }, [isProductOverlay, location.pathname])
 
   // Запоминает последний элемент с фокусом на фоновом экране.
@@ -109,7 +107,6 @@ function RoutedViews() {
         {isProductOverlay && (
           <motion.div
             key={location.pathname}
-            ref={productOverlayRef}
             className={styles.productOverlay}
             data-product-overlay="true"
             initial={{ y: reduceMotion ? 0 : "100%" }}

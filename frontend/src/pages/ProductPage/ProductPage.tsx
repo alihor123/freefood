@@ -110,7 +110,7 @@ export default function ProductPage() {
         <button className={styles.back} type="button" onClick={goBack} aria-label="Назад">
           <ChevronDownIcon aria-hidden="true" />
         </button>
-        <div className={styles.headerTitle} role="heading" aria-level={1} tabIndex={-1}>Товар</div>
+        <div className={styles.headerTitle} role="heading" aria-level={1}>Товар</div>
       </header>
       <div className={styles.scrollArea}>
         {status === "loading" && showLoading && (
