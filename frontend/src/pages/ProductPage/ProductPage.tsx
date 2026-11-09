@@ -173,24 +173,21 @@ export default function ProductPage() {
 
             <div className={styles.section} role="region" aria-label="Наличие и цены">
               <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
-              <div className={styles.coverage}>Проверены {product.checked_locations} из {product.total_locations} точек</div>
+              <div className={styles.coverage}>Актуальные данные по {product.checked_locations} из {product.total_locations} точек</div>
               {product.offers.length > 0 ? product.offers.map((offer) => (
                 <div className={styles.offer} key={offer.location_id}>
                   <div className={styles.offerDetails}>
                     <div className={styles.offerAddress}>{offer.address}</div>
-                    <div className={`${styles.offerPrice} ${styles.copyable}`}>{formatPrice(offer.current_price)}</div>
+                    {offer.in_stock === true && offer.current_price !== null && (
+                      <div className={`${styles.offerPrice} ${styles.copyable}`}>{formatPrice(offer.current_price)}</div>
+                    )}
                   </div>
                   <span className={styles.offerStock} data-available={offer.in_stock === true}>
                     {offer.in_stock === true && <span className={styles.availabilityDot} />}
-                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}
+                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Нет данных"}
                   </span>
                 </div>
-              )) : <div className={styles.noOffers}>Пока нет данных по точкам. Для остальных адресов наличие неизвестно.</div>}
-              {product.checked_locations > 0 && product.checked_locations < product.total_locations && (
-                <div className={styles.coverageHint}>
-                  Проверена только часть магазинов. Товар может быть в наличии и по другим адресам.
-                </div>
-              )}
+              )) : <div className={styles.noOffers}>Нет активных точек магазина.</div>}
             </div>
 
           </div>

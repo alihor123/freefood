@@ -159,8 +159,7 @@
 
 .checked,
 .category,
-.coverage,
-.coverageHint {
+.coverage {
   color: var(--text-muted, #737b88);
   font-size: 13px;
 }

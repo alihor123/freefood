@@ -319,27 +319,36 @@ async def get_product(product_id: int, db: AsyncSession) -> ProductDetail:
     rows = (
         await db.execute(select(*observations).order_by(*_offer_order(observations)))
     ).all()
-    total_locations = await db.scalar(
-        select(func.count(StoreLocation.id)).where(
-            StoreLocation.store_id == product.store_id, StoreLocation.is_active
+    locations = (
+        await db.execute(
+            select(StoreLocation.id, StoreLocation.address)
+            .where(StoreLocation.store_id == product.store_id, StoreLocation.is_active)
+            .order_by(StoreLocation.id)
         )
+    ).all()
+    checked_ids = {offer.location_id for offer in rows}
+    offers = [
+        ProductOfferRead(
+            location_id=offer.location_id,
+            address=offer.address,
+            current_price=kopecks_to_rubles(offer.current_price_kopecks),
+            discount_percent=offer.discount_percent,
+            in_stock=offer.in_stock,
+            last_checked=offer.last_checked,
+        )
+        for offer in rows
+    ]
+    offers.extend(
+        ProductOfferRead(location_id=location_id, address=address)
+        for location_id, address in locations
+        if location_id not in checked_ids
     )
     return ProductDetail(
         **_catalog_summary(product, rows[0] if rows else None).model_dump(),
         description=product.description,
         catalog_location_id=product.catalog_location_id,
         catalog_location_address=location.address if location else None,
-        offers=[
-            ProductOfferRead(
-                location_id=offer.location_id,
-                address=offer.address,
-                current_price=kopecks_to_rubles(offer.current_price_kopecks),
-                discount_percent=offer.discount_percent,
-                in_stock=offer.in_stock,
-                last_checked=offer.last_checked,
-            )
-            for offer in rows
-        ],
-        checked_locations=len(rows),
-        total_locations=total_locations,
+        offers=offers,
+        checked_locations=len(checked_ids),
+        total_locations=len(locations),
     )
