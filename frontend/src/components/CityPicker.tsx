@@ -64,7 +64,7 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
             <button key={item.id} type="button" className={styles.city} disabled={saving}
               aria-pressed={city?.id === item.id} onClick={() => void chooseCity(item.id)}>
               <span>{item.name}</span>
-              {item.name !== item.region && <span className={styles.region}>{item.region}</span>}
+              <span className={styles.region}>{item.region}</span>
             </button>
           ))}
         </div> : <div className={styles.state}>Город не найден</div>}
