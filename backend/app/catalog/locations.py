@@ -4,14 +4,15 @@ import argparse
 import asyncio
 import csv
 import json
-import re
 from pathlib import Path
 
 from sqlalchemy import select
 
 from app.catalog.adapters import magnit
+from app.catalog.addresses import address_city, region_key, street_address
 from app.catalog.models import Store, StoreLocation
 from app.cities.models import City
+from app.cities.regions import full_region_name
 from app.database import AsyncSessionLocal, engine
 
 
@@ -42,49 +43,19 @@ def _read_city_directory(path: Path | None) -> dict:
                 if fias_id and (row["city"] or row["region"]):
                     cities[fias_id] = {
                         "name": row["city"] or row["region"],
-                        "region": row["region_with_type"]
-                        if "region_with_type" in row
-                        else f"{row['region']} {row['region_type']}".strip(),
+                        "region": full_region_name(
+                            row.get("region_with_type")
+                            or f"{row['region']} {row['region_type']}"
+                        ),
                     }
     cities.update(PILOT_CITIES)
     return cities
 
 
-def _region_key(region: str) -> str:
-    """Приводит полные и сокращённые подписи одного региона к общему виду."""
-    region = region.casefold().replace("ё", "е").split(" - ")[0]
-    return " ".join(
-        re.findall(
-            r"[^\W\d_]+(?:-[^\W\d_]+)*",
-            re.sub(r"\b(область|обл|республика|респ|край|город|г)\b", "", region),
-        )
-    )
-
-
-def _address_city(name: str) -> str:
-    """Убирает обозначение города из его названия в адресе."""
-    name = re.sub(r"^(город|г\.?)(?:\s+)", "", name.casefold().replace("ё", "е"))
-    return re.sub(r"\s+(город|г\.?)$", "", name).strip()
-
-
-def _display_address(address: str, city_name: str, region: str) -> str:
-    """Оставляет населённый пункт и адрес точки для показа пользователю."""
-    parts = [part.strip() for part in address.split(",") if part.strip()]
-    if parts and parts[0].isdigit():
-        parts = parts[1:]
-    city_key = _address_city(city_name)
-    for index, part in enumerate(parts):
-        if _address_city(part) == city_key:
-            return ", ".join([city_name, *parts[index + 1 :]])
-    if parts and _region_key(parts[0]) == _region_key(region):
-        parts = parts[1:]
-    return ", ".join(parts) or city_name
-
-
 def _match_cities(points: list[dict], directory: dict) -> list[tuple[dict, str]]:
     """При неизвестном ФИАС сверяет название города и регион из адреса."""
     addresses = {
-        (_region_key(city["region"]), _address_city(city["name"])): fias
+        (region_key(city["region"]), address_city(city["name"])): fias
         for fias, city in directory.items()
     }
     matched = []
@@ -94,9 +65,9 @@ def _match_cities(points: list[dict], directory: dict) -> list[tuple[dict, str]]
             matched.append((item, fias))
             continue
         parts = [part.strip() for part in item["address"].split(",")]
-        region = _region_key(parts[0])
+        region = region_key(parts[0])
         for part in parts[:3]:
-            candidate = addresses.get((region, _address_city(part)))
+            candidate = addresses.get((region, address_city(part)))
             if candidate is not None:
                 matched.append((item, candidate))
                 break
@@ -168,9 +139,17 @@ async def import_locations(
         for fias_id, city_fields in city_directory.items():
             city = cities.get(fias_id)
             if city is None:
-                city = City(fias_id=fias_id, **city_fields)
+                city = City(
+                    fias_id=fias_id,
+                    **{
+                        **city_fields,
+                        "region": full_region_name(city_fields["region"]),
+                    },
+                )
                 cities[fias_id] = city
                 db.add(city)
+            else:
+                city.region = full_region_name(city_fields["region"])
         await db.flush()
 
         added = 0
@@ -185,7 +164,7 @@ async def import_locations(
             city = cities[fias_id]
             address = item["address"]
             location.city_id = city.id
-            location.address = _display_address(address, city.name, city.region)
+            location.address = street_address(address, city.name, city.region)
             location.latitude = item["coordinates"]["latitude"]
             location.longitude = item["coordinates"]["longitude"]
         await db.commit()
