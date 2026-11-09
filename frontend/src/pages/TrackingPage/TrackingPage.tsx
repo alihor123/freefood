@@ -1,41 +1,19 @@
 import { useState } from "react"
-import { useToast } from "../../contexts/ToastContext"
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
 import PageHeader from "../../components/PageHeader/PageHeader"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
-import { updateTracking, type TrackingRule } from "./tracking.api"
+import type { TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
 import { categoryIcons } from "../../services/categoryIcons"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 
 // Показывает список правил отслеживания и позволяет менять их состояние.
 export default function TrackingPage() {
-  const { rules, isLoading, hasError, applyRule } = useTrackingState()
+  const { rules, isLoading, hasError, updatingRuleIds, toggleRule } = useTrackingState()
   const showLoading = useDelayedLoading(isLoading)
   const [editingRule, setEditingRule] = useState<TrackingRule | undefined>()
   const [isEditorOpen, setIsEditorOpen] = useState(false)
-  const [updatingRuleIds, setUpdatingRuleIds] = useState<Set<number>>(() => new Set())
-  const { showToast } = useToast()
-
-  // Включает или отключает правило и обновляет общий список.
-  async function toggleRule(rule: TrackingRule) {
-    if (updatingRuleIds.has(rule.id)) return
-    const nextState = !rule.is_active
-    setUpdatingRuleIds((current) => new Set(current).add(rule.id))
-    try {
-      const updatedRule = await updateTracking(rule.id, { is_active: nextState })
-      applyRule(updatedRule)
-    } catch (error) {
-      showToast({ message: error instanceof Error ? error.message : "Не удалось изменить отслеживание", type: "error" })
-    } finally {
-      setUpdatingRuleIds((current) => {
-        const next = new Set(current)
-        next.delete(rule.id)
-        return next
-      })
-    }
-  }
 
   // Открывает редактор выбранного правила.
   function edit(rule: TrackingRule) {
@@ -82,20 +60,21 @@ export default function TrackingPage() {
               const product = rule.product
               const category = rule.category
               const isProduct = rule.product_id !== null
+              const updating = updatingRuleIds.has(rule.id)
               const categoryIcon = !isProduct && category?.name ? categoryIcons[category.name] : undefined
               return (
                 <div className={styles.card} key={rule.id}>
                   {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : categoryIcon && <img className={`${styles.image} ${styles.categoryImage}`} src={categoryIcon} alt="" />}
-                  <button className={styles.cardContent} type="button" onClick={() => edit(rule)}>
+                  <button className={styles.cardContent} type="button" disabled={updating} onClick={() => edit(rule)}>
                     <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
                     <span className={styles.targetMeta}>{isProduct ? "Товар" : "Категория"} · скидка от {rule.min_discount_percent}%</span>
                   </button>
-                  <button className={styles.editButton} type="button" aria-label={`Изменить отслеживание: ${product?.name ?? category?.name ?? "Категория"}`} onClick={() => edit(rule)}>
+                  <button className={styles.editButton} type="button" disabled={updating} aria-label={`Изменить отслеживание: ${product?.name ?? category?.name ?? "Категория"}`} onClick={() => edit(rule)}>
                     <ChevronRightIcon className={styles.chevron} aria-hidden="true" />
                   </button>
                   <label className={styles.switch}>
                     <span className={styles.srOnly}>Отслеживание включено</span>
-                    <input type="checkbox" checked={rule.is_active} disabled={updatingRuleIds.has(rule.id)} onChange={() => void toggleRule(rule)} />
+                    <input type="checkbox" checked={rule.is_active} disabled={updating} onChange={() => void toggleRule(rule)} />
                     <span className={styles.switchTrack} aria-hidden="true" />
                   </label>
                 </div>

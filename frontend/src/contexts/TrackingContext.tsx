@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useAuth } from "./AuthContext"
-import { loadTracking, type TrackingRule } from "../pages/TrackingPage/tracking.api"
+import { useToast } from "./ToastContext"
+import { loadTracking, updateTracking, type TrackingRule } from "../pages/TrackingPage/tracking.api"
 
 type TrackingStateValue = {
   rules: TrackingRule[]
@@ -8,6 +9,8 @@ type TrackingStateValue = {
   hasError: boolean
   trackedProductIds: Set<number>
   productRules: Map<number, TrackingRule>
+  updatingRuleIds: Set<number>
+  toggleRule: (rule: TrackingRule) => Promise<void>
   applyRule: (rule: TrackingRule) => void
   removeRule: (id: number) => void
 }
@@ -16,10 +19,14 @@ const TrackingStateContext = createContext<TrackingStateValue | null>(null)
 
 // Предоставляет общие правила отслеживания страницам приложения.
 export function TrackingStateProvider({ children }: { children: ReactNode }) {
-  const { status } = useAuth()
+  const { status, user } = useAuth()
+  const userId = user?.id
+  const { showToast } = useToast()
   const [rules, setRules] = useState<TrackingRule[]>([])
   const [isLoading, setIsLoading] = useState(false)
   const [hasError, setHasError] = useState(false)
+  const [updatingRuleIds, setUpdatingRuleIds] = useState(() => new Set<number>())
+  const pendingToggles = useRef(new Map<number, TrackingRule>())
   const request = useRef<Promise<void> | null>(null)
   const generation = useRef(0)
 
@@ -64,6 +71,30 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
       : [...current, rule])
   }
 
+  // Меняет состояние правила сразу и откатывает его при ошибке сохранения.
+  async function toggleRule(rule: TrackingRule) {
+    if (status !== "authenticated" || pendingToggles.current.has(rule.id)) return
+
+    pendingToggles.current.set(rule.id, rule)
+    setUpdatingRuleIds(new Set(pendingToggles.current.keys()))
+    const is_active = !rule.is_active
+    applyRule({ ...rule, is_active })
+
+    try {
+      const updatedRule = await updateTracking(rule.id, { is_active })
+      if (pendingToggles.current.get(rule.id) === rule) applyRule(updatedRule)
+    } catch (error) {
+      if (pendingToggles.current.get(rule.id) !== rule) return
+      applyRule(rule)
+      showToast({ message: error instanceof Error ? error.message : "Не удалось изменить отслеживание", type: "error" })
+    } finally {
+      if (pendingToggles.current.get(rule.id) === rule) {
+        pendingToggles.current.delete(rule.id)
+        setUpdatingRuleIds(new Set(pendingToggles.current.keys()))
+      }
+    }
+  }
+
   // Удаляет правило и делает устаревший ответ загрузки неактуальным.
   function removeRule(id: number) {
     generation.current += 1
@@ -76,13 +107,17 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
   useEffect(function loadRulesForSession() {
     generation.current += 1
     request.current = null
+    if (pendingToggles.current.size > 0) {
+      pendingToggles.current.clear()
+      setUpdatingRuleIds(new Set())
+    }
     if (status === "authenticated") void refreshTrackedProducts()
     else {
       setIsLoading(false)
       setRules([])
       setHasError(false)
     }
-  }, [refreshTrackedProducts, status])
+  }, [refreshTrackedProducts, status, userId])
 
   // Строит быстрые индексы отслеживаемых товаров.
   const { trackedProductIds, productRules } = useMemo(function indexTrackedProducts() {
@@ -97,7 +132,7 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
   }, [rules])
 
   return (
-    <TrackingStateContext.Provider value={{ rules, isLoading, hasError, trackedProductIds, productRules, applyRule, removeRule }}>
+    <TrackingStateContext.Provider value={{ rules, isLoading, hasError, trackedProductIds, productRules, updatingRuleIds, toggleRule, applyRule, removeRule }}>
       {children}
     </TrackingStateContext.Provider>
   )

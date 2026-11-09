@@ -34,7 +34,8 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
   const [isSaving, setIsSaving] = useState(false)
   const { showToast } = useToast()
   const { user } = useAuth()
-  const { applyRule, removeRule } = useTrackingState()
+  const { applyRule, removeRule, updatingRuleIds } = useTrackingState()
+  const isUpdating = isSaving || (rule !== undefined && updatingRuleIds.has(rule.id))
 
   // Заполняет форму при открытии по текущему правилу или значениям по умолчанию.
   useEffect(function resetTrackingFormOnOpen() {
@@ -47,7 +48,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
   // Сохраняет новое правило или обновлённые настройки.
   async function save() {
     const target = targets[selectedIndex]
-    if (!target || isSaving) return
+    if (!target || isUpdating) return
     setIsSaving(true)
     try {
       const savedRule = rule
@@ -73,7 +74,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
 
   // Удаляет текущее правило отслеживания.
   async function remove() {
-    if (!rule || isSaving) return
+    if (!rule || isUpdating) return
     setIsSaving(true)
     try {
       await deleteTracking(rule.id)
@@ -139,10 +140,10 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
         )}
         <DiscountSlider value={threshold} onChange={setThreshold} min={1} label="Скидка от" />
         <div className={styles.telegramHint}>Уведомления о скидках придут в Telegram</div>
-        <button className={styles.primaryButton} type="button" disabled={isSaving || targets.length === 0} onClick={() => void save()}>
+        <button className={styles.primaryButton} type="button" disabled={isUpdating || targets.length === 0} onClick={() => void save()}>
           {isSaving ? "Сохраняем…" : "Сохранить"}
         </button>
-        {rule && <button className={styles.deleteButton} type="button" disabled={isSaving} onClick={() => void remove()}>Удалить отслеживание</button>}
+        {rule && <button className={styles.deleteButton} type="button" disabled={isUpdating} onClick={() => void remove()}>Удалить отслеживание</button>}
       </div>
     </BottomSheet>
   )

@@ -2,9 +2,6 @@ import { useState } from "react"
 import PageHeader from "../../components/PageHeader/PageHeader"
 import { useToast } from "../../contexts/ToastContext"
 import { useAuth } from "../../contexts/AuthContext"
-import { authUserSchema } from "../../services/authSchema"
-import { Api } from "../../services/api"
-import { parseApiResponse } from "../../services/response"
 import LocationIcon from "../../assets/icons/location.svg?react"
 import styles from "./ProfilePage.module.css"
 
@@ -30,28 +27,11 @@ function Avatar({ url, initials }: AvatarProps) {
 
 // Показывает профиль и настройки уведомлений пользователя.
 export default function ProfilePage() {
-  const { user, updateUser, avatarUrl } = useAuth()
+  const { user, avatarUrl, savingNotifications, toggleNotifications } = useAuth()
   const { showToast } = useToast()
-  const [saving, setSaving] = useState(false)
   if (!user) return null
   const displayName = [user.first_name, user.last_name].filter(Boolean).join(" ")
   const initials = `${user.first_name[0] ?? ""}${user.last_name?.[0] ?? ""}`.toUpperCase()
-
-  // Сохраняет настройку на сервере и обновляет общий профиль.
-  async function toggleNotifications() {
-    if (!user || saving) return
-    setSaving(true)
-    try {
-      const response = await Api.fetchPatch("/api/auth/me", {
-        telegram_notifications_enabled: !user.telegram_notifications_enabled
-      })
-      updateUser(await parseApiResponse(response, authUserSchema))
-    } catch {
-      showToast({ type: "error", message: "Не удалось сохранить настройку" })
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <div className={styles.page}>
@@ -87,7 +67,7 @@ export default function ProfilePage() {
             role="switch"
             aria-checked={user.telegram_notifications_enabled}
             aria-label="Уведомления в Telegram"
-            disabled={saving}
+            disabled={savingNotifications}
             onClick={() => void toggleNotifications()}
           >
             <span className={styles.switchThumb} />

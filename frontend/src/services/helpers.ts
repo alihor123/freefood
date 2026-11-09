@@ -31,6 +31,7 @@ type TelegramWebApp = {
 declare global {
   interface Window {
     Telegram?: { WebApp?: TelegramWebApp }
+    telegramLaunchInitData?: string | null
   }
 }
 
@@ -39,16 +40,6 @@ function webApp() {
   return window.Telegram?.WebApp
 }
 const browserTestMode = import.meta.env.DEV && import.meta.env.VITE_BROWSER_TEST_MODE === "true"
-
-// Запоминаем параметры запуска, пока SDK или роутер не изменили адрес.
-const launchInitData = (function getLaunchInitData() {
-  try {
-    return new URLSearchParams(window.location.hash.slice(1)).get("tgWebAppData") ?? undefined
-  }
-  catch {
-    return undefined
-  }
-})()
 
 const launchSource = new URLSearchParams(window.location.search).get("src") ?? undefined
 
@@ -59,7 +50,7 @@ export function getLaunchSource() {
 
 // Возвращает данные авторизации Telegram или тестовое значение браузера.
 export function getTelegramInitData(): string | undefined {
-  const genuineInitData = webApp()?.initData || launchInitData
+  const genuineInitData = webApp()?.initData || window.telegramLaunchInitData
   if (genuineInitData) return genuineInitData
   if (browserTestMode) return import.meta.env.VITE_TEST_INIT_DATA || undefined
   return undefined

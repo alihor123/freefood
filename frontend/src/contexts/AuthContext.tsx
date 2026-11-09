@@ -16,7 +16,8 @@ type AuthState = {
 type AuthContextValue = AuthState & {
   // Адрес загруженного аватара, null пока фото нет или оно не загрузилось.
   avatarUrl: string | null
-  updateUser: (user: AuthUser) => void
+  savingNotifications: boolean
+  toggleNotifications: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -70,6 +71,8 @@ async function loadAuthRequest(): Promise<AuthState> {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState(loadingState)
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
+  const [savingNotifications, setSavingNotifications] = useState(false)
+  const notificationsRequest = useRef(false)
   const stateRef = useRef(state)
   const requestInProgress = useRef(false)
   const retryTimer = useRef<number | null>(null)
@@ -124,6 +127,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next: AuthState = { status: "authenticated", user, error: null }
     stateRef.current = next
     setState(next)
+  }
+
+  // Переключает уведомления сразу и возвращает прежнее значение при ошибке.
+  async function toggleNotifications() {
+    const { user } = stateRef.current
+    if (!user || notificationsRequest.current) return
+
+    notificationsRequest.current = true
+    setSavingNotifications(true)
+    const enabled = !user.telegram_notifications_enabled
+    updateUser({ ...user, telegram_notifications_enabled: enabled })
+
+    try {
+      const response = await Api.fetchPatch("/api/auth/me", { telegram_notifications_enabled: enabled })
+      const updatedUser = await parseApiResponse(response, authUserSchema)
+      if (stateRef.current.user?.id === user.id) updateUser(updatedUser)
+    } catch {
+      const current = stateRef.current.user
+      if (current?.id === user.id) {
+        updateUser({ ...current, telegram_notifications_enabled: user.telegram_notifications_enabled })
+      }
+      showToast({ type: "error", message: "Не удалось сохранить настройку" })
+    } finally {
+      notificationsRequest.current = false
+      setSavingNotifications(false)
+    }
   }
 
   const userId = state.user?.id
@@ -186,7 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [runAuth])
 
-  return <AuthContext.Provider value={{ ...state, avatarUrl, updateUser }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ ...state, avatarUrl, savingNotifications, toggleNotifications }}>{children}</AuthContext.Provider>
 }
 
 // Возвращает текущую сессию и действия авторизации.
