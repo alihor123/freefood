@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation, useMatch } from "react-router-dom"
 import { useLayoutEffect, useRef, useState, type FocusEvent } from "react"
 import Loading from "./components/Loading/Loading"
+import { NotificationsSheet } from "./components/Notifications/NotificationsButton"
 import { useAuth } from "./contexts/AuthContext"
 import { CatalogProvider } from "./contexts/CatalogContext"
 import { CityProvider, useCity } from "./contexts/CityContext"
@@ -15,6 +16,12 @@ import styles from "./RootRouter.module.css"
 import { useDelayedLoading } from "./hooks/useDelayedLoading"
 
 type ProductBackgroundState = { backgroundLocation?: ReturnType<typeof useLocation> }
+
+// При открытии уведомлений по прямой ссылке оставляет каталог под шторкой.
+function pageUnderNotifications(location: ReturnType<typeof useLocation>) {
+  return (location.state as ProductBackgroundState | null)?.backgroundLocation
+    ?? { ...location, pathname: "/" }
+}
 
 // Показывает состояние входа или открывает доступ к маршрутам.
 function AuthGate() {
@@ -78,7 +85,9 @@ function RoutedViews() {
   const [overlayPresent, setOverlayPresent] = useState(false)
   const backgroundLocation = (location.state as ProductBackgroundState | null)?.backgroundLocation
   const isProductOverlay = useMatch("/products/:productId") !== null
-  const routeLocation = isProductOverlay ? backgroundLocation : location
+  const isNotificationsRoute = useMatch("/notifications") !== null
+  const pageLocation = isProductOverlay ? backgroundLocation : location
+  const routeLocation = pageLocation?.pathname === "/notifications" ? pageUnderNotifications(pageLocation) : pageLocation
   const backgroundInert = isProductOverlay || overlayPresent
 
   // Сохраняет блокировку фона до завершения анимации закрытия.
@@ -115,6 +124,7 @@ function RoutedViews() {
           </Routes>
         )}
       </div>
+      <NotificationsSheet open={isNotificationsRoute} />
       <AnimatePresence onExitComplete={restoreFocusAfterProduct}>
         {isProductOverlay && (
           <motion.div

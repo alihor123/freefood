@@ -96,8 +96,8 @@ def test_pending_notification_is_sent(client, notification, run_sender):
     assert requests[0]["chat_id"] == 123456789
     assert requests[0]["parse_mode"] == "HTML"
     assert requests[0]["text"] == (
-        "🔥 Скидка 35% в магазине «Магнит»\n<b>Тёмный ШОКОЛАД 70%</b>\n\n"
-        "<blockquote>ул. Энгельса, 1\n<b>−35%</b> · 129,99 ₽</blockquote>"
+        "🔥 Скидка 35%\n<b>Тёмный ШОКОЛАД 70%</b>\n\n"
+        "Откройте приложение, чтобы посмотреть подробности"
     )
     assert _stored(client).status == "sent"
     assert run_sender() == []
@@ -233,67 +233,16 @@ def test_retry_schedule():
     ]
 
 
-def test_message_escapes_html_and_links_product():
+def test_message_escapes_product_name():
     item = Notification(
         product_name="Сыр <Российский> & Ко",
-        store_name="Магнит",
-        price_kopecks=None,
         discount_percent=Decimal("50.00"),
     )
-    text = sender.format_message(item, "https://magnit.ru/product/1?shopCode=2&x=1")
 
-    assert text == (
-        "Скидка 50% в Магнит\n<b>Сыр &lt;Российский&gt; &amp; Ко</b>\n"
-        '<a href="https://magnit.ru/product/1?shopCode=2&amp;x=1">Открыть товар</a>'
+    assert sender.format_message(item) == (
+        "🔥 Скидка 50%\n<b>Сыр &lt;Российский&gt; &amp; Ко</b>\n\n"
+        "Откройте приложение, чтобы посмотреть подробности"
     )
-
-
-def test_product_offer_addresses_use_separate_quotes():
-    item = Notification(
-        product_name="Сыр <Российский>",
-        store_name="Магнит",
-        discount_percent=Decimal("35"),
-        offers=[
-            {
-                "address": "ул. Первая, 1",
-                "price_kopecks": 12999,
-                "discount_percent": "35",
-            },
-            {
-                "address": "ТЦ <Город> & Ко",
-                "price_kopecks": 14999,
-                "discount_percent": "25",
-            },
-        ],
-    )
-
-    assert sender.format_message(item, "https://example.com/product").split("\n\n") == [
-        "🔥 Скидка 35% в магазине «Магнит»\n<b>Сыр &lt;Российский&gt;</b>",
-        "<blockquote>ул. Первая, 1\n<b>−35%</b> · 129,99 ₽</blockquote>",
-        "<blockquote>ТЦ &lt;Город&gt; &amp; Ко\n<b>−25%</b> · 149,99 ₽</blockquote>",
-        '<a href="https://example.com/product">Открыть товар</a>',
-    ]
-
-
-def test_product_offer_message_reserves_space_for_hidden_addresses_and_link():
-    item = Notification(
-        product_name="Сыр",
-        store_name="Магнит",
-        discount_percent=Decimal("35"),
-        offers=[
-            {"address": "А" * 250, "price_kopecks": 12999, "discount_percent": "35"}
-            for _ in range(30)
-        ],
-    )
-
-    text = sender.format_message(item, "https://example.com/product")
-    quoted_count = text.count("<blockquote>")
-
-    assert 0 < quoted_count < len(item.offers)
-    assert text.count("</blockquote>") == quoted_count
-    assert f"Остальные адреса в приложении ({len(item.offers) - quoted_count})" in text
-    assert text.endswith('<a href="https://example.com/product">Открыть товар</a>')
-    assert sender._visible_text_length(text) <= sender.TELEGRAM_MESSAGE_LIMIT
 
 
 @pytest.fixture
@@ -359,9 +308,8 @@ def test_category_events_are_sent_as_one_message(
 
     assert len(requests) == 1
     assert requests[0]["text"] == (
-        "🔥 Новые скидки в магазине «Магнит»\n<b>Сладости</b> — 2 товара\n\n"
-        "<blockquote>Конфеты_ассорти\n<b>−40%</b> · 250,00 ₽</blockquote>\n\n"
-        "<blockquote>Тёмный ШОКОЛАД 70%\n<b>−35%</b> · 129,99 ₽</blockquote>"
+        "🔥 Скидки в категории <b>Сладости</b>\n\n"
+        "Откройте приложение, чтобы посмотреть подробности"
     )
     assert _statuses(client) == ["sent", "sent"]
     assert run_sender() == []
@@ -375,62 +323,29 @@ def test_category_message_failure_applies_to_all_events(
     assert _statuses(client) == ["pending", "pending"]
 
 
-def test_category_message_includes_all_items_that_fit():
-    items = [
-        Notification(
-            product_name=f"Товар {index}",
-            store_name="Магнит",
-            price_kopecks=10000,
-            discount_percent=Decimal(10 + index),
-            offers=[
-                {"price_kopecks": 10000, "discount_percent": str(10 + index)},
-                {"price_kopecks": 12000, "discount_percent": "10"},
-            ],
-        )
-        for index in range(12)
-    ]
-    blocks = sender.format_category_message("Сладости <&>", "Магнит", items).split(
-        "\n\n"
-    )
+def test_single_category_match_uses_category_message(
+    client, category_notifications, run_sender
+):
+    async def cancel_last_event():
+        async with AsyncSessionLocal() as db:
+            notification = await db.scalar(select(Notification).order_by(Notification.id.desc()))
+            notification.status = "cancelled"
+            await db.commit()
 
-    assert blocks[0] == (
-        "🔥 Новые скидки в магазине «Магнит»\n"
-        "<b>Сладости &lt;&amp;&gt;</b> — 12 товаров"
-    )
-    assert blocks[1] == "<blockquote>Товар 11\n<b>−21%</b> · от 100,00 ₽</blockquote>"
-    assert len(blocks) == 1 + len(items)
-    assert all(f"Товар {index}" in "\n\n".join(blocks) for index in range(12))
+    client.portal.call(cancel_last_event)
+    requests = run_sender()
+
+    assert len(requests) == 1
+    assert requests[0]["text"] == sender.format_category_message("Сладости")
 
 
-def test_category_message_reserves_suffix_within_telegram_limit():
-    items = [
-        Notification(
-            product_name="А" * 3900,
-            store_name="Магнит",
-            price_kopecks=10000,
-            discount_percent=Decimal(50),
-        ),
-        Notification(
-            product_name="Б" * 3900,
-            store_name="Магнит",
-            price_kopecks=10000,
-            discount_percent=Decimal(40),
-        ),
-    ]
-
-    text = sender.format_category_message("Сладости", "Магнит", items)
-    blocks = text.split("\n\n")
-
-    assert len(blocks) == 3
-    assert blocks[-1] == "И ещё 1 товар — в приложении"
-    assert "А" * 3900 in blocks[1]
-    assert "Б" * 3900 not in text
-    assert sender._visible_text_length(text) <= sender.TELEGRAM_MESSAGE_LIMIT
+def test_category_message_escapes_category_name():
+    assert "<b>Сладости &lt;&amp;&gt;</b>" in sender.format_category_message("Сладости <&>")
 
 
 def test_message_has_mini_app_button(client, notification, run_sender, monkeypatch):
     monkeypatch.setattr(
-        sender.settings, "TELEGRAM_MINI_APP_URL", "https://freefood.example/"
+        sender.settings, "TELEGRAM_MINI_APP_URL", "https://freefood.example/?source=bot#app"
     )
     requests = run_sender()
 
@@ -439,7 +354,7 @@ def test_message_has_mini_app_button(client, notification, run_sender, monkeypat
             [
                 {
                     "text": "Открыть Продукты Даром",
-                    "web_app": {"url": "https://freefood.example/"},
+                    "web_app": {"url": "https://freefood.example/notifications?source=bot#app"},
                 }
             ]
         ]

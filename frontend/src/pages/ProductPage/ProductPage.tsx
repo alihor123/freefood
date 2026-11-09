@@ -29,7 +29,7 @@ function formatUpdatedAt(value: string | null) {
 
 // Проверяет, что путь возврата ведёт на допустимую страницу приложения.
 function isSafeReturnPath(path: string | undefined) {
-  return path === "/" || path === "/tracking" || path === "/profile"
+  return path === "/" || path === "/tracking" || path === "/profile" || path === "/notifications"
 }
 
 // Загружает сведения о товаре и показывает карточку с отслеживанием.

@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion"
-import { useEffect, useRef, useState } from "react"
-import { Link, useLocation } from "react-router-dom"
+import { useEffect, useLayoutEffect, useRef } from "react"
+import { Link, useLocation, useNavigate } from "react-router-dom"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
 import MagnitLogo from "../../assets/magnit.svg?react"
 import { useAuth } from "../../contexts/AuthContext"
@@ -43,11 +43,29 @@ function NotificationContent({ notification }: { notification: Notification }) {
   )
 }
 
-// Открывает список уведомлений и показывает его текущее состояние.
+// Открывает уведомления поверх текущей вкладки.
 export default function NotificationsButton() {
+  const { hasUnread } = useNotifications()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // Сохраняет вкладку для возврата после закрытия шторки.
+  function openNotifications() {
+    navigate("/notifications", { state: { backgroundLocation: location } })
+  }
+
+  return (
+    <button type="button" className={`${styles.button} ${hasUnread ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
+      <span className={`${styles.icon} ${styles.bellIcon}`} aria-hidden="true" />
+    </button>
+  )
+}
+
+// Показывает историю уведомлений при открытии её маршрута.
+export function NotificationsSheet({ open }: { open: boolean }) {
   const { user } = useAuth()
   const location = useLocation()
-  const [open, setOpen] = useState(false)
+  const navigate = useNavigate()
   const {
     items, loading, failed, loadingMore, hasMore, loadMoreFailed, hasUnread,
     readingAll, reload, loadNextPage, markRead, markAllRead
@@ -57,15 +75,20 @@ export default function NotificationsButton() {
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const userId = user?.id
 
-  // Открывает окно и обновляет историю уведомлений.
-  function openNotifications() {
-    setOpen(true)
-    if (userId !== undefined) void reload()
+  // Обновляет историю при открытии, до показа пустого списка.
+  useLayoutEffect(function loadNotificationsOnRouteOpen() {
+    if (open && userId !== undefined) void reload()
+  }, [open, reload, userId])
+
+  // Возвращает вкладку, а при входе из бота открывает каталог.
+  function closeNotifications() {
+    if (location.state?.backgroundLocation) navigate(-1)
+    else navigate("/", { replace: true })
   }
 
-  // Закрывает окно после перехода к товару.
-  function closeNotifications() {
-    setOpen(false)
+  // Закрывает шторку по запросу компонента.
+  function changeOpen(isOpen: boolean) {
+    if (!isOpen) closeNotifications()
   }
 
   // Отмечает уведомление прочитанным без задержки перехода.
@@ -90,13 +113,9 @@ export default function NotificationsButton() {
   }, [hasMore, loadMoreFailed, loadNextPage, loading, loadingMore, open, items.length])
 
   return (
-    <>
-      <button type="button" className={`${styles.button} ${userId !== undefined && hasUnread ? styles.hasNotifications : ""}`} aria-label="Уведомления" onClick={openNotifications}>
-        <span className={`${styles.icon} ${styles.bellIcon}`} aria-hidden="true" />
-      </button>
       <BottomSheet
         open={open}
-        onOpenChange={setOpen}
+        onOpenChange={changeOpen}
         title="Уведомления"
         size="tall"
         footer={
@@ -133,10 +152,7 @@ export default function NotificationsButton() {
                       <NotificationContent notification={item} />
                     </button>
                   : <Link key={item.id} className={className} to={`/products/${item.product_id}`}
-                      state={{ returnTo: location.pathname, backgroundLocation: location }} onClick={() => {
-                        readNotification(item.id)
-                        closeNotifications()
-                      }}>
+                      state={{ returnTo: "/notifications", backgroundLocation: location }} onClick={() => readNotification(item.id)}>
                       <NotificationContent notification={item} />
                       <ChevronIcon className={styles.icon} aria-hidden="true" />
                     </Link>
@@ -147,6 +163,5 @@ export default function NotificationsButton() {
               </div>}
             </div>)}
       </BottomSheet>
-    </>
   )
 }

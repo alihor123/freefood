@@ -10,18 +10,17 @@
 import asyncio
 import html
 import logging
-import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from sqlalchemy import and_, or_, select, update
 
 from app.auth.models import User
 from app.catalog.models import Category, Product, ProductOffer, StoreLocation
-from app.catalog.service import kopecks_to_rubles
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
 from app.notifications.models import Notification
@@ -40,7 +39,6 @@ BATCH_SIZE = 100
 # Telegram разрешает боту около 30 сообщений в секунду.
 SEND_DELAY_SECONDS = 0.05
 CLAIM_TIMEOUT = timedelta(minutes=5)
-TELEGRAM_MESSAGE_LIMIT = 4096
 
 
 class TemporaryError(Exception):
@@ -71,116 +69,26 @@ def next_attempt_at(created_at: datetime, now: datetime) -> datetime:
     return attempt_at
 
 
-def _price_label(kopecks: int) -> str:
-    return f"{kopecks_to_rubles(kopecks):.2f}".replace(".", ",")
-
-
 def _percent_label(percent: Decimal | str) -> str:
     return f"{Decimal(percent).normalize():f}"
 
 
-def _products_word(count: int) -> str:
-    if count % 10 == 1 and count % 100 != 11:
-        return "товар"
-    if count % 10 in (2, 3, 4) and count % 100 not in (12, 13, 14):
-        return "товара"
-    return "товаров"
-
-
-def _visible_text_length(text: str) -> int:
-    visible = html.unescape(re.sub(r"<[^>]*>", "", text))
-    return len(visible.encode("utf-16-le")) // 2
-
-
-def format_message(notification: Notification, product_url: str | None) -> str:
+def format_message(notification: Notification) -> str:
     """Текст сообщения в HTML-разметке Telegram."""
     discount = _percent_label(notification.discount_percent)
-    store_name = html.escape(notification.store_name)
     product_name = html.escape(notification.product_name)
-    link = (
-        f'<a href="{html.escape(product_url)}">Открыть товар</a>'
-        if product_url
-        else None
+    return (
+        f"🔥 Скидка {discount}%\n<b>{product_name}</b>\n\n"
+        "Откройте приложение, чтобы посмотреть подробности"
     )
-    if notification.offers:
-        blocks = [
-            f"🔥 Скидка {discount}% в магазине «{store_name}»\n<b>{product_name}</b>"
-        ]
-        count = len(notification.offers)
-        for index, offer in enumerate(notification.offers, start=1):
-            block = (
-                f"<blockquote>{html.escape(offer['address'])}\n"
-                f"<b>−{_percent_label(offer['discount_percent'])}%</b> · "
-                f"{_price_label(offer['price_kopecks'])} ₽</blockquote>"
-            )
-            hidden = count - index
-            candidate = [*blocks, block]
-            if hidden:
-                candidate.append(f"Остальные адреса в приложении ({hidden})")
-            if link:
-                candidate.append(link)
-            if _visible_text_length("\n\n".join(candidate)) > TELEGRAM_MESSAGE_LIMIT:
-                break
-            blocks.append(block)
-        hidden = count - (len(blocks) - 1)
-        if hidden:
-            blocks.append(f"Остальные адреса в приложении ({hidden})")
-        if link:
-            blocks.append(link)
-        return "\n\n".join(blocks)
-
-    lines = [f"Скидка {discount}% в {store_name}", f"<b>{product_name}</b>"]
-    if notification.price_kopecks is not None:
-        lines.append(f"Цена {_price_label(notification.price_kopecks)} ₽")
-    if link:
-        lines.append(link)
-    return "\n".join(lines)
 
 
-def _best_price(notification: Notification) -> tuple[int | None, bool]:
-    """Самая низкая цена товара и признак, что в других точках она выше."""
-    if not notification.offers:
-        return notification.price_kopecks, False
-    prices = {offer["price_kopecks"] for offer in notification.offers}
-    return min(prices), len(prices) > 1
-
-
-def format_category_message(
-    category_name: str, store_name: str, notifications: list[Notification]
-) -> str:
-    """Одно сообщение о нескольких товарах категории, самые большие скидки первыми."""
-    items = sorted(
-        notifications,
-        key=lambda item: (-item.discount_percent, _best_price(item)[0] or 0),
+def format_category_message(category_name: str) -> str:
+    """Короткое сообщение о скидках в отслеживаемой категории."""
+    return (
+        f"🔥 Скидки в категории <b>{html.escape(category_name)}</b>\n\n"
+        "Откройте приложение, чтобы посмотреть подробности"
     )
-    count = len(items)
-    header = (
-        f"🔥 Новые скидки в магазине «{html.escape(store_name)}»\n"
-        f"<b>{html.escape(category_name)}</b> — {count} {_products_word(count)}"
-    )
-    blocks = [header]
-    for index, item in enumerate(items):
-        details = f"<b>−{_percent_label(item.discount_percent)}%</b>"
-        price, varies = _best_price(item)
-        if price is not None:
-            details += f" · {'от ' if varies else ''}{_price_label(price)} ₽"
-        item_block = (
-            f"<blockquote>{html.escape(item.product_name)}\n{details}</blockquote>"
-        )
-        included = index + 1
-        hidden = count - included
-        candidate = [*blocks, item_block]
-        if hidden > 0:
-            candidate.append(f"И ещё {hidden} {_products_word(hidden)} — в приложении")
-        candidate_text = "\n\n".join(candidate)
-        if _visible_text_length(candidate_text) > TELEGRAM_MESSAGE_LIMIT:
-            break
-        blocks.append(item_block)
-
-    hidden = count - (len(blocks) - 1)
-    if hidden > 0:
-        blocks.append(f"И ещё {hidden} {_products_word(hidden)} — в приложении")
-    return "\n\n".join(blocks)
 
 
 async def send_message(client: httpx.AsyncClient, chat_id: int, text: str) -> None:
@@ -192,12 +100,15 @@ async def send_message(client: httpx.AsyncClient, chat_id: int, text: str) -> No
         "link_preview_options": {"is_disabled": True},
     }
     if settings.TELEGRAM_MINI_APP_URL is not None:
+        parts = urlsplit(str(settings.TELEGRAM_MINI_APP_URL))
+        path = f"{parts.path.rstrip('/')}/notifications"
+        app_url = urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
         payload["reply_markup"] = {
             "inline_keyboard": [
                 [
                     {
                         "text": "Открыть Продукты Даром",
-                        "web_app": {"url": str(settings.TELEGRAM_MINI_APP_URL)},
+                        "web_app": {"url": app_url},
                     }
                 ]
             ]
@@ -328,7 +239,6 @@ class ReadyNotification:
     telegram_id: int
     # Название категории, если событие создано правилом категории.
     category_name: str | None
-    product_url: str | None
     offers: list[dict] | None
 
 
@@ -448,9 +358,6 @@ async def _check_notification(
         claim=claim,
         telegram_id=telegram_id,
         category_name=category_name,
-        product_url=(
-            product.source_url if product is not None and offers is None else None
-        ),
         offers=offers,
     )
 
@@ -460,14 +367,10 @@ async def _send_group(
 ) -> None:
     """Отправляет одно сообщение и ставит общий итог всем его событиям."""
     first = group[0]
-    if len(group) == 1:
-        text = format_message(first.notification, first.product_url)
+    if first.category_name is not None:
+        text = format_category_message(first.category_name)
     else:
-        text = format_category_message(
-            first.category_name,
-            first.notification.store_name,
-            [item.notification for item in group],
-        )
+        text = format_message(first.notification)
     ids = ", ".join(str(item.notification.id) for item in group)
     attempt_at = None
     try:

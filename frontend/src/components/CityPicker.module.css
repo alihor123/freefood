@@ -1,4 +1,5 @@
 .search {
+  flex-shrink: 0;
   width: 100%;
   padding: 12px;
   border: 1px solid var(--border, #e1e5e8);
@@ -9,8 +10,12 @@
 
 .list {
   display: grid;
+  min-height: 0;
+  flex: 1;
   gap: 8px;
   margin-top: 12px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .city, .skeleton {
