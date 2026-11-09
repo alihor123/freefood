@@ -406,3 +406,19 @@
 @media (min-width: 900px) {
   .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+.cityRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.cityButton {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #008544;
+  font: inherit;
+  font-weight: 600;
+}

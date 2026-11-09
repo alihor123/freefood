@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import AuthSession, User
 from app.auth.schemas import AccessRefreshDTO, UserDTO
+from app.cities.service import default_city
 from app.auth.telegram import verify_telegram_init_data
 from app.auth.tokens import create_session_token_pair, security
 from app.config import settings
@@ -187,7 +188,7 @@ async def login_with_telegram(
     avatar = None if avatar_is_unchanged else await _fetch_telegram_avatar(photo_url)
 
     if user is None:
-        user = User(**user_fields)
+        user = User(city=await default_city(db), **user_fields)
         db.add(user)
         try:
             await db.flush()
@@ -224,6 +225,7 @@ async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
     )
     if user is None:
         user = User(
+            city=await default_city(db),
             telegram_id=TEST_USER_TELEGRAM_ID,
             first_name="Тестовый",
             last_name="пользователь",

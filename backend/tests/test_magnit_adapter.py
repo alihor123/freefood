@@ -163,6 +163,37 @@ async def _collect_selected(transport):
     ]
 
 
+def test_fetch_locations_uses_offset_for_next_page():
+    offsets = []
+
+    def handler(request):
+        assert request.url.path == "/webgate/v1/stores-facade/search/detail"
+        offset = json.loads(request.content)["pagination"]["offset"]
+        offsets.append(offset)
+        return httpx.Response(
+            200,
+            json={
+                "totalCount": 2,
+                "data": [
+                    {"externalId": {"owner": "OWNER_MAGNIT", "storeCode": str(offset)}}
+                ],
+            },
+        )
+
+    locations = asyncio.run(
+        magnit.fetch_locations(
+            north=61.21,
+            west=68.75,
+            south=60.86,
+            east=69.48,
+            transport=httpx.MockTransport(handler),
+        )
+    )
+
+    assert offsets == [0, 1]
+    assert [item["externalId"]["storeCode"] for item in locations] == ["0", "1"]
+
+
 def test_fetch_product_uses_documented_lookup_and_preserves_404():
     calls = []
 

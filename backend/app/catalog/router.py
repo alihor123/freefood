@@ -24,37 +24,37 @@ catalog_router = APIRouter(tags=["Каталог"])
 
 @catalog_router.get("/stores", response_model=StoreListResponse)
 async def get_stores(
-    _user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> StoreListResponse:
     """Список магазинов каталога."""
-    return await service.list_stores(db)
+    return await service.list_stores(user.city_id, db)
 
 
 @catalog_router.get("/categories", response_model=CategoryListResponse)
 async def get_categories(
     filters: Annotated[CategoryFilters, Query()],
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> CategoryListResponse:
     """Категории каталога."""
-    return await service.list_categories(filters, db)
+    return await service.list_categories(filters, user.city_id, db)
 
 
 @catalog_router.get("/products", response_model=ProductListResponse)
 async def get_products(
     filters: Annotated[ProductFilters, Query()],
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProductListResponse:
     """Страница товаров по заданным фильтрам."""
-    return await service.list_products(filters, db)
+    return await service.list_products(filters, user.city_id, db)
 
 
 @catalog_router.get("/products/{product_id}", response_model=ProductDetail)
 async def get_product(
     product_id: int = Path(gt=0),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProductDetail:
     """Карточка товара."""
-    return await service.get_product(product_id, db)
+    return await service.get_product(product_id, user.city_id, db)

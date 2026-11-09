@@ -1,9 +1,9 @@
 import { useState } from "react"
 import PageHeader from "../../components/PageHeader/PageHeader"
-import { useToast } from "../../contexts/ToastContext"
 import { useAuth } from "../../contexts/AuthContext"
 import LocationIcon from "../../assets/icons/location.svg?react"
 import styles from "./ProfilePage.module.css"
+import { useCity } from "../../contexts/CityContext"
 
 type AvatarProps = {
   url: string | null
@@ -28,7 +28,7 @@ function Avatar({ url, initials }: AvatarProps) {
 // Показывает профиль и настройки уведомлений пользователя.
 export default function ProfilePage() {
   const { user, avatarUrl, savingNotifications, toggleNotifications } = useAuth()
-  const { showToast } = useToast()
+  const { city, setPickerOpen } = useCity()
   if (!user) return null
   const displayName = [user.first_name, user.last_name].filter(Boolean).join(" ")
   const initials = `${user.first_name[0] ?? ""}${user.last_name?.[0] ?? ""}`.toUpperCase()
@@ -49,9 +49,9 @@ export default function ProfilePage() {
         <div className={`${styles.card} ${styles.cityRow}`}>
           <div>
             <div className={styles.label}>Город</div>
-            <div className={styles.city}><LocationIcon aria-hidden="true" /> Ханты-Мансийск</div>
+            <div className={styles.city}><LocationIcon aria-hidden="true" /> {city?.name ?? "Город не выбран"}</div>
           </div>
-          <button className={styles.cityButton} type="button" onClick={() => showToast({ message: "Смена города в разработке" })}>
+          <button className={styles.cityButton} type="button" onClick={() => setPickerOpen(true)}>
             Изменить
           </button>
         </div>

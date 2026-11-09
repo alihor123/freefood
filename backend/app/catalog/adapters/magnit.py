@@ -26,6 +26,7 @@ STORE_TYPE = "1"
 CATALOG_TYPE = "1"
 PAGE_SIZE = 50  # Больший limit API отклоняет.
 MAX_ATTEMPTS = 3
+_request_lock = asyncio.Lock()
 
 
 class MagnitRateLimitError(RuntimeError):
@@ -34,6 +35,10 @@ class MagnitRateLimitError(RuntimeError):
     def __init__(self, path: str, retry_after: str | None):
         super().__init__(f"Магнит ограничил запросы на {path}")
         self.retry_after = retry_after
+
+
+class LocationBoxTooLarge(ValueError):
+    """Карта ограничила счётчик выдачи, область нужно разбить."""
 
 
 # Верхние разделы с подборками товаров из других разделов.
@@ -62,9 +67,10 @@ def _headers() -> dict[str, str]:
 async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs) -> dict:
     """Выполняет запрос с паузой и повторяет его при временной ошибке."""
     for attempt in range(1, MAX_ATTEMPTS + 1):
-        await asyncio.sleep(settings.MAGNIT_REQUEST_DELAY_SECONDS)
         try:
-            response = await client.request(method, path, **kwargs)
+            async with _request_lock:
+                await asyncio.sleep(settings.MAGNIT_REQUEST_DELAY_SECONDS)
+                response = await client.request(method, path, **kwargs)
             if response.status_code in (403, 429):
                 raise MagnitRateLimitError(path, response.headers.get("Retry-After"))
             if response.status_code < 500:
@@ -92,6 +98,58 @@ def _categories_to_crawl(tree: list[dict]) -> list[dict]:
     ]
     subcategories = [child for section in sections for child in section["children"]]
     return sorted(subcategories, key=lambda category: not category["children"])
+
+
+async def fetch_locations(
+    *,
+    north: float,
+    west: float,
+    south: float,
+    east: float,
+    store_types: tuple[str, ...] = (),
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> list[dict]:
+    """Читает адреса с карты Магнита постранично в заданных границах."""
+    geo = {
+        "typeName": "box",
+        "leftTopPoint": {"latitude": north, "longitude": west},
+        "rightBottomPoint": {"latitude": south, "longitude": east},
+    }
+    filters = {"geo": geo}
+    if store_types:
+        filters["storeTypeListV2"] = list(store_types)
+    locations = []
+    seen = set()
+    offset = 0
+    async with httpx.AsyncClient(
+        base_url=BASE_URL, timeout=20, transport=transport
+    ) as client:
+        while True:
+            result = await _call(
+                client,
+                "POST",
+                "/v1/stores-facade/search/detail",
+                json={
+                    "filters": filters,
+                    "pagination": {"size": 100, "offset": offset},
+                },
+            )
+            if result["totalCount"] >= 10_000:
+                raise LocationBoxTooLarge("Карта Магнита вернула ограниченный счётчик")
+            page = result["data"]
+            before = len(seen)
+            for item in page:
+                key = (item["externalId"]["owner"], item["externalId"]["storeCode"])
+                if key not in seen:
+                    seen.add(key)
+                    locations.append(item)
+            offset += len(page)
+            if offset >= result["totalCount"]:
+                return locations
+            if not page:
+                raise ValueError("Магнит вернул неполный список точек")
+            if len(seen) == before:
+                raise LocationBoxTooLarge("Карта Магнита повторяет одну страницу")
 
 
 async def request(

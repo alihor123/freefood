@@ -1,0 +1,125 @@
+import asyncio
+
+from sqlalchemy import select
+
+from app.catalog.models import ProductOffer, StoreLocation
+from app.cities import router as city_router
+from app.cities.models import CityCatalogState
+from app.config import settings
+from app.database import AsyncSessionLocal, utc_now
+from app.notifications.models import Notification
+
+
+async def _moscow_location(store_id):
+    """Создаёт точку другого города и возвращает её ID."""
+    async with AsyncSessionLocal() as db:
+        existing = await db.scalar(
+            select(StoreLocation).where(StoreLocation.external_id == "test-moscow")
+        )
+        if existing is not None:
+            return existing.id
+        location = StoreLocation(
+            store_id=store_id,
+            city_id=2,
+            external_id="test-moscow",
+            address="Москва, Тверская",
+        )
+        db.add(location)
+        await db.commit()
+        return location.id
+
+
+def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, login):
+    headers = login()
+    moscow_location = client.portal.call(_moscow_location, catalog["store"])
+    response = client.post(
+        "/api/tracking",
+        headers=headers,
+        json={"product_id": catalog["chocolate"], "min_discount_percent": 30},
+    )
+    assert response.status_code == 201
+    rule_id = response.json()["id"]
+
+    async def create_offer():
+        async with AsyncSessionLocal() as db:
+            db.add(
+                ProductOffer(
+                    product_id=catalog["chocolate"],
+                    location_id=moscow_location,
+                    current_price_kopecks=9500,
+                    in_stock=True,
+                    is_catalog=True,
+                    last_checked=utc_now(),
+                )
+            )
+            await db.commit()
+
+    client.portal.call(create_offer)
+    url = f"/api/products/{catalog['chocolate']}"
+    assert client.get(url, headers=headers).json()["current_price"] == "129.99"
+    assert (
+        client.post(
+            "/api/cities/select", headers=headers, json={"city_id": 2}
+        ).status_code
+        == 200
+    )
+    assert client.get("/api/auth/me", headers=headers).json()["city"]["id"] == 2
+    assert client.get(url, headers=headers).json()["current_price"] == "95"
+    page = client.get("/api/products", headers=headers).json()
+    assert [product["id"] for product in page["items"]] == [catalog["chocolate"]]
+    assert (
+        client.get("/api/tracking", headers=headers).json()["items"][0]["id"] == rule_id
+    )
+
+    async def notification_status():
+        async with AsyncSessionLocal() as db:
+            return await db.scalar(
+                select(Notification.status).where(Notification.rule_id == rule_id)
+            )
+
+    assert client.portal.call(notification_status) == "cancelled"
+
+
+def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
+    client, catalog, login, monkeypatch
+):
+    headers = login()
+    other_headers = login(987654321)
+    client.portal.call(_moscow_location, catalog["store"])
+    monkeypatch.setattr(settings, "CATALOG_UPDATE_ENABLED", True)
+    gate = client.portal.call(asyncio.Event)
+    calls = []
+
+    async def load_catalog(*, city_id):
+        calls.append(city_id)
+        await gate.wait()
+        async with AsyncSessionLocal() as db:
+            db.add(
+                CityCatalogState(
+                    city_id=city_id,
+                    store_id=catalog["store"],
+                    status="ready",
+                    last_success_at=utc_now(),
+                )
+            )
+            await db.commit()
+
+    monkeypatch.setattr(city_router, "update_catalog", load_catalog)
+    for auth in (headers, other_headers):
+        result = client.post("/api/cities/select", headers=auth, json={"city_id": 2})
+        assert result.json()["status"] == "loading"
+
+    async def finish_job():
+        jobs = list(client.app.state.city_catalog_jobs.values())
+        gate.set()
+        await asyncio.gather(*jobs)
+
+    client.portal.call(finish_job)
+    assert calls == [2]
+    assert (
+        client.get("/api/cities/current/status", headers=headers).json()["status"]
+        == "ready"
+    )
+    assert (
+        client.get("/api/auth/me", headers=login(777777777)).json()["city"]["id"] == 2
+    )

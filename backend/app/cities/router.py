@@ -1,0 +1,104 @@
+import asyncio
+import logging
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import get_current_user
+from app.auth.models import User
+from app.catalog.sync import update_catalog
+from app.cities.models import City, CityCatalogState
+from app.cities.schemas import CityDTO, CitySelection, CityStatus
+from app.cities.service import city_has_locations
+from app.config import settings
+from app.database import get_db
+from app.notifications.models import Notification
+
+
+logger = logging.getLogger(__name__)
+cities_router = APIRouter(prefix="/cities", tags=["Cities"])
+
+
+async def _load_city_catalog(city_id: int, jobs: dict) -> None:
+    """Загружает первый каталог и освобождает запись о выполняемой задаче."""
+    try:
+        await update_catalog(city_id=city_id)
+    except Exception:
+        logger.exception("Не удалось загрузить каталог города %s", city_id)
+    finally:
+        jobs.pop(city_id, None)
+
+
+async def _city_status(
+    city: City, request: Request, db: AsyncSession, *, retry: bool = False
+) -> CityStatus:
+    """Первый визит запускает одну общую загрузку для всех пользователей города."""
+    states = list(
+        await db.scalars(
+            select(CityCatalogState).where(CityCatalogState.city_id == city.id)
+        )
+    )
+    if any(state.last_success_at is not None for state in states):
+        return CityStatus(city=city, status="ready")
+    if not await db.scalar(
+        select(City.id).where(City.id == city.id, city_has_locations())
+    ):
+        return CityStatus(city=city, status="failed")
+    jobs = request.app.state.city_catalog_jobs
+    if city.id in jobs:
+        return CityStatus(city=city, status="loading")
+    if not settings.CATALOG_UPDATE_ENABLED or (
+        not retry and any(state.status == "failed" for state in states)
+    ):
+        return CityStatus(city=city, status="failed")
+    jobs[city.id] = asyncio.create_task(_load_city_catalog(city.id, jobs))
+    return CityStatus(city=city, status="loading")
+
+
+@cities_router.get("")
+async def cities(
+    _user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> list[CityDTO]:
+    """Возвращает список городов для выбора."""
+    return list(
+        await db.scalars(select(City).where(city_has_locations()).order_by(City.name))
+    )
+
+
+@cities_router.get("/current/status")
+async def current_city_status(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CityStatus:
+    """Возвращает город пользователя и состояние первой загрузки."""
+    return await _city_status(user.city, request, db)
+
+
+@cities_router.post("/select")
+async def select_city(
+    body: CitySelection,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CityStatus:
+    """Переключает каталог и отслеживания пользователя на выбранный город."""
+    city = await db.scalar(
+        select(City).where(City.id == body.city_id, city_has_locations())
+    )
+    if city is None:
+        raise HTTPException(status_code=404, detail="Город недоступен")
+    if user.city_id != city.id:
+        user.city = city
+        await db.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == user.id,
+                Notification.city_id != city.id,
+                Notification.status.in_(("pending", "sending")),
+            )
+            .values(status="cancelled", claimed_at=None, next_attempt_at=None)
+        )
+        await db.commit()
+    return await _city_status(city, request, db, retry=True)

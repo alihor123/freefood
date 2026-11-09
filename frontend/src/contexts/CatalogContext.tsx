@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState, type PropsWithChildren } from "react"
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react"
 import { useToast } from "./ToastContext"
 import { fetchCategories, fetchProducts, fetchStores, type CatalogFilters, type Category, type Product, type Store } from "../pages/CatalogPage/catalog.api"
 
@@ -124,6 +124,15 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     if (initializedRef.current) return
     return initialRequestRef.current ?? loadFirstPage(filtersRef.current)
   }, [loadFirstPage])
+
+  // Отменяет старые страницы, когда каталог другого города заменяет этот.
+  useEffect(function cancelOnUnmount() {
+    return function cancelCatalog() {
+      generationRef.current += 1
+      requestRef.current?.abort()
+      initialRequestRef.current = null
+    }
+  }, [])
 
   // Сохраняет фильтры и загружает соответствующий каталог.
   async function applyFilters(nextFilters: CatalogFilters) {

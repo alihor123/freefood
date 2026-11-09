@@ -61,26 +61,37 @@ def product_summary(product: Product) -> ProductSummary:
     )
 
 
-async def list_stores(db: AsyncSession) -> StoreListResponse:
-    stores = (
-        await db.scalars(select(Store).where(Store.is_active).order_by(Store.name))
-    ).all()
+async def list_stores(city_id: int, db: AsyncSession) -> StoreListResponse:
+    query = (
+        select(Store)
+        .join(StoreLocation)
+        .where(
+            Store.is_active, StoreLocation.city_id == city_id, StoreLocation.is_active
+        )
+        .distinct()
+    )
+    stores = (await db.scalars(query.order_by(Store.name))).all()
     items = [StoreRead.model_validate(store) for store in stores]
     return StoreListResponse(items=items, total=len(items))
 
 
 async def list_categories(
-    filters: CategoryFilters, db: AsyncSession
+    filters: CategoryFilters, city_id: int, db: AsyncSession
 ) -> CategoryListResponse:
     """Категории активных магазинов с числом товаров в каждой."""
-    product_count = (
-        select(func.count(Product.id))
-        .where(Product.category_id == Category.id)
-        .scalar_subquery()
+    offers = _location_observations(utc_now(), city_id)
+    counts = (
+        select(
+            Product.category_id, func.count(func.distinct(Product.id)).label("total")
+        )
+        .join(offers, offers.c.product_id == Product.id)
+        .group_by(Product.category_id)
+        .subquery()
     )
     query = (
-        select(Category, product_count)
+        select(Category, counts.c.total)
         .join(Store, Store.id == Category.store_id)
+        .join(counts, counts.c.category_id == Category.id)
         .where(Store.is_active)
         .order_by(Category.name, Category.id)
     )
@@ -88,7 +99,6 @@ async def list_categories(
         query = query.where(Category.store_id == filters.store_id)
     if filters.store_ids:
         query = query.where(Category.store_id.in_(filters.store_ids))
-
     rows = (await db.execute(query)).all()
     items = [
         CategoryRead(
@@ -102,21 +112,10 @@ async def list_categories(
     return CategoryListResponse(items=items, total=len(items))
 
 
-def _location_observations(now: datetime, product_id: int | None = None):
-    """Собирает свежие данные по точкам и подставляет суточный снимок его адреса."""
+def _location_observations(now: datetime, city_id: int, product_id: int | None = None):
+    """Берёт последний снимок города и свежие адресные предложения."""
     offer_since = now - timedelta(hours=2 * settings.TRACKED_UPDATE_INTERVAL_HOURS)
-    catalog_since = now - timedelta(hours=settings.CATALOG_UPDATE_INTERVAL_HOURS)
-    newer_offer = (
-        select(ProductOffer.id)
-        .where(
-            ProductOffer.product_id == Product.id,
-            ProductOffer.location_id == Product.catalog_location_id,
-            ProductOffer.last_checked >= Product.last_checked,
-        )
-        .correlate(Product)
-        .exists()
-    )
-    fresh_offers = (
+    offers = (
         select(
             ProductOffer.product_id,
             ProductOffer.location_id,
@@ -126,54 +125,18 @@ def _location_observations(now: datetime, product_id: int | None = None):
             ProductOffer.discount_percent,
             ProductOffer.in_stock,
             ProductOffer.last_checked,
+            ProductOffer.is_catalog,
         )
         .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
         .where(
             StoreLocation.is_active,
-            ProductOffer.last_checked >= offer_since,
-            or_(
-                ProductOffer.current_price_kopecks.is_not(None),
-                ProductOffer.in_stock.is_not(None),
-            ),
+            StoreLocation.city_id == city_id,
+            or_(ProductOffer.is_catalog, ProductOffer.last_checked >= offer_since),
         )
     )
-    newer_catalog = (
-        select(Product.id)
-        .where(
-            Product.id == ProductOffer.product_id,
-            Product.catalog_location_id == ProductOffer.location_id,
-            Product.last_checked > ProductOffer.last_checked,
-        )
-        .correlate(ProductOffer)
-        .exists()
-    )
-    catalog_offer = (
-        select(
-            Product.id.label("product_id"),
-            Product.catalog_location_id.label("location_id"),
-            StoreLocation.address,
-            Product.current_price_kopecks,
-            Product.previous_price_kopecks,
-            Product.discount_percent,
-            Product.in_stock,
-            Product.last_checked,
-        )
-        .join(StoreLocation, StoreLocation.id == Product.catalog_location_id)
-        .where(
-            StoreLocation.is_active,
-            Product.last_checked >= catalog_since,
-            or_(
-                Product.current_price_kopecks.is_not(None),
-                Product.in_stock.is_not(None),
-            ),
-            ~newer_offer,
-        )
-    )
-    fresh_offers = fresh_offers.where(~newer_catalog)
     if product_id is not None:
-        fresh_offers = fresh_offers.where(ProductOffer.product_id == product_id)
-        catalog_offer = catalog_offer.where(Product.id == product_id)
-    return fresh_offers.union_all(catalog_offer).subquery()
+        offers = offers.where(ProductOffer.product_id == product_id)
+    return offers.subquery()
 
 
 def _offer_order(offers):
@@ -211,7 +174,7 @@ def _filtered_products(filters: ProductFilters, best_offer) -> Select:
     query = (
         select(Product, *best_offer.c)
         .join(Store, Store.id == Product.store_id)
-        .outerjoin(
+        .join(
             best_offer,
             (best_offer.c.product_id == Product.id) & (best_offer.c.position == 1),
         )
@@ -233,9 +196,9 @@ def _filtered_products(filters: ProductFilters, best_offer) -> Select:
 
 
 async def list_products(
-    filters: ProductFilters, db: AsyncSession
+    filters: ProductFilters, city_id: int, db: AsyncSession
 ) -> ProductListResponse:
-    observations = _location_observations(utc_now()).c
+    observations = _location_observations(utc_now(), city_id).c
     conditions = []
     if filters.min_discount_percent is not None:
         conditions.extend(
@@ -271,8 +234,6 @@ async def list_products(
     )
 
     query = _filtered_products(filters, best_offer)
-    if conditions:
-        query = query.where(best_offer.c.product_id.is_not(None))
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     offer = best_offer.c
     sort_order = {
@@ -302,7 +263,7 @@ async def list_products(
     )
 
 
-async def get_product(product_id: int, db: AsyncSession) -> ProductDetail:
+async def get_product(product_id: int, city_id: int, db: AsyncSession) -> ProductDetail:
     product = await db.scalar(
         select(Product)
         .join(Store, Store.id == Product.store_id)
@@ -310,20 +271,16 @@ async def get_product(product_id: int, db: AsyncSession) -> ProductDetail:
     )
     if product is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
-    location = (
-        await db.get(StoreLocation, product.catalog_location_id)
-        if product.catalog_location_id
-        else None
-    )
-    observations = _location_observations(utc_now(), product.id).c
+    observations = _location_observations(utc_now(), city_id, product.id).c
     rows = (
         await db.execute(select(*observations).order_by(*_offer_order(observations)))
     ).all()
-    total_locations = await db.scalar(
-        select(func.count(StoreLocation.id)).where(
-            StoreLocation.store_id == product.store_id, StoreLocation.is_active
-        )
+    locations_query = select(func.count(StoreLocation.id)).where(
+        StoreLocation.store_id == product.store_id,
+        StoreLocation.is_active,
+        StoreLocation.city_id == city_id,
     )
+    total_locations = await db.scalar(locations_query)
     offers = [
         ProductOfferRead(
             location_id=offer.location_id,
@@ -336,11 +293,12 @@ async def get_product(product_id: int, db: AsyncSession) -> ProductDetail:
         for offer in rows
         if offer.in_stock is not None
     ]
+    catalog_offer = next((offer for offer in rows if offer.is_catalog), None)
     return ProductDetail(
         **_catalog_summary(product, rows[0] if rows else None).model_dump(),
         description=product.description,
-        catalog_location_id=product.catalog_location_id,
-        catalog_location_address=location.address if location else None,
+        catalog_location_id=catalog_offer.location_id if catalog_offer else None,
+        catalog_location_address=catalog_offer.address if catalog_offer else None,
         offers=offers,
         checked_locations=len(offers),
         total_locations=total_locations,

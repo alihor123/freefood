@@ -1,11 +1,13 @@
 """Создание уведомлений о скидках по правилам отслеживания."""
 
 from collections import defaultdict
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import User
 from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.database import utc_now
 from app.notifications.models import Notification
@@ -42,6 +44,7 @@ def build_offer_notification(
     )
     return Notification(
         **data.model_dump(),
+        city_id=offers[0][1].city_id,
         next_attempt_at=utc_now(),
         offers=[
             {
@@ -59,34 +62,56 @@ def build_offer_notification(
 async def create_offer_notifications(
     db: AsyncSession,
     store_name: str,
-    observations: list[tuple[Product, ProductOffer, StoreLocation, bool]],
+    observations: list[tuple[Product, ProductOffer, StoreLocation, datetime | None]],
+    *,
+    city_id: int,
 ) -> int:
     """Объединяет проверенные точки товара в одно уведомление на пользователя."""
-    changed = {
+    products = {
         product.id: product
-        for product, offer, _, updated in observations
-        if updated
+        for product, offer, location, _ in observations
+        if location.city_id == city_id
         and offer.in_stock is True
         and offer.current_price_kopecks is not None
+        and offer.discount_percent is not None
     }
-    if not changed:
+    if not products:
         return 0
 
     rules = (
         await db.scalars(
             select(TrackingRule)
+            .join(User, User.id == TrackingRule.user_id)
             .where(
                 TrackingRule.is_active,
+                User.city_id == city_id,
                 or_(
-                    TrackingRule.product_id.in_(changed),
+                    TrackingRule.product_id.in_(products),
                     TrackingRule.category_id.in_(
-                        {product.category_id for product in changed.values()}
+                        {product.category_id for product in products.values()}
                     ),
                 ),
             )
             .order_by(TrackingRule.product_id.is_(None), TrackingRule.id)
         )
     ).all()
+    previous = {
+        (user_id, product_id): created_at
+        for user_id, product_id, created_at in await db.execute(
+            select(
+                Notification.user_id,
+                Notification.product_id,
+                func.max(Notification.created_at),
+            )
+            .where(
+                Notification.city_id == city_id,
+                Notification.status != "cancelled",
+                Notification.user_id.in_({rule.user_id for rule in rules}),
+                Notification.product_id.in_(products),
+            )
+            .group_by(Notification.user_id, Notification.product_id)
+        )
+    }
     by_target = defaultdict(list)
     for rule in rules:
         if rule.product_id is not None:
@@ -97,14 +122,15 @@ async def create_offer_notifications(
     by_product = defaultdict(list)
     for product, offer, location, updated in observations:
         if (
-            product.id in changed
+            location.city_id == city_id
+            and product.id in products
             and offer.in_stock is True
             and offer.current_price_kopecks is not None
         ):
             by_product[product.id].append((offer, location, updated))
 
     count = 0
-    for product_id, product in changed.items():
+    for product_id, product in products.items():
         notified = set()
         matching_rules = (
             by_target["product", product_id]
@@ -118,7 +144,14 @@ async def create_offer_notifications(
                 for offer, location, updated in by_product[product_id]
                 if rule_matches(rule, offer.discount_percent)
             ]
-            if any(updated for _, _, updated in matches):
+            last_notice = previous.get((rule.user_id, product_id))
+            if matches and (
+                last_notice is None
+                or any(
+                    changed_at is not None and changed_at > last_notice
+                    for _, _, changed_at in matches
+                )
+            ):
                 db.add(
                     build_offer_notification(
                         product,

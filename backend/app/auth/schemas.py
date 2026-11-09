@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.cities.schemas import CityDTO
 
 class TelegramAuthRequest(BaseModel):
     init_data: str = Field(
@@ -21,6 +22,7 @@ class UserDTO(BaseModel):
     last_name: str | None
     telegram_notifications_enabled: bool = True
     has_avatar: bool
+    city: CityDTO
     created_at: datetime
 
 

@@ -160,11 +160,19 @@ def _save_offers(client, product_id, offers):
                 )
             }
             for code, values in offers.items():
-                db.add(
-                    ProductOffer(
-                        product_id=product_id, location_id=locations[code].id, **values
+                existing = await db.scalar(
+                    select(ProductOffer).where(
+                        ProductOffer.product_id == product_id,
+                        ProductOffer.location_id == locations[code].id,
                     )
                 )
+                if existing is None:
+                    existing = ProductOffer(
+                        product_id=product_id, location_id=locations[code].id
+                    )
+                    db.add(existing)
+                for name, value in values.items():
+                    setattr(existing, name, value)
             await db.commit()
 
     client.portal.call(add_offers)
@@ -255,17 +263,14 @@ def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catal
     )
 
 
-def test_newer_catalog_at_same_address_replaces_older_offer(client, catalog):
+def test_catalog_snapshot_stays_visible_until_successful_refresh(client, catalog):
     product_id = catalog["chocolate"]
     _save_offers(
         client,
         product_id,
         {
             "860497": dict(
-                current_price_kopecks=8000,
-                discount_percent=Decimal("50"),
-                in_stock=True,
-                last_checked=utc_now() - timedelta(hours=3),
+                last_checked=utc_now() - timedelta(days=2),
             ),
         },
     )

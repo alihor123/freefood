@@ -1,12 +1,14 @@
 """Правила отслеживания текущего пользователя."""
 
 import math
+from datetime import timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.models import User
 from app.catalog.models import (
     Category,
     Product,
@@ -16,6 +18,8 @@ from app.catalog.models import (
 )
 from app.catalog.schemas import CategoryRead
 from app.catalog.service import product_summary
+from app.config import settings
+from app.database import utc_now
 from app.notifications.service import build_offer_notification
 from app.tracking.models import TrackingRule
 from app.tracking.schemas import (
@@ -142,6 +146,12 @@ async def create_rule(
                     ProductOffer.current_price_kopecks.is_not(None),
                     ProductOffer.discount_percent.is_not(None),
                     ProductOffer.discount_percent >= rule.min_discount_percent,
+                    ProductOffer.last_checked
+                    >= utc_now()
+                    - timedelta(hours=2 * settings.TRACKED_UPDATE_INTERVAL_HOURS),
+                    StoreLocation.city_id
+                    == select(User.city_id).where(User.id == user_id).scalar_subquery(),
+                    StoreLocation.is_active,
                 )
                 .order_by(StoreLocation.id)
             )

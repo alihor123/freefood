@@ -8,13 +8,13 @@ from email.utils import parsedate_to_datetime
 
 import httpx
 from pydantic import ValidationError
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-
+from app.auth.models import User
 from app.catalog.adapters import magnit
 from app.catalog.adapters.schemas import ProductData
 from app.catalog.models import Category, Product, ProductOffer, Store, StoreLocation
-from app.config import settings
+from app.cities.models import CityCatalogState
 from app.database import AsyncSessionLocal, utc_now
 from app.notifications.service import create_offer_notifications
 from app.tracking.models import TrackingRule
@@ -41,6 +41,12 @@ async def _active_locations() -> list[StoreLocation]:
         )
 
 
+async def _catalog_cities() -> set[int]:
+    """Берёт города, выбранные пользователями."""
+    async with AsyncSessionLocal() as db:
+        return set(await db.scalars(select(User.city_id).distinct()))
+
+
 def _pause_source(error: magnit.MagnitRateLimitError) -> None:
     global _paused_until
     now = utc_now()
@@ -59,10 +65,14 @@ def _pause_source(error: magnit.MagnitRateLimitError) -> None:
 
 
 async def _read_catalog(
-    location: StoreLocation, categories: list[str] | None = None
+    location: StoreLocation,
+    categories: list[str] | None = None,
+    *,
+    products: dict[str, ProductData] | None = None,
 ) -> tuple[dict[str, ProductData], bool]:
     """Оставляет первую валидную карточку товара и отмечает пробелы в обходе."""
-    products = {}
+    if products is None:
+        products = {}
     invalid_ids = set()
     invalid_without_id = False
     async for page in magnit.request(
@@ -74,7 +84,9 @@ async def _read_catalog(
             external_id = (
                 str(raw["productId"]) if raw.get("productId") is not None else None
             )
-            if external_id in products:
+            if external_id in products and (
+                categories is None or products[external_id].in_stock is not None
+            ):
                 continue
             try:
                 if str(raw.get("storeCode")) != location.external_id:
@@ -102,9 +114,10 @@ async def _save_products(
     db: AsyncSession,
     store_id: int,
     items: dict[str, ProductData],
-    location: StoreLocation | None = None,
+    *,
+    update_category: bool,
 ) -> dict[str, Product]:
-    """Обновляет карточки. Цены общего каталога меняет только полный обход."""
+    """Обновляет общие карточки товаров сети."""
     names = {
         item.external_category_id: item.category_name
         for item in items.values()
@@ -137,57 +150,48 @@ async def _save_products(
             )
         )
     }
-    checked_at = utc_now()
     for item in items.values():
         product = products.get(item.external_id)
+        is_new = product is None
         if product is None:
             product = Product(store_id=store_id, external_id=item.external_id)
             db.add(product)
             products[item.external_id] = product
-            category = categories.get(item.external_category_id)
-            product.category_id = category.id if category is not None else None
         product.name = item.name
         product.image_url = item.image_url or product.image_url
         product.description = item.description or product.description
-        product.source_url = (
-            item.source_url if location else product.source_url or item.source_url
-        )
-        if location is not None:
+        product.source_url = product.source_url or item.source_url
+        if is_new or update_category:
             category = categories.get(item.external_category_id)
             product.category_id = category.id if category is not None else None
-            product.catalog_location_id = location.id
-            product.current_price_kopecks = item.current_price_kopecks
-            product.previous_price_kopecks = item.previous_price_kopecks
-            product.discount_percent = item.discount_percent
-            product.in_stock = item.in_stock
-            product.last_checked = checked_at
     await db.flush()
     return products
 
 
-async def catalog_next_run_at() -> datetime:
-    """После перезапуска продолжает суточное расписание последнего снимка."""
-    now = utc_now()
-    async with AsyncSessionLocal() as db:
-        last_update = await db.scalar(select(func.max(Product.last_checked)))
-    if last_update is None:
-        return now
-    return max(
-        now, last_update + timedelta(hours=settings.CATALOG_UPDATE_INTERVAL_HOURS)
-    )
+async def _save_catalog_state(
+    db: AsyncSession, city_id: int, store_id: int, status: str
+) -> None:
+    """Сохраняет результат обхода, сохраняя дату последнего успеха."""
+    state = await db.get(CityCatalogState, (city_id, store_id))
+    if state is None:
+        state = CityCatalogState(city_id=city_id, store_id=store_id)
+        db.add(state)
+    state.status = status
+    state.updated_at = utc_now()
+    if status == "ready":
+        state.last_success_at = state.updated_at
 
 
-async def update_catalog() -> None:
-    """Берёт полный ассортимент из первой точки, которая ответила без ошибок."""
-    async with _source_lock:
-        if _paused_until and utc_now() < _paused_until:
-            return
-        for location in await _active_locations():
+async def _refresh_city_catalog(locations: list[StoreLocation]) -> None:
+    """Заменяет снимок города после первого полного успешного ответа."""
+    first = locations[0]
+    if not _paused_until or utc_now() >= _paused_until:
+        for location in locations:
             try:
                 items, complete = await _read_catalog(location)
             except magnit.MagnitRateLimitError as exc:
                 _pause_source(exc)
-                return
+                break
             except (httpx.HTTPError, RuntimeError, KeyError, TypeError, ValueError):
                 logger.exception(
                     "Магнит: обход точки %s не завершён", location.external_id
@@ -200,22 +204,43 @@ async def update_catalog() -> None:
                 continue
 
             async with AsyncSessionLocal() as db:
-                await _save_products(db, location.store_id, items, location)
                 await db.execute(
-                    update(Product)
+                    update(ProductOffer)
                     .where(
-                        Product.store_id == location.store_id,
-                        Product.external_id.not_in(items),
+                        ProductOffer.is_catalog,
+                        ProductOffer.location_id == location.id,
+                        ProductOffer.product_id.in_(
+                            select(Product.id).where(
+                                Product.store_id == location.store_id,
+                                Product.external_id.not_in(items),
+                            )
+                        ),
                     )
                     .values(
-                        catalog_location_id=location.id,
+                        is_catalog=False,
+                        in_stock=False,
                         current_price_kopecks=None,
                         previous_price_kopecks=None,
                         discount_percent=None,
-                        in_stock=False,
                         last_checked=utc_now(),
-                        source_url=None,
                     )
+                )
+                await db.execute(
+                    update(ProductOffer)
+                    .where(
+                        ProductOffer.is_catalog,
+                        ProductOffer.location_id.in_(
+                            select(StoreLocation.id).where(
+                                StoreLocation.city_id == location.city_id,
+                                StoreLocation.store_id == location.store_id,
+                            )
+                        ),
+                    )
+                    .values(is_catalog=False)
+                )
+                await _save_offers(db, location, items, [], is_catalog=True)
+                await _save_catalog_state(
+                    db, location.city_id, location.store_id, "ready"
                 )
                 await db.commit()
             logger.info(
@@ -225,19 +250,52 @@ async def update_catalog() -> None:
             )
             return
 
+    async with AsyncSessionLocal() as db:
+        await _save_catalog_state(db, first.city_id, first.store_id, "failed")
+        await db.commit()
 
-async def _tracking_targets(store_id: int) -> tuple[list[str], list[str]]:
+
+async def update_catalog(*, city_id: int | None = None) -> None:
+    """Обновляет один новый город или каталоги всех выбранных городов."""
+    cities = {city_id} if city_id is not None else await _catalog_cities()
+    by_city = {}
+    for location in await _active_locations():
+        if location.city_id in cities:
+            by_city.setdefault(location.city_id, []).append(location)
+    for locations in by_city.values():
+        async with _source_lock:
+            if city_id is not None:
+                async with AsyncSessionLocal() as db:
+                    state = await db.get(
+                        CityCatalogState, (city_id, locations[0].store_id)
+                    )
+                    if state is not None and state.last_success_at is not None:
+                        return
+            await _refresh_city_catalog(locations)
+
+
+async def _tracking_targets(store_id: int, city_id: int) -> tuple[list[str], list[str]]:
     async with AsyncSessionLocal() as db:
         products = await db.scalars(
             select(Product.external_id)
             .join(TrackingRule, TrackingRule.product_id == Product.id)
-            .where(Product.store_id == store_id, TrackingRule.is_active)
+            .join(User, User.id == TrackingRule.user_id)
+            .where(
+                Product.store_id == store_id,
+                TrackingRule.is_active,
+                User.city_id == city_id,
+            )
             .distinct()
         )
         categories = await db.scalars(
             select(Category.external_id)
             .join(TrackingRule, TrackingRule.category_id == Category.id)
-            .where(Category.store_id == store_id, TrackingRule.is_active)
+            .join(User, User.id == TrackingRule.user_id)
+            .where(
+                Category.store_id == store_id,
+                TrackingRule.is_active,
+                User.city_id == city_id,
+            )
             .distinct()
         )
         return list(products), list(categories)
@@ -247,11 +305,15 @@ async def _save_offers(
     db: AsyncSession,
     location: StoreLocation,
     items: dict[str, ProductData],
-    observations: list[tuple[Product, ProductOffer, StoreLocation, bool]],
+    observations: list[tuple[Product, ProductOffer, StoreLocation, datetime | None]],
+    *,
+    is_catalog: bool = False,
 ) -> None:
     if not items:
         return
-    products = await _save_products(db, location.store_id, items)
+    products = await _save_products(
+        db, location.store_id, items, update_category=is_catalog
+    )
     offers = {
         offer.product_id: offer
         for offer in await db.scalars(
@@ -276,24 +338,70 @@ async def _save_offers(
         changed = offer.discount_percent != discount or (
             offer.in_stock is not True and item.in_stock is True
         )
+        old_check = offer.last_checked
         offer.current_price_kopecks = item.current_price_kopecks
         offer.previous_price_kopecks = item.previous_price_kopecks
         offer.discount_percent = discount
         offer.in_stock = item.in_stock
         offer.last_checked = checked_at
-        observations.append((product, offer, location, changed))
+        if is_catalog:
+            offer.is_catalog = True
+            # Суточный снимок не должен поглотить изменение до обхода правил.
+            offer.needs_tracking_check = (changed and old_check is not None) or bool(
+                offer.needs_tracking_check
+            )
+        else:
+            observations.append(
+                (
+                    product,
+                    offer,
+                    location,
+                    checked_at
+                    if changed
+                    else old_check
+                    if offer.needs_tracking_check
+                    else None,
+                )
+            )
+            offer.needs_tracking_check = False
 
 
 async def update_tracked_offers() -> None:
-    """Проверяет каждую активную цель один раз на точку и группирует адреса."""
+    """Проверяет активные правила отдельно по каждому городу."""
+    async with AsyncSessionLocal() as db:
+        tracked_cities = set(
+            await db.scalars(
+                select(User.city_id)
+                .join(TrackingRule)
+                .where(TrackingRule.is_active)
+                .distinct()
+            )
+        )
+    if not tracked_cities:
+        return
+    locations_by_city = {}
+    locations = await _active_locations()
+    if _next_location_id is not None:
+        locations.sort(
+            key=lambda location: (location.id < _next_location_id, location.id)
+        )
+    for location in locations:
+        if location.city_id in tracked_cities:
+            locations_by_city.setdefault(location.city_id, []).append(location)
+    for locations in locations_by_city.values():
+        async with _source_lock:
+            if _paused_until and utc_now() < _paused_until:
+                return
+            await _update_city_offers(locations)
+
+
+async def _update_city_offers(locations: list[StoreLocation]) -> None:
+    """Проверяет каждую цель один раз на точку и объединяет адреса."""
     global _next_location_id
-    async with _source_lock:
-        if _paused_until and utc_now() < _paused_until:
-            return
-        locations = await _active_locations()
-        if not locations:
-            return
-        product_ids, category_ids = await _tracking_targets(locations[0].store_id)
+    if locations:
+        product_ids, category_ids = await _tracking_targets(
+            locations[0].store_id, locations[0].city_id
+        )
         if not product_ids and not category_ids:
             return
 
@@ -307,16 +415,11 @@ async def update_tracked_offers() -> None:
             items = {}
             try:
                 if category_ids:
+                    category_items = {}
                     try:
-                        category_items, complete = await _read_catalog(
-                            location, category_ids
+                        await _read_catalog(
+                            location, category_ids, products=category_items
                         )
-                        if complete:
-                            items = {
-                                code: item
-                                for code, item in category_items.items()
-                                if item.in_stock is not None
-                            }
                     except magnit.MagnitRateLimitError:
                         raise
                     except (
@@ -330,7 +433,15 @@ async def update_tracked_offers() -> None:
                             "Магнит: категории точки %s не проверены",
                             location.external_id,
                         )
+                    finally:
+                        # Успешно разобранные карточки годятся даже при сбое следующей страницы.
+                        items = {
+                            code: item
+                            for code, item in category_items.items()
+                            if item.in_stock is not None
+                        }
                 for external_id in product_ids:
+                    # Категория уже дала состояние этого товара по тому же адресу.
                     if external_id in items:
                         continue
                     try:
@@ -375,5 +486,7 @@ async def update_tracked_offers() -> None:
             observations = []
             for location, items in checked:
                 await _save_offers(db, location, items, observations)
-            await create_offer_notifications(db, store.name, observations)
+            await create_offer_notifications(
+                db, store.name, observations, city_id=locations[0].city_id
+            )
             await db.commit()

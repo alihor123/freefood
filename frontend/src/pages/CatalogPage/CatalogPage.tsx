@@ -21,6 +21,7 @@ import { defaultCatalogFilters, useCatalog } from "../../contexts/CatalogContext
 import type { CatalogFilters } from "./catalog.api"
 import type { Product } from "./catalog.api"
 import styles from "./CatalogPage.module.css"
+import { useCity } from "../../contexts/CityContext"
 
 const priceFormatter = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 })
 
@@ -34,7 +35,9 @@ export default function CatalogPage() {
     products, stores, categories, filters, isLoading, isLoadingMore,
     loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize, cancelCurrentRequest
   } = useCatalog()
-  const showLoading = useDelayedLoading(isLoading)
+  const { city, status: cityStatus, setPickerOpen } = useCity()
+  const catalogLoading = isLoading || cityStatus === "loading"
+  const showLoading = useDelayedLoading(catalogLoading)
   const showMoreLoading = useDelayedLoading(isLoadingMore)
   const [isFilterOpen, setIsFilterOpen] = useState(false)
   const [draftFilters, setDraftFilters] = useState<CatalogFilters>(defaultCatalogFilters)
@@ -46,7 +49,9 @@ export default function CatalogPage() {
   const searchRequestCancelledRef = useRef(false)
 
   // Инициализирует каталог при открытии страницы.
-  useEffect(() => { void initialize() }, [initialize])
+  useEffect(function initializeReadyCatalog() {
+    if (cityStatus === "ready") void initialize()
+  }, [cityStatus, initialize])
 
   // Восстанавливает сохранённую позицию прокрутки каталога.
   useLayoutEffect(function restoreCatalogScroll() {
@@ -188,17 +193,23 @@ export default function CatalogPage() {
     <div className={styles.page}>
       <div className={styles.heading}>
         <PageHeader title="Продукты Даром" brand leading={<img className={styles.logo} src={logo} alt="" />} />
+        <div className={styles.cityRow}>
+          <span>{city?.name ?? "Город"}</span>
+          <button className={styles.cityButton} type="button" onClick={() => setPickerOpen(true)}>
+            Изменить
+          </button>
+        </div>
         <div className={styles.searchRow}>
           <form className={styles.search} onSubmit={submitSearch} role="search">
-            <button type="submit" className={styles.clearSearch} aria-label="Найти">
+            <button type="submit" className={styles.clearSearch} aria-label="Найти" disabled={cityStatus !== "ready"}>
               <SearchIcon className={styles.searchIcon} aria-hidden="true" />
             </button>
-            <input value={searchValue} onChange={changeSearch} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} />
+            <input value={searchValue} onChange={changeSearch} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} disabled={cityStatus !== "ready"} />
             {searchValue && <button type="button" className={styles.clearSearch} onClick={clearSearch} aria-label="Очистить поиск">
               <CloseIcon className={styles.searchIcon} aria-hidden="true" />
             </button>}
           </form>
-          <button className={styles.filterButton} type="button" onClick={openFilters} aria-label="Открыть фильтры">
+          <button className={styles.filterButton} type="button" onClick={openFilters} aria-label="Открыть фильтры" disabled={cityStatus !== "ready"}>
             <FilterIcon aria-hidden="true" />
           </button>
         </div>
@@ -221,17 +232,17 @@ export default function CatalogPage() {
             </div>
           </div>)}
         </div>}
-        {!isLoading && error && (
+        {(cityStatus === "failed" || (!catalogLoading && error)) && (
           <div className={styles.state}>
             <div className={styles.message}>Каталог недоступен</div>
           </div>
         )}
-        {!isLoading && !error && products.length === 0 && (
+        {cityStatus === "ready" && !isLoading && !error && products.length === 0 && (
           <div className={styles.state}>
             <div className={styles.message}>Товары не найдены</div>
           </div>
         )}
-        {!isLoading && !error && products.length > 0 && <>
+        {cityStatus === "ready" && !isLoading && !error && products.length > 0 && <>
           <div className={styles.grid}>
             {products.map((product) => {
               const price = product.current_price

@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, type FocusEvent } from "react"
 import Loading from "./components/Loading/Loading"
 import { useAuth } from "./contexts/AuthContext"
 import { CatalogProvider } from "./contexts/CatalogContext"
+import { CityProvider, useCity } from "./contexts/CityContext"
 import { TrackingStateProvider } from "./contexts/TrackingContext"
 import AppLayout from "./layouts/AppLayout/AppLayout"
 import CatalogPage from "./pages/CatalogPage/CatalogPage"
@@ -43,18 +44,29 @@ function AuthGate() {
 
 // Подключает браузерные маршруты и общие данные каталога и отслеживаний.
 export default function RootRouter() {
+  const { user } = useAuth()
   return (
     <BrowserRouter>
-      <CatalogProvider>
-        <TrackingStateProvider>
-          <Routes>
-            <Route element={<AuthGate />}>
-              <Route path="*" element={<RoutedViews />} />
-            </Route>
-          </Routes>
-        </TrackingStateProvider>
-      </CatalogProvider>
+      <CityProvider key={user?.id}>
+        <CityRoutes />
+      </CityProvider>
     </BrowserRouter>
+  )
+}
+
+// Сбрасывает каталог и его запросы при смене города.
+function CityRoutes() {
+  const { city } = useCity()
+  return (
+    <TrackingStateProvider>
+      <CatalogProvider key={city?.id}>
+        <Routes>
+          <Route element={<AuthGate />}>
+            <Route path="*" element={<RoutedViews />} />
+          </Route>
+        </Routes>
+      </CatalogProvider>
+    </TrackingStateProvider>
   )
 }
 

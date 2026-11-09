@@ -53,6 +53,7 @@ models_module = importlib.import_module("app.auth.models")
 catalog_models_module = importlib.import_module("app.catalog.models")
 tracking_models_module = importlib.import_module("app.tracking.models")
 notification_models_module = importlib.import_module("app.notifications.models")
+city_models_module = importlib.import_module("app.cities.models")
 main_module = importlib.import_module("app.main")
 
 AsyncSessionLocal = database_module.AsyncSessionLocal
@@ -125,6 +126,7 @@ async def _clear_database() -> None:
         await db.execute(delete(Category))
         await db.execute(delete(AuthSession))
         await db.execute(delete(User))
+        await db.execute(delete(city_models_module.CityCatalogState))
         await db.commit()
 
 
@@ -241,6 +243,20 @@ async def _create_catalog() -> dict[str, int]:
             ),
         }
         db.add_all(products.values())
+        await db.flush()
+        db.add_all(
+            catalog_models_module.ProductOffer(
+                product_id=product.id,
+                location_id=location_id,
+                current_price_kopecks=product.current_price_kopecks,
+                previous_price_kopecks=product.previous_price_kopecks,
+                discount_percent=product.discount_percent,
+                in_stock=product.in_stock,
+                last_checked=product.last_checked,
+                is_catalog=True,
+            )
+            for product in products.values()
+        )
         await db.commit()
         return {
             "store": store_id,

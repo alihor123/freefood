@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -9,7 +10,8 @@ from fastapi import APIRouter, FastAPI
 
 from app.auth.router import auth_router
 from app.catalog.router import catalog_router
-from app.catalog.sync import catalog_next_run_at, update_catalog, update_tracked_offers
+from app.catalog.sync import update_catalog, update_tracked_offers
+from app.cities.router import cities_router
 from app.config import BACKEND_DIR, settings
 from app.database import engine
 from app.exceptions import register_exception_handlers
@@ -30,6 +32,7 @@ async def lifespan(app: FastAPI):
     setup_logging()
     logger.info("API запущено")
     scheduler = AsyncIOScheduler(timezone="UTC")
+    app.state.city_catalog_jobs = {}
     try:
         if settings.SESSION_CLEANUP_ENABLED:
             await cleanup_old_sessions()
@@ -44,17 +47,20 @@ async def lifespan(app: FastAPI):
         if settings.CATALOG_UPDATE_ENABLED:
             scheduler.add_job(
                 update_catalog,
-                "interval",
-                hours=settings.CATALOG_UPDATE_INTERVAL_HOURS,
-                next_run_time=await catalog_next_run_at(),
+                "cron",
+                hour=7,
+                minute=0,
+                timezone="Europe/Moscow",
                 id="update_catalog",
                 max_instances=1,
                 coalesce=True,
             )
             scheduler.add_job(
                 update_tracked_offers,
-                "interval",
-                hours=settings.TRACKED_UPDATE_INTERVAL_HOURS,
+                "cron",
+                hour="0,6,12,18",
+                minute=0,
+                timezone="Europe/Moscow",
                 id="update_tracked_offers",
                 max_instances=1,
                 coalesce=True,
@@ -76,6 +82,10 @@ async def lifespan(app: FastAPI):
         ):
             yield
     finally:
+        city_jobs = tuple(app.state.city_catalog_jobs.values())
+        for job in city_jobs:
+            job.cancel()
+        await asyncio.gather(*city_jobs, return_exceptions=True)
         if scheduler.running:
             scheduler.shutdown(wait=False)
         await engine.dispose()
@@ -93,6 +103,7 @@ api_router = APIRouter(prefix="/api")
 
 api_router.include_router(auth_router)
 api_router.include_router(catalog_router)
+api_router.include_router(cities_router)
 api_router.include_router(notifications_router)
 api_router.include_router(tracking_router)
 

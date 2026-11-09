@@ -1,6 +1,8 @@
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion'
 import type { ReactNode } from 'react'
 import { useLocation, useOutlet } from 'react-router-dom'
+import CityPicker from '../../components/CityPicker'
+import { useCity } from '../../contexts/CityContext'
 import Footer from './Footer/Footer'
 import styles from './AppLayout.module.css'
 
@@ -10,6 +12,7 @@ export default function AppLayout() {
   const reduceMotion = useReducedMotion()
   const outlet = useOutlet()
   const routeKey = location.pathname
+  const { pickerOpen, setPickerOpen } = useCity()
 
   return (
     <div className={styles.app}>
@@ -21,6 +24,7 @@ export default function AppLayout() {
         </div>
       </main>
       <Footer />
+      <CityPicker open={pickerOpen} onOpenChange={setPickerOpen} />
     </div>
   )
 }

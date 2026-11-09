@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     text,
     true,
 )
@@ -56,8 +58,10 @@ class StoreLocation(Base):
     store_id: Mapped[int] = mapped_column(
         ForeignKey("stores.id", ondelete="RESTRICT"), nullable=False
     )
-    city_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    city_id: Mapped[int] = mapped_column(ForeignKey("cities.id", name="fk_store_locations_city"), index=True)
     address: Mapped[str] = mapped_column(String(255), nullable=False)
+    latitude: Mapped[float | None] = mapped_column(Float)
+    longitude: Mapped[float | None] = mapped_column(Float)
     external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     store_type: Mapped[str] = mapped_column(
         String(16), default="1", server_default=text("'1'"), nullable=False
@@ -90,6 +94,10 @@ class ProductOffer(Base):
     discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     in_stock: Mapped[bool | None] = mapped_column(Boolean)
     last_checked: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    is_catalog: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    needs_tracking_check: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false()
+    )
 
 
 class Category(Base):

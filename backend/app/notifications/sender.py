@@ -289,7 +289,7 @@ async def _current_offers(notification: Notification, rule: TrackingRule) -> lis
         hours=2 * settings.TRACKED_UPDATE_INTERVAL_HOURS
     )
     async with AsyncSessionLocal() as db:
-        current = await db.scalars(
+        query = (
             select(ProductOffer)
             .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
             .where(
@@ -301,6 +301,9 @@ async def _current_offers(notification: Notification, rule: TrackingRule) -> lis
                 StoreLocation.is_active,
             )
         )
+        if notification.city_id is not None:
+            query = query.where(StoreLocation.city_id == notification.city_id)
+        current = await db.scalars(query)
         valid = {}
         for offer in current:
             snapshot = snapshots[offer.location_id]
@@ -356,6 +359,7 @@ async def _claim_group(scope, now: datetime, claim: datetime):
                     Notification,
                     User.telegram_id,
                     User.telegram_notifications_enabled,
+                    User.city_id,
                     TrackingRule,
                     Product,
                     Category.name,
@@ -376,7 +380,15 @@ async def _check_notification(
     row, claim: datetime, stats: Counter
 ) -> ReadyNotification | None:
     """Проверяет захваченное событие и отменяет его, если скидка устарела."""
-    notification, telegram_id, notifications_enabled, rule, product, category_name = row
+    (
+        notification,
+        telegram_id,
+        notifications_enabled,
+        city_id,
+        rule,
+        product,
+        category_name,
+    ) = row
     if not notifications_enabled:
         logger.info(
             "Уведомление %s отменено: пользователь отключил уведомления",
@@ -386,6 +398,8 @@ async def _check_notification(
         stats["cancelled"] += 1
         return None
     reason = _skip_reason(notification, rule, product)
+    if notification.city_id is not None and notification.city_id != city_id:
+        reason = "пользователь сменил город"
     offers = None
     if reason is None and notification.offers is not None:
         offers = await _current_offers(notification, rule)
@@ -410,12 +424,20 @@ async def _check_notification(
     # Скидки по точкам требуют повторной проверки, пользователь мог
     # выключить уведомления пока выполнялся запрос к каталогу.
     async with AsyncSessionLocal() as db:
-        notifications_enabled = await db.scalar(
-            select(User.telegram_notifications_enabled).where(
-                User.id == notification.user_id
+        current_user = (
+            await db.execute(
+                select(User.telegram_notifications_enabled, User.city_id).where(
+                    User.id == notification.user_id
+                )
             )
+        ).one_or_none()
+    if (
+        current_user is None
+        or not current_user[0]
+        or (
+            notification.city_id is not None and notification.city_id != current_user[1]
         )
-    if not notifications_enabled:
+    ):
         await _set_status(notification.id, claim, "cancelled")
         stats["cancelled"] += 1
         return None
@@ -491,6 +513,7 @@ async def send_pending_notifications(
                     Notification.user_id,
                     Notification.rule_id,
                     Notification.store_name,
+                    Notification.city_id,
                     TrackingRule.category_id,
                 )
                 .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
@@ -507,10 +530,17 @@ async def send_pending_notifications(
     async with httpx.AsyncClient(
         base_url=TELEGRAM_API_URL, timeout=10, transport=transport
     ) as client:
-        for notification_id, user_id, rule_id, store_name, category_id in candidates:
+        for (
+            notification_id,
+            user_id,
+            rule_id,
+            store_name,
+            city_id,
+            category_id,
+        ) in candidates:
             scope = Notification.id == notification_id
             if category_id is not None:
-                key = (user_id, rule_id, store_name)
+                key = (user_id, rule_id, store_name, city_id)
                 if key in seen_categories:
                     continue
                 seen_categories.add(key)
@@ -518,6 +548,7 @@ async def send_pending_notifications(
                     Notification.user_id == user_id,
                     Notification.rule_id == rule_id,
                     Notification.store_name == store_name,
+                    Notification.city_id == city_id,
                 )
             claim = utc_now()
             group = []

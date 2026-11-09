@@ -29,15 +29,13 @@ def notification(client, catalog, login):
             location_id = await db.scalar(
                 select(StoreLocation.id).where(StoreLocation.external_id == "860497")
             )
-            db.add(
-                ProductOffer(
-                    product_id=catalog["chocolate"],
-                    location_id=location_id,
-                    current_price_kopecks=12999,
-                    discount_percent=Decimal("35"),
-                    in_stock=True,
-                    last_checked=utc_now(),
+            await db.execute(
+                update(ProductOffer)
+                .where(
+                    ProductOffer.product_id == catalog["chocolate"],
+                    ProductOffer.location_id == location_id,
                 )
+                .values(previous_price_kopecks=None, last_checked=utc_now())
             )
             await db.commit()
 
@@ -321,16 +319,17 @@ def category_notifications(client, catalog, login):
                 ("candy", 25000, 40),
             ):
                 product = await db.get(Product, catalog[key])
-                offer = ProductOffer(
-                    product_id=product.id,
-                    location_id=location.id,
-                    current_price_kopecks=price,
-                    discount_percent=Decimal(discount),
-                    in_stock=True,
-                    last_checked=utc_now(),
+                offer = await db.scalar(
+                    select(ProductOffer).where(
+                        ProductOffer.product_id == product.id,
+                        ProductOffer.location_id == location.id,
+                    )
                 )
-                db.add(offer)
-                await db.flush()
+                offer.current_price_kopecks = price
+                offer.previous_price_kopecks = None
+                offer.discount_percent = Decimal(discount)
+                offer.in_stock = True
+                offer.last_checked = utc_now()
                 db.add(
                     build_offer_notification(
                         product, "Магнит", user_id, rule["id"], [(offer, location)]

@@ -1,0 +1,45 @@
+.search {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border, #e1e5e8);
+  border-radius: 12px;
+  background: var(--surface, #f4f6f6);
+  font: inherit;
+}
+
+.list {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.city, .skeleton {
+  min-height: 54px;
+  border: 0;
+  border-radius: 12px;
+  background: #f4f6f6;
+}
+
+.city {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.city[aria-pressed="true"] {
+  color: #008544;
+  background: #e4f4eb;
+}
+
+.region, .state {
+  color: #697687;
+  font-size: 14px;
+}
+
+.state {
+  padding: 30px 0;
+  text-align: center;
+}

@@ -11,6 +11,7 @@ from sqlalchemy import create_engine, inspect
 
 from app.auth.models import AuthSession, Base, User
 from app.catalog.models import Category, Product, ProductOffer, Store, StoreLocation
+from app.cities.models import City, CityCatalogState
 from app.config import BACKEND_DIR, settings
 from app.notifications.models import Notification
 from app.tracking.models import TrackingRule
@@ -26,6 +27,8 @@ APP_TABLES = {
     "notifications",
     "store_locations",
     "product_offers",
+    "cities",
+    "city_catalog_states",
 }
 EXPECTED_DATABASE_TABLES = APP_TABLES | {"alembic_version"}
 MODEL_CLASSES = (
@@ -38,6 +41,8 @@ MODEL_CLASSES = (
     Notification,
     StoreLocation,
     ProductOffer,
+    City,
+    CityCatalogState,
 )
 
 
@@ -394,7 +399,8 @@ def test_validation_migration_preserves_catalog_rules_and_notifications(
         )
         before = {
             table: db.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
-            for table in APP_TABLES - {"store_locations", "product_offers"}
+            for table in APP_TABLES
+            - {"store_locations", "product_offers", "cities", "city_catalog_states"}
         }
 
     for revision in ("20261025_0004", "20261025_0003", "20261025_0004"):
@@ -520,13 +526,15 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                     "avatar_bytes",
                     "avatar_content_type",
                     "avatar_source_hash",
+                    "city_id",
                 }
                 and not (
                     name == "notifications"
                     and column in {"previous_price_kopecks", "read_at"}
                 )
             )
-            for name in APP_TABLES - {"store_locations", "product_offers"}
+            for name in APP_TABLES
+            - {"store_locations", "product_offers", "cities", "city_catalog_states"}
         }
         before = {
             name: db.execute(f"SELECT {columns} FROM {name} ORDER BY id").fetchall()

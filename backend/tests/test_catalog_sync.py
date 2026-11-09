@@ -1,4 +1,5 @@
 from decimal import Decimal
+from functools import partial
 
 import pytest
 from sqlalchemy import select
@@ -28,6 +29,14 @@ def _raw(product_id: str, discount: int | None, category=SWEETS, **fields) -> di
         "category": category,
         **fields,
     }
+
+
+@pytest.fixture(autouse=True)
+def catalog_city(monkeypatch):
+    async def selected_cities():
+        return {1}
+
+    monkeypatch.setattr(sync, "_catalog_cities", selected_cities)
 
 
 @pytest.fixture
@@ -75,6 +84,15 @@ def _product(client, external_id: str) -> Product:
     return _query(client, select(Product).where(Product.external_id == external_id))[0]
 
 
+def _offer(client, external_id: str) -> ProductOffer:
+    return _query(
+        client,
+        select(ProductOffer).where(
+            ProductOffer.product_id == _product(client, external_id).id
+        ),
+    )[0]
+
+
 def _notifications(client) -> list[tuple[int, str, Decimal]]:
     return [
         (item.user_id, item.product_name, item.discount_percent)
@@ -102,10 +120,10 @@ def test_first_import_creates_categories_and_products(client, run_sync):
     ]
     chocolate = _product(client, "1")
     assert chocolate.search_name == "товар 1"
-    assert chocolate.discount_percent == Decimal("35.00")
-    assert chocolate.previous_price_kopecks == 15000
-    assert chocolate.last_checked is not None
-    assert _product(client, "2").in_stock is False
+    assert _offer(client, "1").discount_percent == Decimal("35.00")
+    assert _offer(client, "1").previous_price_kopecks == 15000
+    assert _offer(client, "1").last_checked is not None
+    assert _offer(client, "2").in_stock is False
     assert _notifications(client) == []
 
 
@@ -168,6 +186,37 @@ def test_new_product_in_tracked_category_notifies(client, run_sync, login):
     assert [item[1] for item in _notifications(client)] == ["Товар 2"]
 
 
+@pytest.mark.parametrize("page_failed", [False, True])
+def test_tracked_product_reuses_valid_category_item(
+    client, run_sync, login, monkeypatch, page_failed
+):
+    run_sync([_raw("1", 0), _raw("2", 0)])
+    headers = login()
+    first = _product(client, "1")
+    second = _product(client, "2")
+    _track(client, headers, category_id=first.category_id, min_discount_percent=10)
+    for product in (first, second):
+        _track(client, headers, product_id=product.id, min_discount_percent=10)
+
+    async def request(**_):
+        yield [_raw("1", 30), _raw("2", 20, price=-5)]
+        if page_failed:
+            raise RuntimeError("Следующая страница не загрузилась")
+
+    requested = []
+
+    async def fetch_product(_store_code, external_id, **_):
+        requested.append(external_id)
+        return _raw(external_id, 20)
+
+    monkeypatch.setattr(sync.magnit, "request", request)
+    monkeypatch.setattr(sync.magnit, "fetch_product", fetch_product)
+    client.portal.call(sync.update_tracked_offers)
+
+    assert requested == ["2"]
+    assert {item[1] for item in _notifications(client)} == {"Товар 1", "Товар 2"}
+
+
 def test_inactive_rules_and_low_discount_do_not_notify(client, run_sync, login):
     run_sync([_raw("1", 15)])
     headers = login()
@@ -186,26 +235,26 @@ def test_only_full_crawl_marks_missing_products_out_of_stock(client, run_sync):
     run_sync([_raw("1", 10), _raw("2", 20)])
 
     run_sync([_raw("1", 10)], fail=True)
-    assert _product(client, "2").in_stock is True
+    assert _offer(client, "2").in_stock is True
 
     run_sync([_raw("1", 10)])
-    assert _product(client, "1").in_stock is True
-    assert _product(client, "2").in_stock is False
-    assert _product(client, "2").discount_percent is None
+    assert _offer(client, "1").in_stock is True
+    assert _offer(client, "2").in_stock is False
+    assert _offer(client, "2").discount_percent is None
 
 
 def test_invalid_card_preserves_previous_snapshot(client, run_sync):
     run_sync([_raw("1", 10), _raw("2", 20)])
     run_sync([_raw("1", 40), _raw("2", 10, price=-5)])
 
-    assert _product(client, "1").discount_percent == Decimal("10.00")
-    assert _product(client, "2").in_stock is True
+    assert _offer(client, "1").discount_percent == Decimal("10.00")
+    assert _offer(client, "2").in_stock is True
 
 
 def test_valid_duplicate_repairs_invalid_card(client, run_sync):
     run_sync([_raw("1", 20, price=-5)], [_raw("1", 30)])
 
-    assert _product(client, "1").discount_percent == Decimal("30.00")
+    assert _offer(client, "1").discount_percent == Decimal("30.00")
 
 
 def test_daily_crawl_uses_first_successful_location(client, monkeypatch):
@@ -223,16 +272,17 @@ def test_daily_crawl_uses_first_successful_location(client, monkeypatch):
     locations = _query(client, select(StoreLocation).order_by(StoreLocation.id))
 
     assert calls == [locations[0].external_id, locations[1].external_id]
-    assert _product(client, "1").catalog_location_id == locations[1].id
-    assert _product(client, "1").discount_percent == Decimal("25.00")
+    assert _offer(client, "1").location_id == locations[1].id
+    assert _offer(client, "1").discount_percent == Decimal("25.00")
 
 
-def test_daily_crawl_waits_until_snapshot_is_due(client, run_sync):
+def test_first_load_keeps_existing_catalog(client, run_sync):
     run_sync([_raw("1", 10)])
-    last_checked = _product(client, "1").last_checked
-    next_run = client.portal.call(sync.catalog_next_run_at)
+    last_checked = _offer(client, "1").last_checked
 
-    assert (next_run - last_checked).total_seconds() == 24 * 3600
+    client.portal.call(partial(sync.update_catalog, city_id=1))
+
+    assert _offer(client, "1").last_checked == last_checked
 
 
 def test_rate_limit_stops_fallback_and_pauses_tracked_job(client, monkeypatch):
