@@ -76,29 +76,29 @@ async def lifespan(app: FastAPI):
                 max_instances=1,
                 coalesce=True,
             )
-        if settings.NOTIFICATIONS_SEND_ENABLED:
-            scheduler.add_job(
-                send_pending_notifications,
-                "interval",
-                seconds=settings.NOTIFICATIONS_SEND_INTERVAL_SECONDS,
-                id="send_notifications",
-                max_instances=1,
-                coalesce=True,
-            )
-        if scheduler.get_jobs():
-            scheduler.start()
-        mini_app_url = settings.TELEGRAM_MINI_APP_URL
-        async with telegram_bot_lifespan(
-            settings.TELEGRAM_BOT_TOKEN, str(mini_app_url) if mini_app_url else None
-        ):
-            yield
+        async with telegram_bot_lifespan() as bot:
+            if bot is not None and settings.NOTIFICATIONS_SEND_ENABLED:
+                scheduler.add_job(
+                    send_pending_notifications,
+                    "interval",
+                    args=(bot,),
+                    seconds=settings.NOTIFICATIONS_SEND_INTERVAL_SECONDS,
+                    id="send_notifications",
+                    max_instances=1,
+                    coalesce=True,
+                )
+            if scheduler.get_jobs():
+                scheduler.start()
+            try:
+                yield
+            finally:
+                if scheduler.running:
+                    scheduler.shutdown(wait=False)
     finally:
         city_jobs = tuple(app.state.city_catalog_jobs.values())
         for job in city_jobs:
             job.cancel()
         await asyncio.gather(*city_jobs, return_exceptions=True)
-        if scheduler.running:
-            scheduler.shutdown(wait=False)
         await engine.dispose()
         logger.info("API остановлено")
 

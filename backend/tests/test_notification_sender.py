@@ -1,10 +1,18 @@
 import asyncio
-import json
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from unittest.mock import Mock
 
-import httpx
 import pytest
+from aiogram import Bot
+from aiogram.exceptions import (
+    TelegramForbiddenError,
+    TelegramNetworkError,
+    TelegramRetryAfter,
+    TelegramServerError,
+)
+from aiogram.methods import SendMessage
+from aiohttp_socks import ProxyError
 from sqlalchemy import select, update
 
 from app.catalog.models import Product, ProductOffer, StoreLocation
@@ -49,24 +57,29 @@ def notification(client, catalog, login):
     return {"headers": headers, "rule_id": rule["id"]}
 
 
+def _fake_bot(handler):
+    bot = Mock(spec=Bot)
+    bot.send_message.side_effect = handler
+    return bot
+
+
 @pytest.fixture
 def run_sender(client):
     """Запускает отправку, Telegram отвечает заданным кодом или ошибкой сети."""
 
-    def _run(status_code: int = 200, *, network_error: bool = False) -> list[dict]:
+    def _run(error_type=None) -> list[dict]:
         requests = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
-            requests.append(json.loads(request.content))
-            if network_error:
-                raise httpx.ConnectTimeout("timeout")
-            return httpx.Response(
-                status_code, json={"ok": status_code == 200, "description": "x"}
-            )
+        def handler(**kwargs):
+            kwargs.pop("request_timeout")
+            method = SendMessage(**kwargs)
+            requests.append(method.model_dump(exclude_none=True))
+            if error_type is ProxyError:
+                raise ProxyError("proxy refused the connection")
+            if error_type is not None:
+                raise error_type(method, "Telegram request failed")
 
-        client.portal.call(
-            sender.send_pending_notifications, httpx.MockTransport(handler)
-        )
+        client.portal.call(sender.send_pending_notifications, _fake_bot(handler))
         return requests
 
     return _run
@@ -117,16 +130,16 @@ def test_disabled_telegram_notifications_cancel_pending_event(
 
 
 def test_blocked_bot_fails_at_once(client, notification, run_sender):
-    run_sender(403)
+    run_sender(TelegramForbiddenError)
 
     assert _stored(client).status == "failed"
 
 
-@pytest.mark.parametrize("network_error", [False, True])
-def test_temporary_error_postpones_attempt(
-    client, notification, run_sender, network_error
-):
-    run_sender(500, network_error=network_error)
+@pytest.mark.parametrize(
+    "error_type", [TelegramServerError, TelegramNetworkError, ProxyError]
+)
+def test_temporary_error_postpones_attempt(client, notification, run_sender, error_type):
+    run_sender(error_type)
 
     stored = _stored(client)
     assert stored.status == "pending"
@@ -177,11 +190,12 @@ def test_unavailable_offer_is_not_sent(client, notification, run_sender):
 
 
 def test_telegram_retry_after_sets_earliest_retry(client, notification):
-    def handler(_request):
-        return httpx.Response(429, json={"parameters": {"retry_after": 600}})
+    def handler(chat_id, text, **_kwargs):
+        method = SendMessage(chat_id=chat_id, text=text)
+        raise TelegramRetryAfter(method, "too many requests", retry_after=600)
 
     before = utc_now()
-    client.portal.call(sender.send_pending_notifications, httpx.MockTransport(handler))
+    client.portal.call(sender.send_pending_notifications, _fake_bot(handler))
     stored = _stored(client)
     assert stored.status == "pending"
     assert stored.next_attempt_at >= before + timedelta(seconds=600)
@@ -190,16 +204,15 @@ def test_telegram_retry_after_sets_earliest_retry(client, notification):
 def test_concurrent_senders_send_one_message(client, notification):
     calls = []
 
-    async def handler(request):
-        calls.append(request)
+    async def handler(**kwargs):
+        calls.append(kwargs)
         await asyncio.sleep(0.05)
-        return httpx.Response(200, json={"ok": True})
 
     async def send_both():
-        transport = httpx.MockTransport(handler)
+        bot = _fake_bot(handler)
         await asyncio.gather(
-            sender.send_pending_notifications(transport),
-            sender.send_pending_notifications(transport),
+            sender.send_pending_notifications(bot),
+            sender.send_pending_notifications(bot),
         )
 
     client.portal.call(send_both)
@@ -318,7 +331,7 @@ def test_category_events_are_sent_as_one_message(
 def test_category_message_failure_applies_to_all_events(
     client, category_notifications, run_sender
 ):
-    run_sender(500)
+    run_sender(TelegramServerError)
 
     assert _statuses(client) == ["pending", "pending"]
 

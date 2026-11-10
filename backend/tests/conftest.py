@@ -33,6 +33,8 @@ os.environ.update(
     {
         "JWT_SECRET_KEY": f"test-jwt-{secrets.token_urlsafe(48)}",
         "TELEGRAM_BOT_TOKEN": TEST_BOT_TOKEN,
+        "TELEGRAM_MINI_APP_URL": "",
+        "TELEGRAM_PROXY_URL": "",
         "DATABASE_NAME": str(TEST_DATABASE_PATH),
         "JWT_ACCESS_TTL_MINUTES": "10",
         "JWT_REFRESH_TTL_DAYS": "7",

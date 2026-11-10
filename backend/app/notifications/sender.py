@@ -16,7 +16,23 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import urlsplit, urlunsplit
 
-import httpx
+from aiogram import Bot
+from aiogram.enums import ParseMode
+from aiogram.exceptions import (
+    ClientDecodeError,
+    TelegramAPIError,
+    TelegramBadRequest,
+    TelegramForbiddenError,
+    TelegramMigrateToChat,
+    TelegramRetryAfter,
+)
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    LinkPreviewOptions,
+    WebAppInfo,
+)
+from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 from sqlalchemy import and_, or_, select, update
 
 from app.auth.models import User
@@ -30,7 +46,6 @@ from app.tracking.models import TrackingRule
 
 logger = logging.getLogger(__name__)
 
-TELEGRAM_API_URL = "https://api.telegram.org"
 # Паузы между попытками, после последней попытки повторяются раз в час.
 RETRY_DELAYS = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15)]
 HOURLY_RETRY = timedelta(hours=1)
@@ -91,54 +106,49 @@ def format_category_message(category_name: str) -> str:
     )
 
 
-async def send_message(client: httpx.AsyncClient, chat_id: int, text: str) -> None:
-    """Отправляет сообщение и сводит ответ Telegram к двум видам ошибок."""
-    payload = {
-        "chat_id": chat_id,
-        "text": text,
-        "parse_mode": "HTML",
-        "link_preview_options": {"is_disabled": True},
-    }
+async def send_message(bot: Bot, chat_id: int, text: str) -> None:
+    """Отправляет уведомление через aiogram и различает ошибки доставки."""
+    keyboard = None
     if settings.TELEGRAM_MINI_APP_URL is not None:
         parts = urlsplit(str(settings.TELEGRAM_MINI_APP_URL))
         path = f"{parts.path.rstrip('/')}/notifications"
         app_url = urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
-        payload["reply_markup"] = {
-            "inline_keyboard": [
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[
                 [
-                    {
-                        "text": "Открыть Продукты Даром",
-                        "web_app": {"url": app_url},
-                    }
+                    InlineKeyboardButton(
+                        text="Открыть Продукты Даром",
+                        web_app=WebAppInfo(url=app_url),
+                    )
                 ]
             ]
-        }
-    try:
-        response = await client.post(
-            f"/bot{settings.TELEGRAM_BOT_TOKEN}/sendMessage", json=payload
         )
-    except httpx.TransportError as exc:
-        # В repr ошибки нет адреса запроса, токен в лог не попадёт.
-        raise TemporaryError(repr(exc)) from None
 
-    if response.status_code == 200:
-        return
-    retry_after = None
     try:
-        payload = response.json()
-        description = payload.get("description", "")
-        seconds = (payload.get("parameters") or {}).get("retry_after")
-        if response.status_code == 429 and type(seconds) is int and seconds >= 0:
-            retry_after = seconds
-    except (AttributeError, ValueError):
-        description = ""
-    error = f"HTTP {response.status_code} {description}".strip()
-    # 403 — пользователь заблокировал бота или не запускал его,
-    # 400 — чата нет или сообщение некорректно. Повтор не поможет.
-    if response.status_code in (400, 403):
-        raise PermanentError(error)
-    # 429, 5xx и 401 при неверном токене: ошибка не на стороне пользователя.
-    raise TemporaryError(error, retry_after=retry_after)
+        await bot.send_message(
+            chat_id=chat_id,
+            text=text,
+            parse_mode=ParseMode.HTML,
+            link_preview_options=LinkPreviewOptions(is_disabled=True),
+            reply_markup=keyboard,
+            request_timeout=10,
+        )
+    except TelegramRetryAfter as exc:
+        raise TemporaryError(
+            "Telegram ограничил частоту отправки", exc.retry_after
+        ) from None
+    except (TelegramBadRequest, TelegramForbiddenError, TelegramMigrateToChat) as exc:
+        raise PermanentError(type(exc).__name__) from None
+    except (
+        TelegramAPIError,
+        ClientDecodeError,
+        ProxyConnectionError,
+        ProxyError,
+        ProxyTimeoutError,
+        OSError,
+    ) as exc:
+        # Сообщение сетевой ошибки может содержать URL с токеном.
+        raise TemporaryError(type(exc).__name__) from None
 
 
 def _skip_reason(
@@ -363,7 +373,7 @@ async def _check_notification(
 
 
 async def _send_group(
-    client: httpx.AsyncClient, group: list[ReadyNotification], stats: Counter
+    bot: Bot, group: list[ReadyNotification], stats: Counter
 ) -> None:
     """Отправляет одно сообщение и ставит общий итог всем его событиям."""
     first = group[0]
@@ -374,7 +384,7 @@ async def _send_group(
     ids = ", ".join(str(item.notification.id) for item in group)
     attempt_at = None
     try:
-        await send_message(client, first.telegram_id, text)
+        await send_message(bot, first.telegram_id, text)
     except PermanentError as exc:
         logger.warning("Уведомление %s не доставлено: %s", ids, exc)
         status = "failed"
@@ -404,9 +414,7 @@ async def _send_group(
     stats["postponed" if status == "pending" else status] += len(group)
 
 
-async def send_pending_notifications(
-    transport: httpx.AsyncBaseTransport | None = None,
-) -> None:
+async def send_pending_notifications(bot: Bot) -> None:
     """Отправляет готовые события, захватывая каждую категорию целиком."""
     now = utc_now()
     async with AsyncSessionLocal() as db:
@@ -431,38 +439,35 @@ async def send_pending_notifications(
 
     stats = Counter()
     seen_categories = set()
-    async with httpx.AsyncClient(
-        base_url=TELEGRAM_API_URL, timeout=10, transport=transport
-    ) as client:
-        for (
-            notification_id,
-            user_id,
-            rule_id,
-            store_name,
-            city_id,
-            category_id,
-        ) in candidates:
-            scope = Notification.id == notification_id
-            if category_id is not None:
-                key = (user_id, rule_id, store_name, city_id)
-                if key in seen_categories:
-                    continue
-                seen_categories.add(key)
-                scope = and_(
-                    Notification.user_id == user_id,
-                    Notification.rule_id == rule_id,
-                    Notification.store_name == store_name,
-                    Notification.city_id == city_id,
-                )
-            claim = utc_now()
-            group = []
-            for row in await _claim_group(scope, now, claim):
-                item = await _check_notification(row, claim, stats)
-                if item is not None:
-                    group.append(item)
-            if group:
-                await _send_group(client, group, stats)
-                await asyncio.sleep(SEND_DELAY_SECONDS)
+    for (
+        notification_id,
+        user_id,
+        rule_id,
+        store_name,
+        city_id,
+        category_id,
+    ) in candidates:
+        scope = Notification.id == notification_id
+        if category_id is not None:
+            key = (user_id, rule_id, store_name, city_id)
+            if key in seen_categories:
+                continue
+            seen_categories.add(key)
+            scope = and_(
+                Notification.user_id == user_id,
+                Notification.rule_id == rule_id,
+                Notification.store_name == store_name,
+                Notification.city_id == city_id,
+            )
+        claim = utc_now()
+        group = []
+        for row in await _claim_group(scope, now, claim):
+            item = await _check_notification(row, claim, stats)
+            if item is not None:
+                group.append(item)
+        if group:
+            await _send_group(bot, group, stats)
+            await asyncio.sleep(SEND_DELAY_SECONDS)
 
     logger.info(
         "Отправка уведомлений: отправлено %s, отложено %s, отменено %s, не доставлено %s",

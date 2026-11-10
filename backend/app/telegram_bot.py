@@ -2,9 +2,11 @@
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
 from aiogram import Bot, Dispatcher, F
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.filters import CommandStart
 from aiogram.types import (
@@ -13,6 +15,9 @@ from aiogram.types import (
     Message,
     WebAppInfo,
 )
+from aiogram.utils.token import TokenValidationError
+
+from app.config import settings
 
 
 logger = logging.getLogger(__name__)
@@ -37,37 +42,52 @@ async def send_welcome(message: Message, mini_app_url: str) -> None:
     )
 
 
-async def poll_bot(token: str, dispatcher: Dispatcher) -> None:
-    """Получает команды, пока FastAPI работает, и закрывает сессию бота."""
+async def poll_bot(bot: Bot, dispatcher: Dispatcher) -> None:
+    """Получает команды, пока FastAPI работает."""
     try:
-        async with Bot(token).context() as bot:
-            await dispatcher.start_polling(
-                bot,
-                handle_signals=False,
-                close_bot_session=False,
-                handle_as_tasks=False,
-            )
+        await dispatcher.start_polling(
+            bot,
+            handle_signals=False,
+            close_bot_session=False,
+            handle_as_tasks=False,
+        )
     except Exception as error:
         logger.error("Telegram-бот остановлен: %s", type(error).__name__)
 
 
 @asynccontextmanager
-async def telegram_bot_lifespan(token: str, mini_app_url: str | None):
-    """Запускает бота с настроенным адресом и останавливает его вместе с API."""
-    if mini_app_url is None:
-        yield
+async def telegram_bot_lifespan() -> AsyncIterator[Bot | None]:
+    """Открывает общую сессию для команд и уведомлений."""
+    mini_app_url = settings.TELEGRAM_MINI_APP_URL
+    if mini_app_url is None and not settings.NOTIFICATIONS_SEND_ENABLED:
+        yield None
         return
 
-    dispatcher = Dispatcher(mini_app_url=mini_app_url)
-    dispatcher.message.register(send_welcome, CommandStart(), F.chat.type == "private")
-    task = asyncio.create_task(poll_bot(token, dispatcher), name="telegram-bot")
+    session = AiohttpSession(proxy=settings.TELEGRAM_PROXY_URL.strip() or None)
     try:
-        yield
-    finally:
-        if not task.done():
-            try:
-                await asyncio.wait_for(dispatcher.stop_polling(), timeout=5)
-            except (RuntimeError, TimeoutError):
-                task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        bot = Bot(settings.TELEGRAM_BOT_TOKEN, session=session)
+    except TokenValidationError:
+        logger.error("Telegram-бот не запущен: некорректный токен")
+        yield None
+        return
+
+    async with bot.context():
+        if mini_app_url is None:
+            yield bot
+            return
+
+        dispatcher = Dispatcher(mini_app_url=str(mini_app_url))
+        dispatcher.message.register(
+            send_welcome, CommandStart(), F.chat.type == "private"
+        )
+        task = asyncio.create_task(poll_bot(bot, dispatcher), name="telegram-bot")
+        try:
+            yield bot
+        finally:
+            if not task.done():
+                try:
+                    await asyncio.wait_for(dispatcher.stop_polling(), timeout=5)
+                except (RuntimeError, TimeoutError):
+                    task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task

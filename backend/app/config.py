@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     TELEGRAM_BOT_TOKEN: str
     TELEGRAM_MINI_APP_URL: HttpUrl | None = None
+    TELEGRAM_PROXY_URL: str = ""
     JWT_ACCESS_TTL_MINUTES: int = 10
     JWT_REFRESH_TTL_DAYS: int = 7
     JWT_COOKIE_SECURE: bool = True
