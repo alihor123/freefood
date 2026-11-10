@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import HttpUrl, field_validator
+from pydantic import Field, HttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,7 +38,9 @@ class Settings(BaseSettings):
     CATALOG_UPDATE_ENABLED: bool = True
     CATALOG_PRELOAD_ENABLED: bool = False
     CITY_PILOT_CODES: str = ""
-    CATALOG_UPDATE_INTERVAL_HOURS: int = 24
+    CATALOG_UPDATE_HOUR_MSK: int = Field(default=7, ge=0, le=23)
+    TRACKED_UPDATE_HOURS_MSK: str = "0,6,12,18"
+    # Свежесть предложений ограничена двумя такими интервалами.
     TRACKED_UPDATE_INTERVAL_HOURS: int = 6
     MAGNIT_REQUEST_DELAY_SECONDS: float = 0.5
 

@@ -206,8 +206,9 @@ CSRF-проверки и CSRF cookies в MVP отключены. Ролей, per
 | SESSION_CLEANUP_ENABLED | true | Включение очистки |
 | SESSION_CLEANUP_INTERVAL_HOURS | 24 | Интервал очистки в часах |
 | CATALOG_UPDATE_ENABLED | true | Обновление каталога по расписанию |
-| CATALOG_UPDATE_INTERVAL_HOURS | 24 | Интервал загрузки общего ассортимента в часах |
-| TRACKED_UPDATE_INTERVAL_HOURS | 3 | Интервал проверки активных отслеживаний в часах |
+| CATALOG_UPDATE_HOUR_MSK | 7 | Час суточного обновления общего каталога по МСК |
+| TRACKED_UPDATE_HOURS_MSK | 0,6,12,18 | Часы проверки отслеживаемых товаров и категорий по МСК, через запятую |
+| TRACKED_UPDATE_INTERVAL_HOURS | 6 | Для оценки свежести предложений, окно составляет два таких интервала |
 | MAGNIT_REQUEST_DELAY_SECONDS | 0.5 | Пауза перед каждым запросом к Магниту |
 | NOTIFICATIONS_SEND_ENABLED | true | Отправка уведомлений по расписанию |
 | NOTIFICATIONS_SEND_INTERVAL_SECONDS | 60 | Как часто проверять ожидающие события |

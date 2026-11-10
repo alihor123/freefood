@@ -59,7 +59,7 @@ async def lifespan(app: FastAPI):
             scheduler.add_job(
                 update_catalog,
                 "cron",
-                hour=7,
+                hour=settings.CATALOG_UPDATE_HOUR_MSK,
                 minute=0,
                 timezone="Europe/Moscow",
                 id="update_catalog",
@@ -69,7 +69,7 @@ async def lifespan(app: FastAPI):
             scheduler.add_job(
                 update_tracked_offers,
                 "cron",
-                hour="0,6,12,18",
+                hour=settings.TRACKED_UPDATE_HOURS_MSK,
                 minute=0,
                 timezone="Europe/Moscow",
                 id="update_tracked_offers",
