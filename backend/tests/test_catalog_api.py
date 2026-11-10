@@ -263,7 +263,7 @@ def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catal
     )
 
 
-def test_catalog_snapshot_stays_visible_until_successful_refresh(client, catalog):
+def test_stale_snapshot_stays_in_catalog_but_not_in_address_list(client, catalog):
     product_id = catalog["chocolate"]
     _save_offers(
         client,
@@ -275,7 +275,141 @@ def test_catalog_snapshot_stays_visible_until_successful_refresh(client, catalog
         },
     )
     card = client.get(f"/api/products/{product_id}").json()
+    products = client.get("/api/products", params={"search": "шоколад"}).json()
+    summary = next(item for item in products["items"] if item["id"] == product_id)
 
-    assert card["checked_locations"] == 1
-    assert card["discount_percent"] == "35.00"
-    assert card["offers"][0]["current_price"] == "129.99"
+    assert summary["discount_percent"] == "35.00"
+    assert summary["current_price"] == "129.99"
+    assert card["checked_locations"] == 0
+    assert card["offers"] == []
+
+
+def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
+    client, catalog, monkeypatch
+):
+    from app.catalog.adapters import magnit
+
+    locations = _locations_for_city(client, 1)
+    now = utc_now()
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            locations[0].external_id: dict(in_stock=False, last_checked=now),
+            locations[1].external_id: dict(
+                current_price_kopecks=5000,
+                in_stock=True,
+                last_checked=now - timedelta(days=2),
+            ),
+        },
+    )
+    calls = []
+
+    async def fetch_product(store_code, product_id, **_):
+        calls.append(store_code)
+        return {
+            "productId": product_id,
+            "name": "Тёмный ШОКОЛАД 70%",
+            "storeCode": store_code,
+            "price": 9000,
+            "quantity": 0,
+            "promotion": {"discountPercent": None, "oldPrice": None, "isPromotion": False},
+            "gallery": [],
+            "category": {"id": 22, "name": "Сладости"},
+        }
+
+    monkeypatch.setattr(magnit, "fetch_product", fetch_product)
+    response = client.post(
+        f"/api/products/{catalog['chocolate']}/offers/refresh",
+        json={"after_location_id": 0},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert calls == [locations[1].external_id]
+    assert result["after_location_id"] == locations[1].id
+    assert result["failed_locations"] == 0
+    assert result["product"]["checked_locations"] == 2
+    assert any(
+        offer["location_id"] == locations[0].id and offer["in_stock"] is False
+        for offer in result["product"]["offers"]
+    )
+
+    async def refreshed_offer():
+        async with AsyncSessionLocal() as db:
+            return await db.scalar(
+                select(ProductOffer).where(
+                    ProductOffer.product_id == catalog["chocolate"],
+                    ProductOffer.location_id == locations[1].id,
+                )
+            )
+
+    saved = client.portal.call(refreshed_offer)
+    assert saved.in_stock is False
+    assert saved.current_price_kopecks == 9000
+    assert saved.last_checked > now - timedelta(minutes=1)
+
+
+def _locations_for_city(client, city_id):
+    async def query():
+        async with AsyncSessionLocal() as db:
+            return list(
+                await db.scalars(
+                    select(StoreLocation)
+                    .where(StoreLocation.city_id == city_id)
+                    .order_by(StoreLocation.id)
+                )
+            )
+
+    return client.portal.call(query)
+
+
+def test_manual_refresh_failure_preserves_offer_and_advances_cursor(
+    client, catalog, monkeypatch
+):
+    from app.catalog.adapters import magnit
+
+    locations = _locations_for_city(client, 1)
+    stale_check = utc_now() - timedelta(days=2)
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            locations[0].external_id: dict(in_stock=False, last_checked=utc_now()),
+            locations[1].external_id: dict(
+                current_price_kopecks=5000,
+                discount_percent=Decimal("40"),
+                in_stock=True,
+                last_checked=stale_check,
+            ),
+        },
+    )
+
+    async def fail_fetch(*_args, **_kwargs):
+        raise RuntimeError("Магнит не ответил")
+
+    monkeypatch.setattr(magnit, "fetch_product", fail_fetch)
+    response = client.post(
+        f"/api/products/{catalog['chocolate']}/offers/refresh",
+        json={"after_location_id": locations[0].id},
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["after_location_id"] == locations[1].id
+    assert result["failed_locations"] == 1
+
+    async def saved_offer():
+        async with AsyncSessionLocal() as db:
+            return await db.scalar(
+                select(ProductOffer).where(
+                    ProductOffer.product_id == catalog["chocolate"],
+                    ProductOffer.location_id == locations[1].id,
+                )
+            )
+
+    saved = client.portal.call(saved_offer)
+    assert saved.current_price_kopecks == 5000
+    assert saved.discount_percent == Decimal("40.00")
+    assert saved.in_stock is True
+    assert saved.last_checked.replace(tzinfo=stale_check.tzinfo) == stale_check

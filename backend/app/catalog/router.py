@@ -7,13 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
-from app.catalog import service
+from app.catalog import offer_refresh, service
 from app.catalog.schemas import (
     CategoryFilters,
     CategoryListResponse,
     ProductDetail,
     ProductFilters,
     ProductListResponse,
+    ProductOfferRefreshRequest,
+    ProductOfferRefreshResponse,
     StoreListResponse,
 )
 from app.database import get_db
@@ -58,3 +60,19 @@ async def get_product(
 ) -> ProductDetail:
     """Карточка товара."""
     return await service.get_product(product_id, user.city_id, db)
+
+
+@catalog_router.post(
+    "/products/{product_id}/offers/refresh",
+    response_model=ProductOfferRefreshResponse,
+)
+async def refresh_product_offer(
+    payload: ProductOfferRefreshRequest,
+    product_id: int = Path(gt=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProductOfferRefreshResponse:
+    """Проверяет следующую устаревшую точку товара."""
+    return await offer_refresh.refresh_product_offer(
+        product_id, user.city_id, payload.after_location_id, db
+    )

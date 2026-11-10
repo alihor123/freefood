@@ -148,7 +148,7 @@ async def create_rule(
                     ProductOffer.discount_percent >= rule.min_discount_percent,
                     ProductOffer.last_checked
                     >= utc_now()
-                    - timedelta(hours=2 * settings.TRACKED_UPDATE_INTERVAL_HOURS),
+                    - timedelta(hours=settings.tracked_offer_max_age_hours),
                     StoreLocation.city_id
                     == select(User.city_id).where(User.id == user_id).scalar_subquery(),
                     StoreLocation.is_active,

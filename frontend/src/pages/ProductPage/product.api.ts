@@ -23,11 +23,35 @@ const productDetailSchema = productSchema.extend({
 
 export type ProductDetail = z.infer<typeof productDetailSchema>
 
+const productOfferRefreshSchema = z.object({
+  product: productDetailSchema,
+  after_location_id: z.number(),
+  remaining_locations: z.number(),
+  failed_locations: z.number()
+})
+
 // Загружает карточку товара и проверяет ответ API по схеме.
 export async function fetchProduct(productId: string) {
   try {
     const response = await Api.fetchGet(`/api/products/${productId}`, {}, false, true, false)
     return await parseApiResponse(response, productDetailSchema)
+  }
+  catch (error) {
+    throwApiResponseError(error)
+  }
+}
+
+// Обновляет предложения товара, начиная с указанного магазина.
+export async function fetchProductOfferRefresh(productId: string, afterLocationId: number) {
+  try {
+    const response = await Api.fetchPost(
+      `/api/products/${productId}/offers/refresh`,
+      { after_location_id: afterLocationId },
+      {},
+      false,
+      true
+    )
+    return await parseApiResponse(response, productOfferRefreshSchema)
   }
   catch (error) {
     throwApiResponseError(error)

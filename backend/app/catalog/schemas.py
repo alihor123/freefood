@@ -110,6 +110,21 @@ class ProductDetail(CatalogProductSummary):
     total_locations: int = Field(ge=0)
 
 
+class ProductOfferRefreshRequest(BaseModel):
+    """Курсор ручной проверки предложений."""
+
+    after_location_id: int = Field(default=0, ge=0)
+
+
+class ProductOfferRefreshResponse(BaseModel):
+    """Результат одной ручной проверки точки."""
+
+    product: ProductDetail
+    after_location_id: int = Field(ge=0)
+    remaining_locations: int = Field(ge=0)
+    failed_locations: int = Field(ge=0)
+
+
 class ProductOfferRead(BaseModel):
     """Снимок цены и наличия товара в точке сети."""
 

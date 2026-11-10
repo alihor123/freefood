@@ -210,6 +210,29 @@
   margin: -7px 0 0;
 }
 
+.textAction {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #21874f;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.textAction:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.refreshProgress {
+  color: var(--text-muted, #737b88);
+  font-size: 13px;
+}
+
 .offer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -234,6 +257,11 @@
 .offerStock {
   color: var(--text-muted, #737b88);
   font-size: 13px;
+}
+
+.offerUpdated {
+  color: var(--danger-text, #b42318);
+  font-size: 12px;
 }
 
 .offerStock {

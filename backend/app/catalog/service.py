@@ -112,9 +112,17 @@ async def list_categories(
     return CategoryListResponse(items=items, total=len(items))
 
 
-def _location_observations(now: datetime, city_id: int, product_id: int | None = None):
+def _location_observations(
+    now: datetime,
+    city_id: int,
+    product_id: int | None = None,
+    *,
+    offer_since: datetime | None = None,
+    include_catalog: bool = True,
+):
     """Берёт последний снимок города и свежие адресные предложения."""
-    offer_since = now - timedelta(hours=2 * settings.TRACKED_UPDATE_INTERVAL_HOURS)
+    if offer_since is None:
+        offer_since = now - timedelta(hours=settings.tracked_offer_max_age_hours)
     offers = (
         select(
             ProductOffer.product_id,
@@ -131,7 +139,9 @@ def _location_observations(now: datetime, city_id: int, product_id: int | None =
         .where(
             StoreLocation.is_active,
             StoreLocation.city_id == city_id,
-            or_(ProductOffer.is_catalog, ProductOffer.last_checked >= offer_since),
+            or_(ProductOffer.is_catalog, ProductOffer.last_checked >= offer_since)
+            if include_catalog
+            else ProductOffer.last_checked >= offer_since,
         )
     )
     if product_id is not None:
@@ -263,7 +273,10 @@ async def list_products(
     )
 
 
-async def get_product(product_id: int, city_id: int, db: AsyncSession) -> ProductDetail:
+async def get_product(
+    product_id: int, city_id: int, db: AsyncSession, *, offer_since: datetime | None = None
+) -> ProductDetail:
+    """Собирает карточку со свежими предложениями по адресам города."""
     product = await db.scalar(
         select(Product)
         .join(Store, Store.id == Product.store_id)
@@ -271,7 +284,14 @@ async def get_product(product_id: int, city_id: int, db: AsyncSession) -> Produc
     )
     if product is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
-    observations = _location_observations(utc_now(), city_id, product.id).c
+    now = utc_now()
+    observations = _location_observations(
+        now,
+        city_id,
+        product.id,
+        offer_since=offer_since or now - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS),
+        include_catalog=False,
+    ).c
     rows = (
         await db.execute(select(*observations).order_by(*_offer_order(observations)))
     ).all()
@@ -291,7 +311,7 @@ async def get_product(product_id: int, city_id: int, db: AsyncSession) -> Produc
             last_checked=offer.last_checked,
         )
         for offer in rows
-        if offer.in_stock is not None
+        if offer.in_stock is not None and offer.last_checked is not None
     ]
     catalog_offer = next((offer for offer in rows if offer.is_catalog), None)
     return ProductDetail(

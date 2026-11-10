@@ -207,7 +207,7 @@ async def _set_status(notification_id: int, claim: datetime, status: str) -> Non
 async def _current_offers(notification: Notification, rule: TrackingRule) -> list[dict]:
     snapshots = {offer["location_id"]: offer for offer in notification.offers}
     fresh_since = utc_now() - timedelta(
-        hours=2 * settings.TRACKED_UPDATE_INTERVAL_HOURS
+        hours=settings.tracked_offer_max_age_hours
     )
     async with AsyncSessionLocal() as db:
         query = (

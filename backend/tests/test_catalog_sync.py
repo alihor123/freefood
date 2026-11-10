@@ -368,3 +368,117 @@ def test_tracked_product_is_requested_once_per_location_and_addresses_are_groupe
         }
     client.portal.call(sync.update_tracked_offers)
     assert len(_notifications(client)) == 2
+
+
+def test_unknown_category_size_uses_direct_product_request(
+    client, run_sync, login, monkeypatch
+):
+    run_sync([_raw("1", 0)])
+    product = _product(client, "1")
+    _track(client, login(), product_id=product.id, min_discount_percent=20)
+    monkeypatch.setattr(sync.magnit, "category_page_count", lambda *_: None)
+    category_requests = []
+    product_requests = []
+
+    async def request(**kwargs):
+        category_requests.append(kwargs.get("categories"))
+        yield []
+
+    async def fetch_product(store_code, external_id, **_):
+        product_requests.append((store_code, external_id))
+        return _raw(external_id, 25, storeCode=store_code)
+
+    monkeypatch.setattr(sync.magnit, "request", request)
+    monkeypatch.setattr(sync.magnit, "fetch_product", fetch_product)
+    client.portal.call(sync.update_tracked_offers)
+
+    assert category_requests == []
+    assert len(product_requests) == 1
+    assert _notifications(client)[0][1] == "Товар 1"
+
+
+def test_tracked_category_is_scanned_to_end_even_without_page_count(
+    client, run_sync, login, monkeypatch
+):
+    run_sync([_raw("1", 0), _raw("2", 0)])
+    first = _product(client, "1")
+    _track(client, login(), category_id=first.category_id, min_discount_percent=20)
+    _track(client, login(), product_id=first.id, min_discount_percent=20)
+    monkeypatch.setattr(sync.magnit, "category_page_count", lambda *_: None)
+    requested_pages = []
+
+    async def request(**kwargs):
+        requested_pages.append(kwargs.get("categories"))
+        yield [_raw("1", 25)]
+        yield [_raw("2", 30)]
+
+    async def fetch_product(_store_code, external_id, **_):
+        pytest.fail(f"category result should satisfy {external_id}")
+
+    monkeypatch.setattr(sync.magnit, "request", request)
+    monkeypatch.setattr(sync.magnit, "fetch_product", fetch_product)
+    client.portal.call(sync.update_tracked_offers)
+
+    assert requested_pages == [[str(SWEETS["id"])]]
+    assert {item[1] for item in _notifications(client)} == {"Товар 1", "Товар 2"}
+
+
+def test_manual_observation_is_not_lost_before_scheduled_notification(
+    client, run_sync, login, monkeypatch
+):
+    run_sync([_raw("1", 0)])
+    product = _product(client, "1")
+    _track(client, login(), product_id=product.id, min_discount_percent=20)
+    location = _query(client, select(StoreLocation))[0]
+
+    async def save_observation():
+        async with AsyncSessionLocal() as db:
+            offer = await sync.save_manual_offer_observation(
+                db, location, sync.magnit.parse_product(_raw("1", 30))
+            )
+            assert offer.needs_tracking_check is True
+            await db.commit()
+
+    client.portal.call(save_observation)
+    assert _notifications(client) == []
+
+    requested = []
+
+    async def fetch_product(store_code, external_id, **_):
+        requested.append(external_id)
+        return _raw(external_id, 30, storeCode=store_code)
+
+    monkeypatch.setattr(sync.magnit, "fetch_product", fetch_product)
+    client.portal.call(sync.update_tracked_offers)
+
+    assert requested == []
+    assert _notifications(client)[0][1] == "Товар 1"
+    assert _offer(client, "1").needs_tracking_check is False
+    client.portal.call(sync.update_tracked_offers)
+    assert len(_notifications(client)) == 1
+
+
+def test_individual_rules_share_cheaper_category_and_stop_early(
+    client, run_sync, login, monkeypatch
+):
+    goods = ["1", "2", "3", "4"]
+    run_sync([_raw(code, 0) for code in goods])
+    headers = login()
+    for code in goods:
+        _track(client, headers, product_id=_product(client, code).id, min_discount_percent=20)
+
+    monkeypatch.setattr(sync.magnit, "category_page_count", lambda *_: 2)
+
+    async def request(**kwargs):
+        assert kwargs["categories"] == [str(SWEETS["id"])]
+        yield [_raw(code, 30) for code in goods]
+        pytest.fail("the remaining category pages should be skipped")
+
+    async def fetch_product(*_args, **_kwargs):
+        pytest.fail("the category already returned all tracked products")
+
+    monkeypatch.setattr(sync.magnit, "request", request)
+    monkeypatch.setattr(sync.magnit, "fetch_product", fetch_product)
+    client.portal.call(sync.update_tracked_offers)
+
+    assert len(_notifications(client)) == len(goods)

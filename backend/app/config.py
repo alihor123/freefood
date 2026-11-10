@@ -16,36 +16,63 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Секрет для подписи JWT.
     JWT_SECRET_KEY: str
+    # Токен бота для проверки Telegram init data и отправки сообщений.
     TELEGRAM_BOT_TOKEN: str
+    # HTTPS-адрес кнопки Mini App. Пустое значение отключает polling бота.
     TELEGRAM_MINI_APP_URL: HttpUrl | None = None
+    # Необязательный прокси для запросов бота к Telegram.
     TELEGRAM_PROXY_URL: str = ""
+    # Срок действия access-токена в минутах.
     JWT_ACCESS_TTL_MINUTES: int = 10
+    # Срок действия refresh-токена в днях.
     JWT_REFRESH_TTL_DAYS: int = 7
+    # Передавать cookies только по HTTPS.
     JWT_COOKIE_SECURE: bool = True
+    # Правило передачи cookies между сайтами.
     JWT_COOKIE_SAMESITE: str = "lax"
 
+    # Отключает проверку возраста Telegram init data для разработки.
     DEV_MODE: bool = False
     # Временный вход без Telegram под общим тестовым пользователем.
     TEST_LOGIN_ENABLED: bool = False
+    # Максимальный возраст Telegram init data в секундах.
     TELEGRAM_INIT_DATA_TTL_SECONDS: int = 86_400
+    # Допустимое опережение времени Telegram init data относительно сервера.
     TELEGRAM_CLOCK_SKEW_SECONDS: int = 30
 
+    # Путь к SQLite. Относительный путь считается от каталога backend.
     DATABASE_NAME: str = "freefood.db"
+    # Максимум активных сессий на пользователя.
     MAX_ACTIVE_SESSIONS: int = 5
+    # Включает периодическую очистку завершённых сессий.
     SESSION_CLEANUP_ENABLED: bool = True
+    # Интервал очистки завершённых сессий в часах.
     SESSION_CLEANUP_INTERVAL_HOURS: int = 24
 
+    # Включает ежедневное обновление полного каталога.
     CATALOG_UPDATE_ENABLED: bool = True
+    # Включает фоновую предзагрузку каталога для городов без данных.
     CATALOG_PRELOAD_ENABLED: bool = False
+    # Необязательный список кодов пилотных городов через запятую.
     CITY_PILOT_CODES: str = ""
+    # Час ежедневного обновления каталога по московскому времени.
     CATALOG_UPDATE_HOUR_MSK: int = Field(default=7, ge=0, le=23)
+    # Часы запуска фоновой проверки отслеживаний по Москве, через запятую.
     TRACKED_UPDATE_HOURS_MSK: str = "0,6,12,18"
-    # Свежесть предложений ограничена двумя такими интервалами.
-    TRACKED_UPDATE_INTERVAL_HOURS: int = 6
+    # Старый параметр для расчёта срока свежести, если новый не задан.
+    TRACKED_UPDATE_INTERVAL_HOURS: int = Field(default=6, ge=1)
+    # Максимальный возраст предложения, показываемого в карточке, в часах.
+    PRODUCT_OFFER_MAX_AGE_HOURS: int = Field(default=24, ge=1)
+    # Максимальный возраст предложения для отслеживаний в часах.
+    TRACKED_OFFER_MAX_AGE_HOURS: int | None = Field(default=None, ge=1)
+    # Пауза перед запросами к Магниту в секундах.
     MAGNIT_REQUEST_DELAY_SECONDS: float = 0.5
 
+    # Включает отправку уведомлений в Telegram.
     NOTIFICATIONS_SEND_ENABLED: bool = True
+    # Интервал проверки очереди уведомлений в секундах.
     NOTIFICATIONS_SEND_INTERVAL_SECONDS: int = 60
 
     @field_validator("TELEGRAM_MINI_APP_URL", mode="before")
@@ -66,6 +93,13 @@ class Settings(BaseSettings):
         if not database_path.is_absolute():
             database_path = BACKEND_DIR / database_path
         return f"sqlite+aiosqlite:///{database_path.resolve().as_posix()}"
+
+    @property
+    def tracked_offer_max_age_hours(self) -> int:
+        """Возвращает заданный срок или совместимый срок из старой настройки."""
+        if self.TRACKED_OFFER_MAX_AGE_HOURS is not None:
+            return self.TRACKED_OFFER_MAX_AGE_HOURS
+        return 2 * self.TRACKED_UPDATE_INTERVAL_HOURS
 
 
 settings = Settings()

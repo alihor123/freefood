@@ -1,17 +1,18 @@
 import { useIsPresent } from "framer-motion"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import autorenewIcon from "../../assets/icons/autorenew.svg"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
 import magnitLogo from "../../assets/magnit.svg"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
 import { useTrackingState } from "../../contexts/TrackingContext"
+import { useToast } from "../../contexts/ToastContext"
 import { ApiError } from "../../services/api"
 import { formatRelativeTime } from "../../services/relativeTime"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
-import { fetchProduct, type ProductDetail } from "./product.api"
+import { fetchProduct, fetchProductOfferRefresh, type ProductDetail } from "./product.api"
 import styles from "./ProductPage.module.css"
 
 type LocationState = { returnTo?: string }
@@ -38,6 +39,7 @@ export default function ProductPage() {
   const location = useLocation()
   const navigate = useNavigate()
   const isPresent = useIsPresent()
+  const { showToast } = useToast()
   const { trackedProductIds, productRules, isLoading: trackingLoading } = useTrackingState()
   const [product, setProduct] = useState<ProductDetail | null>(null)
   const [storeName, setStoreName] = useState("")
@@ -45,15 +47,33 @@ export default function ProductPage() {
   const [status, setStatus] = useState<"loading" | "ready" | "not-found" | "error">("loading")
   const showLoading = useDelayedLoading(status === "loading")
   const [trackOpen, setTrackOpen] = useState(false)
+  // Состояние ручной проверки адресов и действия после ошибки.
+  const [refreshingOffers, setRefreshingOffers] = useState(false)
+  const [offersRemaining, setOffersRemaining] = useState(0)
+  const [retryAvailable, setRetryAvailable] = useState(false)
+  // Поздний ответ предыдущего запуска не меняет открытую карточку.
+  const refreshRun = useRef(0)
   const returnTo = (location.state as LocationState | null)?.returnTo
   const isTracked = product !== null && trackedProductIds.has(product.id)
   const hasDiscount = (product?.discount_percent ?? 0) > 0
 
+  // Останавливает обновление наличия при закрытии карточки или редактора.
+  useEffect(function stopOfferRefreshWhenHidden() {
+    if (!isPresent || trackOpen) {
+      refreshRun.current += 1
+      setRefreshingOffers(false)
+    }
+  }, [isPresent, trackOpen])
+
   // Загружает данные товара, пока открыта карточка.
   useEffect(function loadProduct() {
     let active = true
+    refreshRun.current += 1
     setStatus("loading")
     setProduct(null)
+    setRefreshingOffers(false)
+    setOffersRemaining(0)
+    setRetryAvailable(false)
 
     // Дополняет карточку названиями магазина и категории.
     async function loadRelatedProductInfo(item: ProductDetail) {
@@ -63,6 +83,7 @@ export default function ProductPage() {
       ])
       if (!active) return
       setProduct(item)
+      setOffersRemaining(Math.max(0, item.total_locations - item.checked_locations))
       const stores = storesResult.status === "fulfilled" ? storesResult.value : []
       const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : []
       setStoreName(stores.find((store) => store.id === item.store_id)?.name ?? "")
@@ -86,13 +107,52 @@ export default function ProductPage() {
     // Игнорирует запоздавший ответ после закрытия карточки.
     return function ignoreProductResponse() {
       active = false
+      refreshRun.current += 1
     }
   }, [productId])
 
   // Возвращает к предыдущему списку или открывает каталог при прямом входе.
   function goBack() {
+    refreshRun.current += 1
     if (isSafeReturnPath(returnTo)) navigate(-1)
     else navigate("/", { replace: true })
+  }
+
+  // Последовательно обновляет данные по одной точке и показывает итоговые ошибки.
+  async function refreshOffers() {
+    if (!product || refreshingOffers || !isPresent || trackOpen) return
+    const runId = ++refreshRun.current
+    setRefreshingOffers(true)
+    setRetryAvailable(false)
+    let afterLocationId = 0
+    let failed = 0
+    try {
+      // Повтор начинается с начала, а сервер сам пропускает уже свежие точки.
+      let remaining = Math.max(0, product.total_locations - product.checked_locations)
+      while (refreshRun.current === runId && remaining > 0) {
+        const result = await fetchProductOfferRefresh(productId, afterLocationId)
+        if (refreshRun.current !== runId) return
+        if (result.remaining_locations > 0 && result.after_location_id <= afterLocationId) {
+          throw new Error("Проверка адресов не продвинулась")
+        }
+        setProduct(result.product)
+        afterLocationId = result.after_location_id
+        failed += result.failed_locations
+        remaining = result.remaining_locations
+        setOffersRemaining(remaining)
+      }
+      if (refreshRun.current === runId && failed > 0) {
+        setRetryAvailable(true)
+        showToast({ message: `Не удалось обновить данные по ${failed} точкам`, type: "error" })
+      }
+    } catch {
+      if (refreshRun.current === runId) {
+        setRetryAvailable(true)
+        showToast({ message: "Не удалось обновить наличие и цены", type: "error" })
+      }
+    } finally {
+      if (refreshRun.current === runId) setRefreshingOffers(false)
+    }
   }
   const targets: TrackingTarget[] = product
     ? [{ type: "product", id: product.id, name: product.name, storeName, imageUrl: product.image_url }]
@@ -172,12 +232,24 @@ export default function ProductPage() {
             <div className={styles.section} role="region" aria-label="Наличие и цены">
               <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
               <div className={styles.coverage}>Актуальные данные по {product.checked_locations} из {product.total_locations} точек</div>
+              {refreshingOffers ? (
+                <span className={styles.refreshProgress} role="status">Проверяем адреса…</span>
+              ) : (offersRemaining > 0 || retryAvailable) && (
+                <button className={styles.textAction} type="button" onClick={refreshOffers}>
+                  {retryAvailable ? "Повторить" : "Показать все"}
+                </button>
+              )}
               {product.offers.map((offer) => (
                 <div className={styles.offer} key={offer.location_id}>
                   <div className={styles.offerDetails}>
                     <div className={styles.offerAddress}>{offer.address}</div>
                     {offer.in_stock === true && offer.current_price !== null && (
                       <div className={`${styles.offerPrice} ${styles.copyable}`}>{formatPrice(offer.current_price)}</div>
+                    )}
+                    {offer.last_checked && (
+                      <time className={styles.offerUpdated} dateTime={offer.last_checked}>
+                        {formatUpdatedAt(offer.last_checked)}
+                      </time>
                     )}
                   </div>
                   <span className={styles.offerStock} data-available={offer.in_stock === true}>

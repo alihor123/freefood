@@ -7,6 +7,7 @@
 
 import asyncio
 import logging
+from collections import OrderedDict
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from uuid import uuid4
@@ -27,6 +28,27 @@ CATALOG_TYPE = "1"
 PAGE_SIZE = 50  # Больший limit API отклоняет.
 MAX_ATTEMPTS = 3
 _request_lock = asyncio.Lock()
+_category_page_counts: OrderedDict[tuple[str, str], int] = OrderedDict()
+_PAGE_COUNT_CACHE_SIZE = 2_000
+
+
+def category_page_count(store_code: str, category_id: str) -> int | None:
+    """Возвращает число страниц последнего полного обхода категории."""
+    key = (store_code, str(category_id))
+    value = _category_page_counts.get(key)
+    if value is not None:
+        _category_page_counts.move_to_end(key)
+    return value
+
+
+def _remember_category_page_count(
+    store_code: str, category_id: str, page_count: int
+) -> None:
+    key = (store_code, str(category_id))
+    _category_page_counts[key] = page_count
+    _category_page_counts.move_to_end(key)
+    while len(_category_page_counts) > _PAGE_COUNT_CACHE_SIZE:
+        _category_page_counts.popitem(last=False)
 
 
 class MagnitRateLimitError(RuntimeError):
@@ -158,6 +180,7 @@ async def request(
     categories: list[str] | None = None,
     store_type: str = STORE_TYPE,
     max_pages: int | None = None,
+    max_pages_per_category: int | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> AsyncIterator[list[dict]]:
     """Отдаёт товары магазина по страницам за один полный обход каталога.
@@ -188,6 +211,7 @@ async def request(
         pages = 0
         for category in category_list:
             offset = 0
+            category_pages = 0
             while True:
                 page = await _call(
                     client,
@@ -204,6 +228,7 @@ async def request(
                     },
                 )
                 pages += 1
+                category_pages += 1
                 items = []
                 for raw in page["items"]:
                     items.append(
@@ -219,7 +244,7 @@ async def request(
                     yield items
                 if max_pages is not None and pages >= max_pages:
                     return
-                if max_pages is not None:
+                if max_pages_per_category is not None and category_pages >= max_pages_per_category:
                     break
 
                 pagination = page["pagination"]
@@ -229,6 +254,11 @@ async def request(
                 if next_offset <= offset:
                     raise ValueError("Магнит вернул повторяющийся номер страницы")
                 offset = next_offset
+            # Сохраняем число страниц только после полного обхода категории.
+            if max_pages is None and max_pages_per_category is None:
+                _remember_category_page_count(
+                    store_code, str(category["id"]), category_pages
+                )
 
         logger.info("Магнит: обход завершён")
 
@@ -286,3 +316,13 @@ def parse_product(raw: dict) -> ProductData:
         if raw.get("isMissing") is True
         else (quantity > 0 if quantity is not None else None),
     )
+
+
+def parse_point_offer(raw: object, *, store_code: str, product_id: str) -> ProductData | None:
+    """Проверяет, что ответ относится к запрошенному товару и точке."""
+    if not isinstance(raw, dict) or str(raw.get("storeCode")) != store_code:
+        return None
+    item = parse_product(raw)
+    if item.external_id != product_id or item.in_stock is None:
+        return None
+    return item

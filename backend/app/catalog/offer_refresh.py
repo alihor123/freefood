@@ -1,0 +1,143 @@
+"""Проверка одной точки при открытой карточке товара."""
+
+import asyncio
+from datetime import datetime, timedelta
+from decimal import InvalidOperation
+
+import httpx
+from fastapi import HTTPException
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.catalog import sync
+from app.catalog.adapters import magnit
+from app.catalog.adapters.schemas import ProductData
+from app.catalog.models import Product, ProductOffer, Store, StoreLocation
+from app.catalog.schemas import ProductOfferRefreshResponse
+from app.catalog.service import get_product
+from app.config import settings
+from app.database import utc_now
+
+
+def _unchecked_locations(
+    product_id: int, city_id: int, after_location_id: int, offer_since: datetime
+):
+    """Находит точки без свежего результата, начиная после курсора."""
+    return (
+        select(StoreLocation)
+        .join(Product, Product.store_id == StoreLocation.store_id)
+        .outerjoin(
+            ProductOffer,
+            (ProductOffer.product_id == Product.id)
+            & (ProductOffer.location_id == StoreLocation.id),
+        )
+        .where(
+            Product.id == product_id,
+            StoreLocation.city_id == city_id,
+            StoreLocation.is_active,
+            StoreLocation.id > after_location_id,
+            or_(
+                ProductOffer.in_stock.is_(None),
+                ProductOffer.last_checked.is_(None),
+                ProductOffer.last_checked < offer_since,
+            ),
+        )
+    )
+
+
+def _check_source_pause() -> None:
+    """Возвращает срок ожидания, пока действует общая пауза Магнита."""
+    retry_after = sync.source_retry_after()
+    if retry_after:
+        raise HTTPException(
+            429,
+            "Источник временно ограничил запросы",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+async def _fetch_offer(location: StoreLocation, external_id: str) -> ProductData | None:
+    """Принимает только известное наличие нужного товара в запрошенной точке."""
+    try:
+        # Оставляем запас до 30-секундного таймаута фронтенда.
+        async with asyncio.timeout(20):
+            raw = await magnit.fetch_product(
+                location.external_id, external_id, store_type=location.store_type
+            )
+        return magnit.parse_point_offer(
+            raw, store_code=location.external_id, product_id=external_id
+        )
+    except magnit.MagnitRateLimitError as error:
+        sync.pause_source(error)
+        raise HTTPException(
+            429,
+            "Источник временно ограничил запросы",
+            headers={"Retry-After": str(sync.source_retry_after())},
+        ) from error
+    except (
+        httpx.HTTPError,
+        TimeoutError,
+        RuntimeError,
+        KeyError,
+        TypeError,
+        ValueError,
+        InvalidOperation,
+    ):
+        return None
+
+
+async def refresh_product_offer(
+    product_id: int, city_id: int, after_location_id: int, db: AsyncSession
+) -> ProductOfferRefreshResponse:
+    """Проверяет один адрес и возвращает карточку с новым прогрессом."""
+    offer_since = utc_now() - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
+    external_id = await db.scalar(
+        select(Product.external_id)
+        .join(Store, Store.id == Product.store_id)
+        .where(Product.id == product_id, Store.is_active)
+    )
+    if external_id is None:
+        raise HTTPException(404, "Товар не найден")
+
+    target = _unchecked_locations(product_id, city_id, after_location_id, offer_since)
+    has_target = await db.scalar(target.with_only_columns(StoreLocation.id).limit(1))
+    failed_locations = 0
+    if has_target is not None:
+        await db.rollback()
+        _check_source_pause()
+        try:
+            await asyncio.wait_for(sync.source_lock.acquire(), timeout=1)
+        except TimeoutError as error:
+            raise HTTPException(
+                503, "Источник занят обновлением каталога", headers={"Retry-After": "1"}
+            ) from error
+        try:
+            _check_source_pause()
+            # Перечитываем после ожидания. Другой запрос мог уже проверить эту точку.
+            location = await db.scalar(target.order_by(StoreLocation.id).limit(1))
+            if location is not None:
+                after_location_id = location.id
+                # Отсоединяем точку, чтобы закрыть транзакцию на время HTTP-запроса.
+                db.expunge(location)
+                await db.rollback()
+                item = await _fetch_offer(location, external_id)
+                if item is None:
+                    failed_locations = 1
+                else:
+                    await sync.save_manual_offer_observation(db, location, item)
+                    await db.commit()
+        finally:
+            sync.source_lock.release()
+
+    remaining = _unchecked_locations(
+        product_id, city_id, after_location_id, offer_since
+    )
+    return ProductOfferRefreshResponse(
+        product=await get_product(product_id, city_id, db, offer_since=offer_since),
+        after_location_id=after_location_id,
+        remaining_locations=await db.scalar(
+            select(func.count()).select_from(remaining.subquery())
+        )
+        or 0,
+        failed_locations=failed_locations,
+    )
