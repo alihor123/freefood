@@ -34,11 +34,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [hasOlderUnread, setHasOlderUnread] = useState(false)
   const [readingAll, setReadingAll] = useState(false)
   const generation = useRef(0)
-  const request = useRef<AbortController | null>(null)
+  const listRequestId = useRef(0)
+  const listPending = useRef(false)
   const readAtById = useRef(new Map<number, string>())
   const pendingReads = useRef(new Set<number>())
-  const appendRequest = useRef<AbortController | null>(null)
-  const appendInFlight = useRef(false)
   const hasUnread = hasOlderUnread || items.some((item) => item.read_at === null)
 
   // Объединяет страницы в том же порядке, что использует сервер для курсора.
@@ -54,31 +53,26 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   // Загружает уведомления и сохраняет более новые отметки о прочтении.
   const reload = useCallback(async function reloadNotifications() {
     if (status !== "authenticated") return
-    request.current?.abort()
-    appendRequest.current?.abort()
-    appendRequest.current = null
-    appendInFlight.current = false
-    const controller = new AbortController()
-    request.current = controller
-    const currentGeneration = generation.current
+    const requestId = ++listRequestId.current
+    listPending.current = true
     setLoading(true)
     setFailed(false)
     setLoadingMore(false)
     setLoadMoreFailed(false)
 
     try {
-      const page = await getNotifications(controller.signal)
-      if (generation.current !== currentGeneration || request.current !== controller) return
+      const page = await getNotifications()
+      if (listRequestId.current !== requestId) return
       setItems(mergeNotifications([], page.items))
       setHasMore(page.items.length === NOTIFICATIONS_PAGE_SIZE)
       setHasOlderUnread(page.hasOlderUnread)
     }
     catch {
-      if (generation.current === currentGeneration && request.current === controller && !controller.signal.aborted) setFailed(true)
+      if (listRequestId.current === requestId) setFailed(true)
     }
     finally {
-      if (generation.current === currentGeneration && request.current === controller) {
-        request.current = null
+      if (listRequestId.current === requestId) {
+        listPending.current = false
         setLoading(false)
       }
     }
@@ -86,28 +80,24 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
 
   // Загружает следующую страницу от самого старого уже показанного уведомления.
   async function loadNextPage() {
-    if (status !== "authenticated" || appendInFlight.current || !hasMore || !items.length) return
-    appendInFlight.current = true
-    const currentGeneration = generation.current
-    const controller = new AbortController()
-    appendRequest.current?.abort()
-    appendRequest.current = controller
+    if (status !== "authenticated" || listPending.current || !hasMore || !items.length) return
+    const requestId = ++listRequestId.current
+    listPending.current = true
     setLoadingMore(true)
     setLoadMoreFailed(false)
 
     try {
       const oldestId = items[items.length - 1].id
-      const page = await getNotifications(controller.signal, oldestId)
-      if (generation.current !== currentGeneration || appendRequest.current !== controller) return
+      const page = await getNotifications(oldestId)
+      if (listRequestId.current !== requestId) return
       setItems((current) => mergeNotifications(current, page.items))
       setHasMore(page.items.length === NOTIFICATIONS_PAGE_SIZE)
       setHasOlderUnread(page.hasOlderUnread)
     } catch {
-      if (generation.current === currentGeneration && appendRequest.current === controller && !controller.signal.aborted) setLoadMoreFailed(true)
+      if (listRequestId.current === requestId) setLoadMoreFailed(true)
     } finally {
-      if (generation.current === currentGeneration && appendRequest.current === controller) {
-        appendRequest.current = null
-        appendInFlight.current = false
+      if (listRequestId.current === requestId) {
+        listPending.current = false
         setLoadingMore(false)
       }
     }
@@ -153,11 +143,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       if (generation.current !== currentGeneration) return
 
       // Ответы страниц, запрошенных до отметки, могут содержать старые статусы.
-      request.current?.abort()
-      request.current = null
-      appendRequest.current?.abort()
-      appendRequest.current = null
-      appendInFlight.current = false
+      listRequestId.current += 1
+      listPending.current = false
       setLoading(false)
       setLoadingMore(false)
       setHasOlderUnread(false)
@@ -178,11 +165,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   // Загружает список после готовности авторизации и очищает данные при смене аккаунта.
   useEffect(function syncNotificationsWithAccount() {
     generation.current += 1
-    request.current?.abort()
-    request.current = null
-    appendRequest.current?.abort()
-    appendRequest.current = null
-    appendInFlight.current = false
+    listRequestId.current += 1
+    listPending.current = false
     pendingReads.current.clear()
     readAtById.current.clear()
     setItems([])
@@ -195,11 +179,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     setReadingAll(false)
     if (status === "authenticated" && userId !== undefined) void reload()
 
-    // Отменяет запросы предыдущего профиля или закрытого приложения.
-    return function cancelNotificationLoad() {
+    // Игнорирует ответы предыдущего профиля или закрытого приложения.
+    return function ignoreNotificationResponses() {
       generation.current += 1
-      request.current?.abort()
-      appendRequest.current?.abort()
+      listRequestId.current += 1
     }
   }, [reload, status, userId])
 

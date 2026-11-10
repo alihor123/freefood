@@ -89,7 +89,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number) {
     page_size: 20
   })
   try {
-    const response = await Api.fetchGet(`/api/products${params}`, {}, false, true, undefined, false)
+    const response = await Api.fetchGet(`/api/products${params}`, {}, false, true, false)
     return await parseApiResponse(response, productsResponseSchema)
   }
   catch (error) {
@@ -98,9 +98,9 @@ export async function fetchProducts(filters: CatalogFilters, page: number) {
 }
 
 // Загружает список магазинов для фильтров каталога.
-export async function fetchStores(signal?: AbortSignal) {
+export async function fetchStores() {
   try {
-    const response = await Api.fetchGet("/api/stores", {}, false, true, signal, false)
+    const response = await Api.fetchGet("/api/stores", {}, false, true, false)
     return (await parseApiResponse(response, storesResponseSchema)).items
   }
   catch (error) {
@@ -109,10 +109,10 @@ export async function fetchStores(signal?: AbortSignal) {
 }
 
 // Загружает категории выбранных магазинов.
-export async function fetchCategories(storeIds: number[], signal?: AbortSignal) {
+export async function fetchCategories(storeIds: number[]) {
   const params = queryString({ store_ids: storeIds })
   try {
-    const response = await Api.fetchGet(`/api/categories${params}`, {}, false, true, signal, false)
+    const response = await Api.fetchGet(`/api/categories${params}`, {}, false, true, false)
     return (await parseApiResponse(response, categoriesResponseSchema)).items
   }
   catch (error) {

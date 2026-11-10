@@ -45,7 +45,7 @@ export function CityProvider({ children }: PropsWithChildren) {
       const requestId = ++nextStatusRequestId.current
       statusRequest.current = requestId
       try {
-        const response = await Api.fetchGet("/api/cities/current/status", {}, false, true, undefined, false)
+        const response = await Api.fetchGet("/api/cities/current/status", {}, false, true, false)
         const result = await parseApiResponse(response, statusSchema)
         if (statusRequest.current === requestId) setCurrent(result)
       }
@@ -85,7 +85,7 @@ export function CityProvider({ children }: PropsWithChildren) {
     listPending.current = true
     setCitiesError(false)
     try {
-      const response = await Api.fetchGet("/api/cities", {}, false, true, undefined, false)
+      const response = await Api.fetchGet("/api/cities", {}, false, true, false)
       setCities(await parseApiResponse(response, z.array(citySchema)))
     }
     catch {

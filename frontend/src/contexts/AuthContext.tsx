@@ -170,12 +170,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Загружает аватар один раз на пользователя, чтобы профиль не запрашивал его при каждом открытии.
   useEffect(function loadAvatar() {
     if (userId === undefined || !hasAvatar) return
-    const controller = new AbortController()
+    let active = true
     let url: string | null = null
 
-    Api.fetchGet("/api/auth/avatar", {}, false, true, controller.signal)
+    Api.fetchGet("/api/auth/avatar")
       .then((response) => response.blob())
       .then(function saveAvatar(blob) {
+        if (!active) return
         url = URL.createObjectURL(blob)
         setAvatarUrl(url)
       })
@@ -183,7 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => undefined)
 
     return function releaseAvatar() {
-      controller.abort()
+      active = false
       if (url) URL.revokeObjectURL(url)
       setAvatarUrl(null)
     }

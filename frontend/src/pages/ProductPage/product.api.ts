@@ -24,9 +24,9 @@ const productDetailSchema = productSchema.extend({
 export type ProductDetail = z.infer<typeof productDetailSchema>
 
 // Загружает карточку товара и проверяет ответ API по схеме.
-export async function fetchProduct(productId: string, signal: AbortSignal) {
+export async function fetchProduct(productId: string) {
   try {
-    const response = await Api.fetchGet(`/api/products/${productId}`, {}, false, true, signal)
+    const response = await Api.fetchGet(`/api/products/${productId}`, {}, false, true, false)
     return await parseApiResponse(response, productDetailSchema)
   }
   catch (error) {

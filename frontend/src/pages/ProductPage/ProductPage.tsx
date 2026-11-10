@@ -49,9 +49,8 @@ export default function ProductPage() {
   const isTracked = product !== null && trackedProductIds.has(product.id)
   const hasDiscount = (product?.discount_percent ?? 0) > 0
 
-  // Загружает данные товара и отменяет запрос при смене карточки.
+  // Загружает данные товара, пока открыта карточка.
   useEffect(function loadProduct() {
-    const controller = new AbortController()
     let active = true
     setStatus("loading")
     setProduct(null)
@@ -59,8 +58,8 @@ export default function ProductPage() {
     // Дополняет карточку названиями магазина и категории.
     async function loadRelatedProductInfo(item: ProductDetail) {
       const [storesResult, categoriesResult] = await Promise.allSettled([
-        fetchStores(controller.signal),
-        fetchCategories([item.store_id], controller.signal)
+        fetchStores(),
+        fetchCategories([item.store_id])
       ])
       if (!active) return
       setProduct(item)
@@ -74,20 +73,19 @@ export default function ProductPage() {
     // Загружает товар и обрабатывает ошибки запроса.
     async function loadProductDetails() {
       try {
-        const item = await fetchProduct(productId, controller.signal)
-        await loadRelatedProductInfo(item)
+        const item = await fetchProduct(productId)
+        if (active) await loadRelatedProductInfo(item)
       } catch (error) {
-        if (!active || controller.signal.aborted) return
+        if (!active) return
         setStatus(error instanceof ApiError && error.status === 404 ? "not-found" : "error")
       }
     }
 
     void loadProductDetails()
 
-    // Отменяет запрос и блокирует запись запоздавшего ответа.
-    return function cancelProductLoad() {
+    // Игнорирует запоздавший ответ после закрытия карточки.
+    return function ignoreProductResponse() {
       active = false
-      controller.abort()
     }
   }, [productId])
 

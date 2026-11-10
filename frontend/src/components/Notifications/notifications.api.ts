@@ -23,11 +23,11 @@ export type Notification = z.infer<typeof notificationSchema>
 export const NOTIFICATIONS_PAGE_SIZE = 30
 
 // Загружает историю отправленных уведомлений.
-export async function getNotifications(signal: AbortSignal, beforeId?: number) {
+export async function getNotifications(beforeId?: number) {
   try {
     const query = new URLSearchParams({ limit: String(NOTIFICATIONS_PAGE_SIZE) })
     if (beforeId !== undefined) query.set("before_id", String(beforeId))
-    const response = await Api.fetchGet(`/api/notifications?${query}`, {}, false, true, signal)
+    const response = await Api.fetchGet(`/api/notifications?${query}`, {}, false, true, false)
     const hasOlderUnread = response.headers.get("X-Has-Older-Unread") === "1"
     const items = await parseApiResponse(response, z.array(notificationSchema))
     return { items, hasOlderUnread }
