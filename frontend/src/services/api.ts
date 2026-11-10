@@ -45,9 +45,10 @@ const defaultErrors: Errors = {
   504: "Сервер не ответил вовремя. Попробуйте позже",
 }
 
-const requestTimeout = 15000
+const requestTimeout = 10000
 const slowRequestTimeout = 30000
-const getRetryDelays = [1500, 3000, 4500, 6000]
+const loginRequestTimeout = 12000
+const getRetryDelay = 1000
 const unavailableListeners = new Set<() => void>()
 
 // Даёт маршрутам возможность проверить соединение после исчерпания повторов.
@@ -66,7 +67,7 @@ function isUnavailable(status: number | "network") {
 
 // Отличает истечение таймаута запроса от остальных ошибок браузера.
 function isTimeout(error: unknown) {
-  return error instanceof DOMException && error.name === "TimeoutError"
+  return error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")
 }
 
 // При отмене запроса не ждём таймер до следующей попытки.
@@ -95,20 +96,18 @@ async function discardResponseBody(response: Response): Promise<void> {
   }
 }
 
-// Повторяет GET при сетевом сбое или временной ошибке сервера с растущей паузой.
+// Даёт GET одну повторную попытку при временном сбое.
 async function retryGet(fetchResponse: () => Promise<Response>, signal?: AbortSignal | null): Promise<Response> {
-  for (const delay of getRetryDelays) {
-    try {
-      const response = await fetchResponse()
-      if (response.status < 500) return response
-      void discardResponseBody(response)
-    } catch (error) {
-      if (!(error instanceof TypeError) && !isTimeout(error)) throw error
-    }
-
-    await waitForRetry(delay, signal)
+  try {
+    const response = await fetchResponse()
+    if (response.status < 500) return response
+    void discardResponseBody(response)
+  } catch (error) {
+    signal?.throwIfAborted()
+    if (!(error instanceof TypeError) && !isTimeout(error)) throw error
   }
 
+  await waitForRetry(getRetryDelay, signal)
   return fetchResponse()
 }
 
@@ -239,12 +238,12 @@ export class Api {
     errors: Errors = {},
     errorsReplace = false,
     withAuth = true,
-    requestType: "json" | "file" = "json"
+    requestType: "json" | "file" = "json",
+    notifyUnavailable = true
   ): Promise<Response> {
     const method = init.method ?? "GET"
-    const timeout = method === "POST" || method === "PATCH"
-      ? slowRequestTimeout
-      : requestTimeout
+    let timeout = method === "POST" || method === "PATCH" ? slowRequestTimeout : requestTimeout
+    if (path === "/api/auth/telegram" || path === "/api/auth/test-login") timeout = loginRequestTimeout
 
     // Добавляет credentials и таймаут к каждой попытке запроса.
     function fetchResponse() {
@@ -262,7 +261,7 @@ export class Api {
     }
     // Преобразует HTTP или сетевую ошибку в пользовательскую ApiError.
     function fail(status: number | "network"): never {
-      if (isUnavailable(status) && !path.startsWith("/api/auth/")) {
+      if (notifyUnavailable && isUnavailable(status) && !path.startsWith("/api/auth/")) {
         unavailableListeners.forEach((listener) => listener())
       }
       throw new ApiError(Api.getErrorMessage(status, errors, errorsReplace), status)
@@ -301,9 +300,10 @@ export class Api {
     errors: Errors = {},
     errorsReplace = false,
     withAuth = true,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    notifyUnavailable = true
   ): Promise<Response> {
-    return Api.request(path, { method: "GET", signal }, errors, errorsReplace, withAuth)
+    return Api.request(path, { method: "GET", signal }, errors, errorsReplace, withAuth, "json", notifyUnavailable)
   }
 
   // Отправляет JSON через POST.

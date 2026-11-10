@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
+import { AnimatePresence, motion } from "framer-motion"
 import styles from "../components/Toast/ToastProvider.module.css"
 
 type Toast = {
@@ -30,7 +30,6 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const closeTimer = useRef<number | undefined>(undefined)
   const nextToastId = useRef(0)
   const activeToast = useRef<number | undefined>(undefined)
-  const prefersReducedMotion = useReducedMotion()
 
   // Сбрасывает текущее уведомление вместе с таймером.
   const closeToast = useCallback(function closeToast() {
@@ -79,10 +78,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <motion.div
                 key={toast.id}
                 className={`${styles.toast} ${toast.value.type === "error" ? styles.error : styles.neutral}`}
-                initial={{ opacity: 0, y: prefersReducedMotion ? 0 : 15, scale: prefersReducedMotion ? 1 : 0.96 }}
+                initial={{ opacity: 0, y: 15, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: prefersReducedMotion ? 0 : 15, scale: prefersReducedMotion ? 1 : 0.96 }}
-                transition={{ duration: prefersReducedMotion ? 0 : 0.6, ease: [0.22, 1, 0.36, 1] }}
+                exit={{ opacity: 0, y: 15, scale: 0.96 }}
+                transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
               >
                 {toast.value.message}
               </motion.div>

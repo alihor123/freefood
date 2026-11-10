@@ -106,12 +106,3 @@
     stroke-dashoffset: -124;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner,
-  .spinner circle,
-  .bottomSpinner,
-  .bottomSpinner circle {
-    animation: none;
-  }
-}

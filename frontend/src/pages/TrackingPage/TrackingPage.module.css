@@ -161,13 +161,6 @@
   margin-left: 21px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .switchTrack,
-  .switchTrack::after {
-    transition: none;
-  }
-}
-
 .switch input:focus-visible + .switchTrack,
 .primaryButton:focus-visible,
 .deleteButton:focus-visible,

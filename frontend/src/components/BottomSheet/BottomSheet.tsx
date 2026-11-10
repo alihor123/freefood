@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react"
-import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, useReducedMotion, type PanInfo } from "framer-motion"
+import { animate, AnimatePresence, motion, useIsPresent, useMotionValue, type PanInfo } from "framer-motion"
 import { Button, Dialog, Modal, ModalOverlay } from "react-aria-components"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import TelegramBackButtonController from "../TelegramBackButton/TelegramBackButtonController"
@@ -25,11 +25,10 @@ export default function BottomSheet({ open, ...props }: BottomSheetProps) {
 
 // Рисует лист и обрабатывает его жесты закрытия.
 function AnimatedSheet({ onOpenChange, title, children, footer, size, covered, overlay }: Omit<BottomSheetProps, "open">) {
-  const prefersReducedMotion = useReducedMotion()
   const isPresent = useIsPresent()
   const closing = useRef(false)
   const offsetY = useMotionValue(0)
-  const hiddenOffset = prefersReducedMotion ? 0 : window.innerHeight
+  const hiddenOffset = window.innerHeight
 
   // Сбрасывает блокировку закрытия после завершения анимации выхода.
   useEffect(function resetClosing() {
@@ -64,8 +63,7 @@ function AnimatedSheet({ onOpenChange, title, children, footer, size, covered, o
       return
     }
 
-    if (prefersReducedMotion) offsetY.set(0)
-    else animate(offsetY, 0, { type: "spring", stiffness: 450, damping: 38 })
+    animate(offsetY, 0, { type: "spring", stiffness: 450, damping: 38 })
   }
 
   return (
@@ -78,7 +76,7 @@ function AnimatedSheet({ onOpenChange, title, children, footer, size, covered, o
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: prefersReducedMotion ? 0 : 0.25 }}
+      transition={{ duration: 0.25 }}
     >
       <Modal className={styles.modal}>
         <motion.div
@@ -89,7 +87,7 @@ function AnimatedSheet({ onOpenChange, title, children, footer, size, covered, o
           initial={{ y: hiddenOffset }}
           animate={{ y: 0 }}
           exit={{ y: hiddenOffset }}
-          transition={{ duration: prefersReducedMotion ? 0 : 0.3, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
         >
           <Dialog aria-label={title} className={styles.dialog}>
             {isPresent && !covered && <TelegramBackButtonController onBack={closeSheet} />}

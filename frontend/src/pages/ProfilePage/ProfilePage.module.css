@@ -153,13 +153,6 @@
   transform: translateX(20px);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .switch,
-  .switchThumb {
-    transition: none;
-  }
-}
-
 .switch:disabled {
   cursor: wait;
   opacity: 0.65;

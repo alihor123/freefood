@@ -69,16 +69,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .link:active {
-    scale: 1;
-  }
-
-  .active .icon {
-    animation: none;
-  }
-}
-
 .label {
   font-size: 11px;
   line-height: 14px;

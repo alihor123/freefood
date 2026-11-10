@@ -83,24 +83,37 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     setIsLoading(true)
     setError(false)
 
-    // Загружает товары и переиспользует справочники из состояния каталога.
+    // Справочники заполняют фильтры независимо от карточек товаров.
+    async function loadStores() {
+      try {
+        const result = await fetchStores(controller.signal)
+        if (generation === generationRef.current && !controller.signal.aborted) setStores(result)
+      } catch {
+        // Список товаров доступен и без справочника.
+      }
+    }
+
+    async function loadCategories() {
+      try {
+        const result = await fetchCategories([], controller.signal)
+        if (generation === generationRef.current && !controller.signal.aborted) setCategories(result)
+      } catch {
+        // Ошибка справочника не скрывает уже загруженные карточки.
+      }
+    }
+
+    // Первая страница завершается, как только получены товары.
     async function loadFirstPageData() {
       try {
-        const [result, nextStores, nextCategories] = await Promise.all([
-          fetchProducts(nextFilters, 1, controller.signal),
-          stores.length ? Promise.resolve(stores) : fetchStores(controller.signal),
-          categories.length ? Promise.resolve(categories) : fetchCategories([], controller.signal)
-        ])
+        const result = await fetchProducts(nextFilters, 1, controller.signal)
         if (generation !== generationRef.current) return
         setProducts(result.items)
         setPage(result.page)
         setPages(result.pages)
-        setStores(nextStores)
-        setCategories(nextCategories)
         initializedRef.current = true
       }
-      catch (cause) {
-        if (cause instanceof DOMException && cause.name === "AbortError") return
+      catch {
+        if (controller.signal.aborted) return
         if (generation === generationRef.current) {
           setError(true)
           showToast({ message: "Не удалось загрузить товары", type: "error" })
@@ -115,6 +128,8 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     }
 
     const request = loadFirstPageData()
+    if (!stores.length) void loadStores()
+    if (!categories.length) void loadCategories()
     initialRequestRef.current = request
     return request
   }, [categories, showToast, stores])

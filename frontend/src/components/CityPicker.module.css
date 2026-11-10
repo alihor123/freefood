@@ -6,10 +6,24 @@
   border-radius: 12px;
   background: var(--surface, #f4f6f6);
   font: inherit;
+  font-size: 16px;
+  appearance: none;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.search:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.search::selection {
+  background: #d4f3e4;
 }
 
 .list {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
   flex: 1;
   gap: 8px;
@@ -20,18 +34,28 @@
 
 .city, .skeleton {
   min-height: 54px;
+  flex: 0 0 auto;
   border: 0;
   border-radius: 12px;
   background: #f4f6f6;
 }
 
 .city {
+  min-width: 0;
   display: grid;
   gap: 3px;
   padding: 10px 12px;
   color: inherit;
   font: inherit;
   text-align: left;
+  appearance: none;
+  line-height: 1.35;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.city:focus-visible {
+  outline: 2px solid #008544;
+  outline-offset: 2px;
 }
 
 .city[aria-pressed="true"] {
@@ -42,6 +66,11 @@
 .region, .state {
   color: #697687;
   font-size: 14px;
+}
+
+.city > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .state {

@@ -44,7 +44,7 @@ export function CityProvider({ children }: PropsWithChildren) {
       const controller = new AbortController()
       statusRequest.current = controller
       try {
-        const response = await Api.fetchGet("/api/cities/current/status", {}, false, true, controller.signal)
+        const response = await Api.fetchGet("/api/cities/current/status", {}, false, true, controller.signal, false)
         const result = await parseApiResponse(response, statusSchema)
         if (!controller.signal.aborted) setCurrent(result)
       }
@@ -65,13 +65,27 @@ export function CityProvider({ children }: PropsWithChildren) {
     }
   }, [authStatus, status])
 
+  // После временного сбоя снова проверяет каталог при восстановлении сети.
+  useEffect(function retryCatalogStatusOnReconnect() {
+    if (!statusFailed) return
+    function retryStatus() {
+      if (document.visibilityState === "visible") setStatusFailed(false)
+    }
+    window.addEventListener("online", retryStatus)
+    document.addEventListener("visibilitychange", retryStatus)
+    return function stopWatchingConnection() {
+      window.removeEventListener("online", retryStatus)
+      document.removeEventListener("visibilitychange", retryStatus)
+    }
+  }, [statusFailed])
+
   // Запрашивает справочник при первом открытии шторки.
   const loadCities = useCallback(async function loadCities() {
     if (cities !== null || listPending.current) return
     listPending.current = true
     setCitiesError(false)
     try {
-      const response = await Api.fetchGet("/api/cities")
+      const response = await Api.fetchGet("/api/cities", {}, false, true, undefined, false)
       setCities(await parseApiResponse(response, z.array(citySchema)))
     }
     catch {

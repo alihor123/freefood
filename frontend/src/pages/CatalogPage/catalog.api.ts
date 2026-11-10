@@ -99,7 +99,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number, signa
 // Загружает список магазинов для фильтров каталога.
 export async function fetchStores(signal?: AbortSignal) {
   try {
-    const response = await Api.fetchGet("/api/stores", {}, false, true, signal)
+    const response = await Api.fetchGet("/api/stores", {}, false, true, signal, false)
     return (await parseApiResponse(response, storesResponseSchema)).items
   }
   catch (error) {
@@ -111,7 +111,7 @@ export async function fetchStores(signal?: AbortSignal) {
 export async function fetchCategories(storeIds: number[], signal?: AbortSignal) {
   const params = queryString({ store_ids: storeIds })
   try {
-    const response = await Api.fetchGet(`/api/categories${params}`, {}, false, true, signal)
+    const response = await Api.fetchGet(`/api/categories${params}`, {}, false, true, signal, false)
     return (await parseApiResponse(response, categoriesResponseSchema)).items
   }
   catch (error) {

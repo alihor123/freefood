@@ -53,9 +53,10 @@ async function loadAuthRequest(): Promise<AuthState> {
     if (error instanceof TelegramAuthRequiredError) {
       return { status: "telegram-required", user: null, error: error.message }
     }
-    const recoverable = error instanceof ApiError && (
+    const interrupted = error instanceof DOMException && error.name === "AbortError"
+    const recoverable = interrupted || (error instanceof ApiError && (
       error.status === "network" || error.status === 502 || error.status === 503 || error.status === 504
-    )
+    ))
 
     return {
       status: recoverable ? "reconnecting" : "error",
@@ -77,6 +78,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const requestInProgress = useRef(false)
   const retryTimer = useRef<number | null>(null)
   const attemptRef = useRef(0)
+  // Ограничивает автоматические повторы непредвиденной ошибки одной серией.
+  const unexpectedErrors = useRef(0)
   const lastToastKey = useRef("")
   const dismissAuthToast = useRef<(() => void) | undefined>(undefined)
   const { showToast } = useToast()
@@ -84,6 +87,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Показываем одно уведомление на эпизод: таймерные повторы не должны спамить пользователя.
   const runAuth = useCallback(async function runAuth() {
     if (requestInProgress.current) return
+    if (stateRef.current.status === "error") {
+      stateRef.current = loadingState
+      setState(loadingState)
+    }
     requestInProgress.current = true
     const attempt = ++attemptRef.current
     if (retryTimer.current !== null) {
@@ -97,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState(result)
 
     if (result.status === "authenticated" || result.status === "telegram-required") {
+      unexpectedErrors.current = 0
       lastToastKey.current = ""
       dismissAuthToast.current?.()
       dismissAuthToast.current = undefined
@@ -113,7 +121,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastToastKey.current = toastKey
     }
 
-    if (result.status === "reconnecting") {
+    if (result.status === "error") unexpectedErrors.current += 1
+    if (result.status === "reconnecting" || (result.status === "error" && unexpectedErrors.current <= 2)) {
       // Новый запрос запускается только после завершения предыдущего, затем выдерживается пауза 5 секунд.
       retryTimer.current = window.setTimeout(function retryAuth() {
         retryTimer.current = null
@@ -195,6 +204,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState(next)
     }
     window.addEventListener("telegram-auth-required", handleTelegramAuthRequired)
+    // Не ждёт очередного таймера, когда сеть или окно снова доступны.
+    function checkAfterReconnect() {
+      if (document.visibilityState === "hidden") return
+      unexpectedErrors.current = 0
+      if (stateRef.current.status === "reconnecting" || stateRef.current.status === "error") void runAuth()
+    }
+    window.addEventListener("online", checkAfterReconnect)
+    document.addEventListener("visibilitychange", checkAfterReconnect)
     // Перепроверяет сессию, когда обычный запрос обнаруживает недоступность API.
     const unsubscribe = subscribeApiUnavailable(function handleApiUnavailable() {
       if (stateRef.current.status === "authenticated") {
@@ -206,6 +223,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return function cleanAuthCheck() {
       unsubscribe()
       window.removeEventListener("telegram-auth-required", handleTelegramAuthRequired)
+      window.removeEventListener("online", checkAfterReconnect)
+      document.removeEventListener("visibilitychange", checkAfterReconnect)
       attemptRef.current += 1
       requestInProgress.current = false
       if (retryTimer.current !== null) {

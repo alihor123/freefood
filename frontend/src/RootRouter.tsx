@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
+import { AnimatePresence, motion } from "framer-motion"
 import { BrowserRouter, matchPath, Navigate, Outlet, Route, Routes, useLocation, useMatch } from "react-router-dom"
 import { Dialog, Modal, ModalOverlay } from "react-aria-components"
 import { useLayoutEffect, useRef, useState, type FocusEvent } from "react"
@@ -83,7 +83,6 @@ function CityRoutes() {
 // Открывает товар поверх текущего маршрута и сохраняет экран под ним.
 function RoutedViews() {
   const location = useLocation()
-  const reduceMotion = useReducedMotion()
   const openerRef = useRef<HTMLElement | null>(null)
   const [overlayPresent, setOverlayPresent] = useState(false)
   const backgroundLocation = (location.state as ProductBackgroundState | null)?.backgroundLocation
@@ -124,10 +123,10 @@ function RoutedViews() {
           isKeyboardDismissDisabled
           className={styles.productOverlay}
           data-product-overlay="true"
-          initial={{ y: reduceMotion ? 0 : "100%" }}
+          initial={{ y: "100%" }}
           animate={{ y: 0 }}
-          exit={{ y: reduceMotion ? 0 : "100%" }}
-          transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+          exit={{ y: "100%" }}
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
         >
           <Modal>
             <Dialog aria-label="Карточка товара" className={styles.productDialog}>
