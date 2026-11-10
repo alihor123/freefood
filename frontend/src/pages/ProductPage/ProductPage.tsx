@@ -244,18 +244,28 @@ export default function ProductPage() {
                   <div className={styles.offerDetails}>
                     <div className={styles.offerAddress}>{offer.address}</div>
                     {offer.in_stock === true && offer.current_price !== null && (
-                      <div className={`${styles.offerPrice} ${styles.copyable}`}>{formatPrice(offer.current_price)}</div>
+                      <div className={`${styles.offerPrices} ${styles.copyable}`}>
+                        <span className={styles.offerCurrentPrice}>{formatPrice(offer.current_price)}</span>
+                        {offer.previous_price !== null && offer.previous_price > offer.current_price && (
+                          <span className={styles.offerOldPrice}>{formatPrice(offer.previous_price)}</span>
+                        )}
+                        {offer.discount_percent !== null && offer.discount_percent > 0 && (
+                          <span className={styles.offerDiscount}>−{new Intl.NumberFormat("ru-RU").format(offer.discount_percent)}%</span>
+                        )}
+                      </div>
                     )}
+                  </div>
+                  <div className={styles.offerMeta}>
+                    <span className={styles.offerStock} data-available={offer.in_stock === true}>
+                      {offer.in_stock === true && <span className={styles.availabilityDot} />}
+                      {offer.in_stock === true ? "В наличии" : "Нет в наличии"}
+                    </span>
                     {offer.last_checked && (
                       <time className={styles.offerUpdated} dateTime={offer.last_checked}>
-                        {formatUpdatedAt(offer.last_checked)}
+                        {formatRelativeTime(offer.last_checked)}
                       </time>
                     )}
                   </div>
-                  <span className={styles.offerStock} data-available={offer.in_stock === true}>
-                    {offer.in_stock === true && <span className={styles.availabilityDot} />}
-                    {offer.in_stock === true ? "В наличии" : "Нет в наличии"}
-                  </span>
                 </div>
               ))}
             </div>

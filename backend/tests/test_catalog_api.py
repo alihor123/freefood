@@ -224,6 +224,9 @@ def test_catalog_uses_best_available_discount_and_counts_known_addresses(
     assert card["previous_price"] == "209.5"
     assert card["checked_locations"] == 4
     assert card["total_locations"] == 24
+    # Цена до скидки принадлежит конкретной точке, а не общей карточке товара.
+    assert card["offers"][0]["previous_price"] == "209.5"
+    assert card["offers"][2]["previous_price"] is None
     assert [(row["address"], row["in_stock"]) for row in card["offers"]] == [
         ("ул. Уральская, 7", True),
         ("ул. Энгельса, 1", True),

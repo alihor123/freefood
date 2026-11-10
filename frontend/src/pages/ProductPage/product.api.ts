@@ -13,6 +13,7 @@ const productDetailSchema = productSchema.extend({
     location_id: z.number(),
     address: z.string(),
     current_price: nullableNumber,
+    previous_price: nullableNumber,
     discount_percent: nullableNumber,
     in_stock: z.boolean().nullable(),
     last_checked: z.string().nullable()

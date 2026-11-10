@@ -131,6 +131,7 @@ class ProductOfferRead(BaseModel):
     location_id: int = Field(gt=0)
     address: str = Field(min_length=1)
     current_price: Decimal | None = Field(default=None, ge=0)
+    previous_price: Decimal | None = Field(default=None, ge=0)
     discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
     in_stock: bool | None = None
     last_checked: datetime | None = None

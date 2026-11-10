@@ -306,6 +306,7 @@ async def get_product(
             location_id=offer.location_id,
             address=offer.address,
             current_price=kopecks_to_rubles(offer.current_price_kopecks),
+            previous_price=kopecks_to_rubles(offer.previous_price_kopecks),
             discount_percent=offer.discount_percent,
             in_stock=offer.in_stock,
             last_checked=offer.last_checked,
