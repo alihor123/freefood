@@ -373,7 +373,11 @@
 .categoryOptions { display: flex; min-height: 0; max-height: 150px; flex-direction: column; overflow-y: auto; outline: none; }
 .categoryEmpty { padding: 9px 8px; color: var(--text-muted); font-size: 14px; }
 .categoryOptions [role="option"] { min-height: 38px; border-radius: 6px; padding: 9px 8px; color: var(--text-main); font-size: 14px; font-weight: 400; }
-.categoryOptions [role="option"][data-focused], .categoryOptions [role="option"][data-selected] { background: color-mix(in srgb, var(--accent, #b82432) 10%, transparent); }
+.categoryOptions [role="option"][data-focused],
+.categoryOptions [role="option"][data-selected] {
+  background: rgb(0 166 81 / 10%);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
 .sortOption { display: flex; min-height: 36px; align-items: center; gap: 10px; font-weight: 400; }
 .sortOption input { width: 18px; height: 18px; accent-color: var(--accent, #b82432); }
 

@@ -10,6 +10,7 @@ export default defineConfig({
     },
   },
   build: {
+    target: ['chrome111', 'edge111', 'firefox114', 'safari15.5', 'ios15.5'],
     assetsInlineLimit: 0,
   },
 })

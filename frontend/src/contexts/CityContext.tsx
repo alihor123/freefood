@@ -30,7 +30,8 @@ export function CityProvider({ children }: PropsWithChildren) {
   const [citiesError, setCitiesError] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   // Не позволяет старой проверке статуса перезаписать новый город.
-  const statusRequest = useRef<AbortController | null>(null)
+  const nextStatusRequestId = useRef(0)
+  const statusRequest = useRef<number | null>(null)
   const selectionPending = useRef(false)
   const listPending = useRef(false)
   const status = statusFailed ? "failed" : current?.status ?? "loading"
@@ -41,18 +42,18 @@ export function CityProvider({ children }: PropsWithChildren) {
 
     async function refreshStatus() {
       if (selectionPending.current || statusRequest.current) return
-      const controller = new AbortController()
-      statusRequest.current = controller
+      const requestId = ++nextStatusRequestId.current
+      statusRequest.current = requestId
       try {
-        const response = await Api.fetchGet("/api/cities/current/status", {}, false, true, controller.signal, false)
+        const response = await Api.fetchGet("/api/cities/current/status", {}, false, true, undefined, false)
         const result = await parseApiResponse(response, statusSchema)
-        if (!controller.signal.aborted) setCurrent(result)
+        if (statusRequest.current === requestId) setCurrent(result)
       }
       catch {
-        if (!controller.signal.aborted) setStatusFailed(true)
+        if (statusRequest.current === requestId) setStatusFailed(true)
       }
       finally {
-        if (statusRequest.current === controller) statusRequest.current = null
+        if (statusRequest.current === requestId) statusRequest.current = null
       }
     }
 
@@ -60,7 +61,6 @@ export function CityProvider({ children }: PropsWithChildren) {
     const timer = window.setInterval(refreshStatus, 3000)
     return function stopChecking() {
       window.clearInterval(timer)
-      statusRequest.current?.abort()
       statusRequest.current = null
     }
   }, [authStatus, status])
@@ -99,7 +99,6 @@ export function CityProvider({ children }: PropsWithChildren) {
   // Сохраняет город и переключает каталог после ответа сервера.
   async function selectCity(id: number) {
     selectionPending.current = true
-    statusRequest.current?.abort()
     statusRequest.current = null
     try {
       const response = await Api.fetchPost("/api/cities/select", { city_id: id })

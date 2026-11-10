@@ -70,14 +70,54 @@ function isTimeout(error: unknown) {
   return error instanceof DOMException && (error.name === "TimeoutError" || error.name === "AbortError")
 }
 
+// Возвращает причину отмены и на версиях WebKit без signal.reason.
+function abortReason(signal: AbortSignal) {
+  return signal.reason ?? new DOMException("Запрос отменён", "AbortError")
+}
+
+// Проверяет отмену без зависимости от AbortSignal.throwIfAborted().
+function checkAborted(signal?: AbortSignal | null) {
+  if (signal?.aborted) throw abortReason(signal)
+}
+
+// Сохраняет таймаут и внешнюю отмену на старых версиях WebKit.
+function createTimedSignal(timeout: number, signal?: AbortSignal | null): AbortSignal {
+  if (signal?.aborted) return signal
+
+  const controller = new AbortController()
+  // При внешней отмене больше не ждём таймаут.
+  function cancelFromCaller() {
+    window.clearTimeout(timer)
+    if (signal) controller.abort(abortReason(signal))
+  }
+
+  // Таймер действует и во время чтения тела ответа.
+  const timer = window.setTimeout(function expire() {
+    signal?.removeEventListener("abort", cancelFromCaller)
+    controller.abort(new DOMException("Истёк таймаут запроса", "TimeoutError"))
+  }, timeout)
+  signal?.addEventListener("abort", cancelFromCaller, { once: true })
+  return controller.signal
+}
+
+// React Aria тоже использует этот метод при открытии экранной клавиатуры.
+if (typeof AbortSignal.timeout !== "function") AbortSignal.timeout = createTimedSignal
+
+// Объединяет таймаут и внешний сигнал, если он передан.
+function createRequestSignal(timeout: number, signal?: AbortSignal | null): AbortSignal {
+  if (!signal) return AbortSignal.timeout(timeout)
+  if (typeof AbortSignal.any !== "function") return createTimedSignal(timeout, signal)
+  return AbortSignal.any([signal, AbortSignal.timeout(timeout)])
+}
+
 // При отмене запроса не ждём таймер до следующей попытки.
 function waitForRetry(delay: number, signal?: AbortSignal | null) {
-  signal?.throwIfAborted()
+  checkAborted(signal)
   return new Promise<void>((resolve, reject) => {
     // Останавливает ожидание, если пользователь отменил запрос.
     function abort() {
       window.clearTimeout(timer)
-      reject(signal?.reason)
+      if (signal) reject(abortReason(signal))
     }
     const timer = window.setTimeout(() => {
       signal?.removeEventListener("abort", abort)
@@ -103,7 +143,7 @@ async function retryGet(fetchResponse: () => Promise<Response>, signal?: AbortSi
     if (response.status < 500) return response
     void discardResponseBody(response)
   } catch (error) {
-    signal?.throwIfAborted()
+    checkAborted(signal)
     if (!(error instanceof TypeError) && !isTimeout(error)) throw error
   }
 
@@ -174,7 +214,7 @@ export class Api {
     const response = await fetch("/api/auth/refresh", {
       method: "POST",
       credentials: "same-origin",
-      signal: AbortSignal.timeout(slowRequestTimeout)
+      signal: createRequestSignal(slowRequestTimeout)
     })
     if (response.status === 401) return false
     if (!response.ok) {
@@ -247,12 +287,11 @@ export class Api {
 
     // Добавляет credentials и таймаут к каждой попытке запроса.
     function fetchResponse() {
-      const timeoutSignal = AbortSignal.timeout(timeout)
       return fetch(path, {
         ...init,
         credentials: "same-origin",
         headers: Api.getHeaders(requestType),
-        signal: init.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal
+        signal: createRequestSignal(timeout, init.signal)
       })
     }
     // Повторяет только GET, сохраняя прежнее поведение остальных методов.
@@ -272,23 +311,24 @@ export class Api {
     try {
       response = await doFetch()
 
-      init.signal?.throwIfAborted()
+      checkAborted(init.signal)
       if (withAuth && response.status === 401) {
         await Api.ensureSession(sessionVersion)
-        init.signal?.throwIfAborted()
+        checkAborted(init.signal)
         response = await doFetch()
+        checkAborted(init.signal)
         if (response.status === 401) Api.requireTelegramLogin()
       }
     }
     catch (error) {
-      init.signal?.throwIfAborted()
+      checkAborted(init.signal)
       if (isTimeout(error)) fail(504)
       if (error instanceof TypeError) fail("network")
       if (error instanceof ApiError && isUnavailable(error.status ?? 500)) fail(error.status ?? 500)
       throw error
     }
 
-    init.signal?.throwIfAborted()
+    checkAborted(init.signal)
     if (!response.ok) fail(response.status)
 
     return response

@@ -70,11 +70,12 @@ function queryString(values: Record<string, unknown>) {
     if (Array.isArray(value)) value.forEach((item) => query.append(key, String(item)))
     else if (value !== null && value !== undefined) query.set(key, String(value))
   })
-  return query.size ? `?${query.toString()}` : ""
+  const search = query.toString()
+  return search ? `?${search}` : ""
 }
 
 // Загружает страницу товаров с активными фильтрами каталога.
-export async function fetchProducts(filters: CatalogFilters, page: number, signal?: AbortSignal) {
+export async function fetchProducts(filters: CatalogFilters, page: number) {
   const params = queryString({
     search: filters.search.trim() || null,
     store_ids: filters.storeIds,
@@ -88,7 +89,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number, signa
     page_size: 20
   })
   try {
-    const response = await Api.fetchGet(`/api/products${params}`, {}, false, true, signal)
+    const response = await Api.fetchGet(`/api/products${params}`, {}, false, true, undefined, false)
     return await parseApiResponse(response, productsResponseSchema)
   }
   catch (error) {

@@ -35,7 +35,7 @@ export default function CatalogPage() {
   const { trackedProductIds, productRules, isLoading: isTrackingLoading } = useTrackingState()
   const {
     products, stores, categories, filters, isLoading, isLoadingMore,
-    loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize, cancelCurrentRequest
+    loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize
   } = useCatalog()
   const { city, status: cityStatus, setPickerOpen } = useCity()
   const catalogLoading = isLoading || cityStatus === "loading"
@@ -48,7 +48,6 @@ export default function CatalogPage() {
   const scrollRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const canLoadAfterEndExitRef = useRef(true)
-  const searchRequestCancelledRef = useRef(false)
 
   // Инициализирует каталог при открытии страницы.
   useEffect(function initializeReadyCatalog() {
@@ -107,14 +106,11 @@ export default function CatalogPage() {
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     resetCatalogScroll()
-    searchRequestCancelledRef.current = false
     void setSearch(searchValue.trim())
   }
 
-  // Отменяет текущую загрузку, пока пользователь меняет запрос.
+  // Обновляет строку поиска до отправки запроса.
   function changeSearch(event: React.ChangeEvent<HTMLInputElement>) {
-    cancelCurrentRequest()
-    searchRequestCancelledRef.current = true
     setSearchValue(event.target.value)
   }
 
@@ -149,7 +145,6 @@ export default function CatalogPage() {
   // Применяет черновик фильтров и закрывает панель.
   function applyDraftFilters() {
     resetCatalogScroll()
-    searchRequestCancelledRef.current = false
     void applyFilters({ ...draftFilters, search: searchValue.trim() })
     setIsFilterOpen(false)
   }
@@ -159,7 +154,6 @@ export default function CatalogPage() {
     setDraftFilters(defaultCatalogFilters)
     setSearchValue("")
     resetCatalogScroll()
-    searchRequestCancelledRef.current = false
     void applyFilters(defaultCatalogFilters)
     setIsFilterOpen(false)
   }
@@ -168,23 +162,17 @@ export default function CatalogPage() {
   function clearSearch() {
     setSearchValue("")
     resetCatalogScroll()
-    searchRequestCancelledRef.current = false
     void setSearch("")
   }
 
-  // Перезапускает отменённый запрос или применяет поиск после паузы.
+  // Применяет поиск после паузы во вводе.
   useEffect(function scheduleCatalogSearch() {
     // Запускает поиск после 200 мс без ввода.
     function runSearchDebounce() {
-      if (searchValue.trim() !== filters.search) {
-        resetCatalogScroll()
-        searchRequestCancelledRef.current = false
-        void setSearch(searchValue.trim())
-      }
-      else if (searchRequestCancelledRef.current) {
-        searchRequestCancelledRef.current = false
-        void setSearch(searchValue.trim())
-      }
+      const search = searchValue.trim()
+      if (search === filters.search) return
+      resetCatalogScroll()
+      void setSearch(search)
     }
 
     const timer = window.setTimeout(runSearchDebounce, 200)

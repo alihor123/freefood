@@ -64,7 +64,7 @@ export default function RootRouter() {
   )
 }
 
-// Сбрасывает каталог и его запросы при смене города.
+// Сбрасывает каталог при смене города.
 function CityRoutes() {
   const { city } = useCity()
   return (

@@ -18,7 +18,6 @@ type CatalogContextValue = {
   loadNextPage: () => Promise<void>
   applyFilters: (filters: CatalogFilters) => Promise<void>
   setSearch: (search: string) => Promise<void>
-  cancelCurrentRequest: () => void
 }
 
 export const defaultCatalogFilters: CatalogFilters = {
@@ -56,23 +55,15 @@ export function CatalogProvider({ children }: PropsWithChildren) {
   const scrollPositionRef = useRef(0)
   const initializedRef = useRef(false)
   const initialRequestRef = useRef<Promise<void> | null>(null)
-  const generationRef = useRef(0)
-  const requestRef = useRef<AbortController | null>(null)
+  // Ответы старого поиска и его страниц проверяются по номеру запроса.
+  const requestIdRef = useRef(0)
   const appendInFlightRef = useRef(false)
   const filtersRef = useRef(defaultCatalogFilters)
   const { showToast } = useToast()
 
-  // Отменяет активный запрос каталога.
-  function cancelCurrentRequest() {
-    requestRef.current?.abort()
-  }
-
   // Перезапускает первую страницу и делит один активный запрос между вызовами.
   const loadFirstPage = useCallback(function loadFirstPage(nextFilters: CatalogFilters) {
-    const generation = ++generationRef.current
-    requestRef.current?.abort()
-    const controller = new AbortController()
-    requestRef.current = controller
+    const requestId = ++requestIdRef.current
     appendInFlightRef.current = false
     initializedRef.current = false
     setProducts([])
@@ -86,8 +77,8 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     // Справочники заполняют фильтры независимо от карточек товаров.
     async function loadStores() {
       try {
-        const result = await fetchStores(controller.signal)
-        if (generation === generationRef.current && !controller.signal.aborted) setStores(result)
+        const result = await fetchStores()
+        if (requestId === requestIdRef.current) setStores(result)
       } catch {
         // Список товаров доступен и без справочника.
       }
@@ -95,8 +86,8 @@ export function CatalogProvider({ children }: PropsWithChildren) {
 
     async function loadCategories() {
       try {
-        const result = await fetchCategories([], controller.signal)
-        if (generation === generationRef.current && !controller.signal.aborted) setCategories(result)
+        const result = await fetchCategories([])
+        if (requestId === requestIdRef.current) setCategories(result)
       } catch {
         // Ошибка справочника не скрывает уже загруженные карточки.
       }
@@ -105,22 +96,21 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     // Первая страница завершается, как только получены товары.
     async function loadFirstPageData() {
       try {
-        const result = await fetchProducts(nextFilters, 1, controller.signal)
-        if (generation !== generationRef.current) return
+        const result = await fetchProducts(nextFilters, 1)
+        if (requestId !== requestIdRef.current) return
         setProducts(result.items)
         setPage(result.page)
         setPages(result.pages)
         initializedRef.current = true
       }
       catch {
-        if (controller.signal.aborted) return
-        if (generation === generationRef.current) {
+        if (requestId === requestIdRef.current) {
           setError(true)
           showToast({ message: "Не удалось загрузить товары", type: "error" })
         }
       }
       finally {
-        if (generation === generationRef.current) {
+        if (requestId === requestIdRef.current) {
           setIsLoading(false)
           initialRequestRef.current = null
         }
@@ -140,11 +130,10 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     return initialRequestRef.current ?? loadFirstPage(filtersRef.current)
   }, [loadFirstPage])
 
-  // Отменяет старые страницы, когда каталог другого города заменяет этот.
-  useEffect(function cancelOnUnmount() {
-    return function cancelCatalog() {
-      generationRef.current += 1
-      requestRef.current?.abort()
+  // Игнорирует незавершённые ответы после смены города.
+  useEffect(function invalidateOnUnmount() {
+    return function invalidateCatalog() {
+      requestIdRef.current += 1
       initialRequestRef.current = null
     }
   }, [])
@@ -168,29 +157,26 @@ export function CatalogProvider({ children }: PropsWithChildren) {
 
   // Добавляет следующую страницу, если загрузка ещё не выполняется.
   async function loadNextPage() {
-    if (appendInFlightRef.current || isLoading || page === 0 || page >= pages) return
+    if (appendInFlightRef.current || !initializedRef.current || filters !== filtersRef.current || page >= pages) return
     appendInFlightRef.current = true
-    const generation = generationRef.current
-    const controller = new AbortController()
-    requestRef.current = controller
+    const requestId = requestIdRef.current
     setIsLoadingMore(true)
     setLoadMoreError(false)
     try {
-      const result = await fetchProducts(filters, page + 1, controller.signal)
-      if (generation !== generationRef.current) return
+      const result = await fetchProducts(filters, page + 1)
+      if (requestId !== requestIdRef.current) return
       setProducts((current) => mergeProducts(current, result.items))
       setPage(result.page)
       setPages(result.pages)
     }
-    catch (cause) {
-      if (cause instanceof DOMException && cause.name === "AbortError") return
-      if (generation === generationRef.current) {
+    catch {
+      if (requestId === requestIdRef.current) {
         setLoadMoreError(true)
         showToast({ message: "Не удалось загрузить следующие товары", type: "error" })
       }
     }
     finally {
-      if (generation === generationRef.current) {
+      if (requestId === requestIdRef.current) {
         appendInFlightRef.current = false
         setIsLoadingMore(false)
       }
@@ -213,8 +199,7 @@ export function CatalogProvider({ children }: PropsWithChildren) {
       initialize,
       loadNextPage,
       applyFilters,
-      setSearch,
-      cancelCurrentRequest
+      setSearch
     }}>
       {children}
     </CatalogContext.Provider>
