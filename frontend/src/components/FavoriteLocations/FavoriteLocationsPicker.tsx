@@ -64,6 +64,9 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
   // Ссылается на область прокрутки и маркер конца списка.
   const listRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
+  // Запоминает фокус поиска перед выбором адреса.
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchWasFocusedRef = useRef(false)
   // Защищает список от ответов предыдущего запроса.
   const requestId = useRef(0)
   // Хранит последнее состояние выбора для обработчиков запросов.
@@ -265,7 +268,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
                 <div className={styles.header}>
                   <SearchField aria-label="Поиск адреса" className={styles.search} value={search} onChange={setSearch}>
                     <SearchIcon aria-hidden="true" />
-                    <Input placeholder="Поиск адреса" />
+                    <Input ref={searchInputRef} placeholder="Поиск адреса" />
                     <Button slot="clear" className={styles.clearSearch} aria-label="Очистить поиск"><CloseIcon aria-hidden="true" /></Button>
                   </SearchField>
                 </div>
@@ -274,7 +277,12 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
                   {locations.map((location) => {
                     const selected = (selectedByStore[store.id] ?? []).includes(location.id)
                     const disabled = !selected && (selectedByStore[store.id]?.length ?? 0) >= limit
-                    return <ListBoxItem key={location.id} id={location.id} textValue={location.address} isDisabled={disabled || pendingIds.includes(location.id)} className={`${styles.location} ${selected ? styles.selected : ""} ${disabled ? styles.limitReached : ""}`} onAction={() => void toggleLocation(location)}>
+                    return <ListBoxItem key={location.id} id={location.id} textValue={location.address} isDisabled={disabled || pendingIds.includes(location.id)} className={`${styles.location} ${selected ? styles.selected : ""} ${disabled ? styles.limitReached : ""}`} onPointerDown={() => { searchWasFocusedRef.current = document.activeElement === searchInputRef.current }}
+                      onAction={() => {
+                        void toggleLocation(location)
+                        if (searchWasFocusedRef.current) searchInputRef.current?.focus({ preventScroll: true })
+                        searchWasFocusedRef.current = false
+                      }}>
                       <span>{location.address}</span>{selected ? <SelectedStar className={styles.star} aria-label="Выбрано" /> : <UnselectedStar className={styles.star} aria-label="Не выбрано" />}
                     </ListBoxItem>
                   })}

@@ -105,6 +105,10 @@
   user-select: text;
 }
 
+.search input::-webkit-search-cancel-button {
+  display: none;
+}
+
 .clearSearch {
   display: grid;
   width: 24px;
