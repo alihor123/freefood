@@ -38,7 +38,7 @@ export default function CatalogPage() {
     products, stores, categories, filters, isLoading, isLoadingMore,
     loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize
   } = useCatalog()
-  const { city, status: cityStatus, setPickerOpen, setFavoritesOpen } = useCity()
+  const { city, status: cityStatus } = useCity()
   const catalogLoading = isLoading || cityStatus === "loading"
   const showLoading = useDelayedLoading(catalogLoading)
   const showMoreLoading = useDelayedLoading(isLoadingMore)
@@ -186,11 +186,8 @@ export default function CatalogPage() {
         <PageHeader title="Продукты Даром" brand leading={<img className={styles.logo} src={logo} alt="" />} />
         <div className={styles.cityRow}>
           <span>{city?.name ?? "Город"}</span>
-          <button className={styles.cityButton} type="button" onClick={() => setPickerOpen(true)}>
+          <button className={styles.cityButton} type="button" onClick={() => navigate("/profile")}>
             Изменить
-          </button>
-          <button className={styles.cityButton} type="button" onClick={() => setFavoritesOpen(true)} disabled={!city}>
-            Мои магазины
           </button>
         </div>
         <div className={styles.searchRow}>
