@@ -92,10 +92,13 @@ async def _fetch_telegram_avatar(
         logger.info("Telegram не передал ссылку на аватар")
         return None
 
+    proxy = settings.TELEGRAM_PROXY_URL.strip() or None
     try:
         async with (
             asyncio.timeout(6),
-            httpx.AsyncClient(timeout=5, transport=transport) as client,
+            httpx.AsyncClient(
+                timeout=5, transport=transport, proxy=proxy if transport is None else None
+            ) as client,
         ):
             for _ in range(3):
                 if not _safe_telegram_photo_url(photo_url):

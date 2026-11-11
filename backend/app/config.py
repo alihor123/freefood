@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     TELEGRAM_BOT_TOKEN: str
     # HTTPS-адрес кнопки Mini App. Пустое значение отключает polling бота.
     TELEGRAM_MINI_APP_URL: HttpUrl | None = None
-    # Необязательный прокси для запросов бота к Telegram.
+    # Прокси для бота, отправки уведомлений и загрузки аватарок Telegram.
     TELEGRAM_PROXY_URL: str = ""
     # Срок действия access-токена в минутах.
     JWT_ACCESS_TTL_MINUTES: int = 10
