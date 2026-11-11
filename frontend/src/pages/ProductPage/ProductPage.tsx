@@ -60,23 +60,16 @@ export default function ProductPage() {
   const displayedCategory = previewCategory ?? categoryName
   const isTracked = displayedProduct !== undefined && trackedProductIds.has(displayedProduct.id)
   const offers = product?.offers ?? []
-  const staleOffer = offers.length === 0 ? product?.catalog_offer : null
-  const catalogProduct = preview?.product
-  const previewOffer = !product && catalogProduct?.price_location_id != null && catalogProduct.price_location_address
-    ? { ...catalogProduct, location_id: catalogProduct.price_location_id, address: catalogProduct.price_location_address, last_checked: catalogProduct.last_checked ?? null }
-    : null
-  const displayedOffers = staleOffer ? [staleOffer] : previewOffer ? [previewOffer] : offers
   let cheapestOffer: ProductDetail["offers"][number] | undefined
   for (const offer of offers) {
     if (offer.in_stock !== true || offer.current_price === null) continue
     if (!cheapestOffer || offer.current_price < (cheapestOffer.current_price ?? Infinity)) cheapestOffer = offer
   }
-  const priceOffer = cheapestOffer ?? (staleOffer?.in_stock === true ? staleOffer : undefined)
-  const price = product ? priceOffer?.current_price ?? null : preview?.product.current_price ?? null
-  const previousPrice = product ? priceOffer?.previous_price ?? null : preview?.product.previous_price ?? null
-  const discount = product ? priceOffer?.discount_percent ?? null : preview?.product.discount_percent ?? null
+  const price = product ? cheapestOffer?.current_price ?? null : preview?.product.current_price ?? null
+  const previousPrice = product ? cheapestOffer?.previous_price ?? null : preview?.product.previous_price ?? null
+  const discount = product ? cheapestOffer?.discount_percent ?? null : preview?.product.discount_percent ?? null
   const availability = product
-    ? offers.some((offer) => offer.in_stock === true) || (staleOffer?.in_stock ?? (offers.length > 0 ? false : null))
+    ? offers.some((offer) => offer.in_stock === true) ? true : offers.length > 0 ? false : null
     : preview?.product.in_stock ?? null
 
   // Останавливает обновление наличия при закрытии карточки или редактора.
@@ -273,7 +266,7 @@ export default function ProductPage() {
               ) : (
                 <div className={styles.skeletonLineShort} aria-hidden="true" />
               )}
-              {displayedOffers.map((offer) => (
+              {offers.map((offer) => (
                 <div className={styles.offer} key={offer.location_id}>
                   <div className={styles.offerDetails}>
                     <div className={styles.offerAddress}>{offer.address}</div>
