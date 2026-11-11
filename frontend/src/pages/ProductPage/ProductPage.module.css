@@ -210,7 +210,7 @@
 }
 
 .textAction {
-  justify-self: start;
+  justify-self: center;
   padding: 0;
   border: 0;
   background: transparent;
@@ -228,6 +228,7 @@
 }
 
 .refreshProgress {
+  justify-self: center;
   color: var(--text-muted, #737b88);
   font-size: 13px;
 }
