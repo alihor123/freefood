@@ -160,7 +160,6 @@ export default function RegisterPage() {
         {step === 1 ? <>
           <div className={styles.intro}>
             <div className={styles.title} role="heading" aria-level={1}>Выберите город</div>
-            <div className={styles.description}>Покажем предложения магазинов рядом с вами</div>
           </div>
           <label className={styles.search}>
             <SearchIcon aria-hidden="true" />

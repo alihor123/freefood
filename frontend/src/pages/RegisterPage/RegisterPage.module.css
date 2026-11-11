@@ -21,7 +21,6 @@
   justify-content: space-between;
   padding: 0 16px;
   background: #fff;
-  border-bottom: 1px solid #edf0f1;
 }
 
 .logo {
@@ -79,7 +78,7 @@
 }
 
 .title {
-  font-size: 24px;
+  font-size: 20px;
   line-height: 1.25;
   font-weight: 700;
 }
@@ -92,6 +91,7 @@
 }
 
 .search {
+  margin-top: 16px;
   flex: 0 0 48px;
   display: flex;
   height: 48px;
