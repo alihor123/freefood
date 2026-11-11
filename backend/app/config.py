@@ -53,8 +53,10 @@ class Settings(BaseSettings):
     # Интервал очистки завершённых сессий в часах.
     SESSION_CLEANUP_INTERVAL_HOURS: int = 24
 
-    # Включает ежедневное обновление полного каталога.
+    # Разрешает загрузку каталога нового города.
     CATALOG_UPDATE_ENABLED: bool = True
+    # Включает плановые обходы каталога и отслеживаний.
+    CATALOG_SCHEDULE_ENABLED: bool = True
     # Включает фоновую предзагрузку каталога для городов без данных.
     CATALOG_PRELOAD_ENABLED: bool = False
     # Необязательный список кодов пилотных городов через запятую.

@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI):
                 max_instances=1,
                 coalesce=True,
             )
-        if settings.CATALOG_UPDATE_ENABLED:
+        if settings.CATALOG_UPDATE_ENABLED and settings.CATALOG_SCHEDULE_ENABLED:
             if settings.CATALOG_PRELOAD_ENABLED:
                 scheduler.add_job(
                     update_catalog,
