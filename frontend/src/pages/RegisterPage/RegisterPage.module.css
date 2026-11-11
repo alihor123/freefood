@@ -15,8 +15,8 @@
   z-index: 2;
   top: 0;
   display: flex;
-  height: 92px;
-  flex: 0 0 92px;
+  height: 80px;
+  flex: 0 0 80px;
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
@@ -24,8 +24,8 @@
 }
 
 .logo {
-  width: 64px;
-  height: 64px;
+  width: 50px;
+  height: 45px;
   flex: 0 0 64px;
 }
 
@@ -67,6 +67,7 @@
 .stepContent {
   grid-area: 1 / 1;
   margin: 16px;
+  margin-top: 0px;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
