@@ -135,20 +135,12 @@
   font-weight: 700;
 }
 
-.storeLine,
-.availability {
+.storeLine {
   display: flex;
   align-items: center;
   gap: 8px;
   color: var(--text-primary, #18202b);
   font-size: 14px;
-}
-
-.productStatus {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
 }
 
 .storeLogo {
@@ -164,10 +156,6 @@
   flex: 0 0 8px;
   border-radius: 50%;
   background: #27a866;
-}
-
-.availability:has(.availabilityDot) {
-  color: #21874f;
 }
 
 .category,

@@ -67,12 +67,13 @@ export default function ProductPage() {
     if (offer.in_stock !== true || offer.current_price === null) continue
     if (!cheapestOffer || offer.current_price < (cheapestOffer.current_price ?? Infinity)) cheapestOffer = offer
   }
-  const price = product ? cheapestOffer?.current_price ?? null : preview?.product.current_price ?? null
-  const previousPrice = product ? cheapestOffer?.previous_price ?? null : preview?.product.previous_price ?? null
-  const discount = product ? cheapestOffer?.discount_percent ?? null : preview?.product.discount_percent ?? null
-  const availability = product
-    ? offers.some((offer) => offer.in_stock === true) ? true : offers.length > 0 ? false : null
-    : preview?.product.in_stock ?? null
+  // Пока ответ не пришёл, показываем цену из переданной карточки каталога.
+  const priceSource = product
+    ? cheapestOffer ?? (product.current_price !== null ? product : undefined)
+    : preview?.product
+  const price = priceSource?.current_price ?? null
+  const previousPrice = priceSource?.previous_price ?? null
+  const discount = priceSource?.discount_percent ?? null
 
   // Останавливает обновление наличия при закрытии карточки или редактора.
   useEffect(function stopOfferRefreshWhenHidden() {
@@ -232,12 +233,6 @@ export default function ProductPage() {
                 ? <div className={styles.skeletonLineShort} aria-hidden="true" />
                 : <span>{displayedStore || "Магазин не указан"}</span>}
             </div>
-            <div className={styles.productStatus}>
-              {!product && availability === null ? <div className={styles.skeletonLineShort} aria-hidden="true" /> : <div className={styles.availability}>
-                {availability === true && <span className={styles.availabilityDot} />}
-                <span>{availability === true ? "В наличии" : availability === false ? "Нет в наличии" : "Наличие не указано"}</span>
-              </div>}
-            </div>
             {status === "loading" && !displayedCategory && displayedProduct.category_id !== null
               ? <div className={styles.skeletonLineShort} aria-hidden="true" />
               : <div className={styles.category}>Категория: {displayedCategory || "Не указана"}</div>}
@@ -257,8 +252,8 @@ export default function ProductPage() {
               {isTracked ? "Отслеживается" : "Отслеживать"}
             </button>
 
-            <div className={styles.section} role="region" aria-label="Наличие и цены">
-              <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
+            <div className={styles.section} role="region" aria-label="Цены в избранных магазинах">
+              <div className={styles.sectionTitle} role="heading" aria-level={2}>Цены в избранных магазинах</div>
               {product ? (
                 <div className={styles.coverage}>
                   {product.total_locations === 0
