@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useAuth } from "./AuthContext"
+import { useCity } from "./CityContext"
 import { useToast } from "./ToastContext"
 import { loadTracking, updateTracking, type TrackingRule } from "../pages/TrackingPage/tracking.api"
 
@@ -19,6 +20,7 @@ const TrackingStateContext = createContext<TrackingStateValue | null>(null)
 
 // Предоставляет общие правила отслеживания страницам приложения.
 export function TrackingStateProvider({ children }: { children: ReactNode }) {
+  const { favoritesVersion } = useCity()
   const { status, user } = useAuth()
   const userId = user?.id
   const { showToast } = useToast()
@@ -117,7 +119,7 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
       setRules([])
       setHasError(false)
     }
-  }, [refreshTrackedProducts, status, userId])
+  }, [refreshTrackedProducts, status, userId, favoritesVersion])
 
   // Строит быстрые индексы отслеживаемых товаров.
   const { trackedProductIds, productRules } = useMemo(function indexTrackedProducts() {

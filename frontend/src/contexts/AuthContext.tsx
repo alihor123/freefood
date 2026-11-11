@@ -1,16 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useToast } from "./ToastContext"
-import { Api, ApiError, TelegramAuthRequiredError, subscribeApiUnavailable } from "../services/api"
+import { Api, ApiError, RegistrationRequiredError, TelegramAuthRequiredError, subscribeApiUnavailable } from "../services/api"
 import { getTelegramInitData, waitForTelegram } from "../services/helpers"
 import { parseApiResponse } from "../services/response"
-import { authUserSchema, type AuthUser } from "../services/authSchema"
+import { authUserSchema, type AuthUser, type RegistrationInfo } from "../services/authSchema"
 
-export type AuthStatus = "loading" | "authenticated" | "telegram-required" | "error" | "reconnecting"
+export type AuthStatus = "loading" | "authenticated" | "registration" | "telegram-required" | "error" | "reconnecting"
 
 type AuthState = {
   status: AuthStatus
   user: AuthUser | null
   error: string | null
+  registration: RegistrationInfo | null
 }
 
 type AuthContextValue = AuthState & {
@@ -18,10 +19,11 @@ type AuthContextValue = AuthState & {
   avatarUrl: string | null
   savingNotifications: boolean
   toggleNotifications: () => Promise<void>
+  completeRegistration: (user: AuthUser) => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
-const loadingState: AuthState = { status: "loading", user: null, error: null }
+const loadingState: AuthState = { status: "loading", user: null, error: null, registration: null }
 let authRequest: Promise<AuthState> | null = null
 // При переподключении проверяем текущую сессию, если запуск уже подтверждён.
 let launchValidated = false
@@ -35,6 +37,14 @@ async function getSessionUser(): Promise<AuthUser> {
   const response = await Api.fetchGet("/api/auth/me")
   const user = await parseApiResponse(response, authUserSchema)
   launchValidated = true
+  if (!user.onboarding_completed) {
+    const registration = {
+      needs_registration: true as const,
+      city: user.city ?? null,
+      limit: user.favorite_locations_limit
+    }
+    throw new RegistrationRequiredError(registration)
+  }
   return user
 }
 
@@ -48,10 +58,13 @@ function loadAuth(): Promise<AuthState> {
 async function loadAuthRequest(): Promise<AuthState> {
   try {
     const user = await getSessionUser()
-    return { status: "authenticated", user, error: null }
+    return { status: "authenticated", user, error: null, registration: null }
   } catch (error) {
+    if (error instanceof RegistrationRequiredError) {
+      return { status: "registration", user: null, error: null, registration: error.registration }
+    }
     if (error instanceof TelegramAuthRequiredError) {
-      return { status: "telegram-required", user: null, error: error.message }
+      return { status: "telegram-required", user: null, error: error.message, registration: null }
     }
     const interrupted = error instanceof DOMException && error.name === "AbortError"
     const recoverable = interrupted || (error instanceof ApiError && (
@@ -61,7 +74,8 @@ async function loadAuthRequest(): Promise<AuthState> {
     return {
       status: recoverable ? "reconnecting" : "error",
       user: null,
-      error: error instanceof ApiError ? error.message : "Не удалось проверить авторизацию"
+      error: error instanceof ApiError ? error.message : "Не удалось проверить авторизацию",
+      registration: null
     }
   } finally {
     authRequest = null
@@ -103,7 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     stateRef.current = result
     setState(result)
 
-    if (result.status === "authenticated" || result.status === "telegram-required") {
+    if (result.status === "authenticated" || result.status === "telegram-required" || result.status === "registration") {
       unexpectedErrors.current = 0
       lastToastKey.current = ""
       dismissAuthToast.current?.()
@@ -133,9 +147,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Сохраняет обновлённые данные пользователя.
   function updateUser(user: AuthUser) {
-    const next: AuthState = { status: "authenticated", user, error: null }
+    const next: AuthState = { status: "authenticated", user, error: null, registration: null }
     stateRef.current = next
     setState(next)
+  }
+
+  // Завершает локальную регистрацию и открывает основные маршруты.
+  function completeRegistration(user: AuthUser) {
+    launchValidated = true
+    updateUser({ ...user, onboarding_completed: true })
   }
 
   // Переключает уведомления сразу и возвращает прежнее значение при ошибке.
@@ -199,11 +219,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const next: AuthState = {
         status: "telegram-required",
         user: null,
-        error: "Вход доступен только через Telegram"
+        error: "Вход доступен только через Telegram",
+        registration: null
       }
       stateRef.current = next
       setState(next)
     }
+    // Переводит приложение на регистрацию, включая ответ входа при восстановлении сессии.
+    function handleRegistrationRequired(event: Event) {
+      const registration = (event as CustomEvent<RegistrationInfo>).detail
+      const next: AuthState = { status: "registration", user: null, error: null, registration }
+      stateRef.current = next
+      setState(next)
+    }
+    window.addEventListener("registration-required", handleRegistrationRequired)
     window.addEventListener("telegram-auth-required", handleTelegramAuthRequired)
     // Не ждёт очередного таймера, когда сеть или окно снова доступны.
     function checkAfterReconnect() {
@@ -224,6 +253,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return function cleanAuthCheck() {
       unsubscribe()
       window.removeEventListener("telegram-auth-required", handleTelegramAuthRequired)
+      window.removeEventListener("registration-required", handleRegistrationRequired)
       window.removeEventListener("online", checkAfterReconnect)
       document.removeEventListener("visibilitychange", checkAfterReconnect)
       attemptRef.current += 1
@@ -235,7 +265,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [runAuth])
 
-  return <AuthContext.Provider value={{ ...state, avatarUrl, savingNotifications, toggleNotifications }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ ...state, avatarUrl, savingNotifications, toggleNotifications, completeRegistration }}>{children}</AuthContext.Provider>
 }
 
 // Возвращает текущую сессию и действия авторизации.

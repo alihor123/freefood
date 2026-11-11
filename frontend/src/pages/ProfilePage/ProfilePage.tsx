@@ -28,7 +28,7 @@ function Avatar({ url, initials }: AvatarProps) {
 // Показывает профиль и настройки уведомлений пользователя.
 export default function ProfilePage() {
   const { user, avatarUrl, savingNotifications, toggleNotifications } = useAuth()
-  const { city, setPickerOpen } = useCity()
+  const { city, setPickerOpen, setFavoritesOpen } = useCity()
   if (!user) return null
   const displayName = [user.first_name, user.last_name].filter(Boolean).join(" ")
   const initials = `${user.first_name[0] ?? ""}${user.last_name?.[0] ?? ""}`.toUpperCase()
@@ -55,6 +55,12 @@ export default function ProfilePage() {
             Изменить
           </button>
         </div>
+
+        <button className={`${styles.card} ${styles.favoritesButton}`} type="button"
+          onClick={() => setFavoritesOpen(true)} disabled={!city}>
+          <span>Мои магазины</span>
+          <span className={styles.favoritesHint}>Выбрать любимые магазины и адреса</span>
+        </button>
 
         <div className={`${styles.card} ${styles.settings}`}>
           <div>

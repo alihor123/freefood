@@ -121,5 +121,5 @@ def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
         == "ready"
     )
     assert (
-        client.get("/api/auth/me", headers=login(777777777)).json()["city"]["id"] == 2
+        client.get("/api/auth/me", headers=login(777777777)).json()["city"]["id"] == 1
     )

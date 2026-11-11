@@ -2,6 +2,11 @@ import { useEffect, useRef, useState } from "react"
 import BottomSheet from "./BottomSheet/BottomSheet"
 import { useCity } from "../contexts/CityContext"
 import { useToast } from "../contexts/ToastContext"
+import { Api } from "../services/api"
+import { citySchema } from "../services/authSchema"
+import { parseApiResponse } from "../services/response"
+import { z } from "zod"
+import BottomLoader from "./Loading/BottomLoader"
 import styles from "./CityPicker.module.css"
 
 type CityPickerProps = {
@@ -11,37 +16,104 @@ type CityPickerProps = {
 
 // Показывает список городов и сохраняет выбранный город.
 export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
-  const { city, cities, citiesError, loadCities, selectCity } = useCity()
+  const { city, selectCity } = useCity()
   const { showToast } = useToast()
   // Поиск локален, блокировка защищает от двух одновременных смен города.
   const [query, setQuery] = useState("")
   const [saving, setSaving] = useState(false)
+  // Хранит страницы городов для текущего запроса.
+  const [cities, setCities] = useState<z.infer<typeof citySchema>[]>([])
+  const [page, setPage] = useState(0)
+  const [pages, setPages] = useState(0)
+  const [loading, setLoading] = useState(false)
+  const [citiesError, setCitiesError] = useState(false)
+  // Нужны для бесконечной прокрутки и защиты от устаревших ответов.
+  const listRef = useRef<HTMLDivElement>(null)
+  const endRef = useRef<HTMLDivElement>(null)
+  const requestId = useRef(0)
   const savingRef = useRef(false)
+  // Предотвращает повторную загрузку страницы до обновления состояния React.
+  const loadingMoreRef = useRef(false)
 
   useEffect(function loadCitiesWhenOpened() {
     if (!open) return
-    void loadCities()
-    // Повторяет загрузку после возврата сети или приложения на экран.
-    function retryCityList() {
-      if (document.visibilityState === "visible") void loadCities()
-    }
-    window.addEventListener("online", retryCityList)
-    document.addEventListener("visibilitychange", retryCityList)
-    return function stopWatchingConnection() {
-      window.removeEventListener("online", retryCityList)
-      document.removeEventListener("visibilitychange", retryCityList)
-    }
-  }, [open, loadCities])
+    const id = requestId.current
+    const timer = window.setTimeout(() => {
+      async function loadFirstPage() {
+        setLoading(true)
+        setCitiesError(false)
+        setCities([])
+        setPage(0)
+        loadingMoreRef.current = false
+        const params = new URLSearchParams({ search: query.trim(), page: "1", page_size: "30" })
+        try {
+          const response = await Api.fetchGet(`/api/cities?${params}`, {}, false, true, false)
+          const data = await parseApiResponse(response, z.object({ items: z.array(citySchema), pages: z.number() }))
+          if (requestId.current !== id) return
+          setCities(data.items)
+          setPages(data.pages)
+          setPage(1)
+        } catch {
+          if (requestId.current === id) setCitiesError(true)
+        } finally {
+          if (requestId.current === id) setLoading(false)
+        }
+      }
+      void loadFirstPage()
+    }, query ? 200 : 0)
+    return () => window.clearTimeout(timer)
+  }, [open, query])
 
-  const search = query.trim().toLocaleLowerCase("ru").replaceAll("ё", "е")
-  const filtered = cities?.filter((item) =>
-    item.name.toLocaleLowerCase("ru").replaceAll("ё", "е").includes(search)
-  )
+  // Загружает следующие города при прокрутке к концу списка.
+  useEffect(() => {
+    const root = listRef.current
+    const target = endRef.current
+    if (!open || !root || !target || !page || page >= pages || loading || citiesError) return
+    async function loadNextPage() {
+      if (loadingMoreRef.current || page >= pages) return
+      loadingMoreRef.current = true
+      setLoading(true)
+      setCitiesError(false)
+      const nextPage = page + 1
+      const id = requestId.current
+      const params = new URLSearchParams({ search: query.trim(), page: String(nextPage), page_size: "30" })
+      try {
+        const response = await Api.fetchGet(`/api/cities?${params}`, {}, false, true, false)
+        const data = await parseApiResponse(response, z.object({ items: z.array(citySchema), pages: z.number() }))
+        if (requestId.current !== id) return
+        setCities((current) => [...current, ...data.items])
+        setPage(nextPage)
+        setPages(data.pages)
+      } catch {
+        if (requestId.current === id) setCitiesError(true)
+      } finally {
+        if (requestId.current === id) {
+          loadingMoreRef.current = false
+          setLoading(false)
+        }
+      }
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void loadNextPage()
+    }, { root, rootMargin: "0px 0px 160px 0px" })
+    observer.observe(target)
+    return () => observer.disconnect()
+  }, [open, page, pages, loading, query, citiesError])
 
   // Закрывает шторку и сбрасывает строку поиска.
   function changeOpen(next: boolean) {
-    if (!next && !savingRef.current) setQuery("")
+    if (!next && !savingRef.current) {
+      requestId.current += 1
+      setQuery("")
+    }
     if (!savingRef.current) onOpenChange(next)
+  }
+
+  // Сбрасывает результаты сразу, чтобы старый ответ не попал в новый поиск.
+  function changeQuery(value: string) {
+    requestId.current += 1
+    loadingMoreRef.current = false
+    setQuery(value)
   }
 
   // Выбирает город и сообщает об ошибке сохранения.
@@ -64,21 +136,24 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
 
   return (
     <BottomSheet open={open} onOpenChange={changeOpen} title="Выберите город" size="tall">
-      <input className={styles.search} value={query} onChange={(event) => setQuery(event.target.value)}
+      <input className={styles.search} value={query} onChange={(event) => changeQuery(event.target.value)}
         placeholder="Город" aria-label="Поиск города" disabled={saving} />
-      {citiesError ? <div className={styles.state} role="status">Не удалось загрузить города</div>
-        : !filtered ? <div className={styles.list} aria-label="Загружаем города" aria-busy="true">
+      {citiesError && !cities.length ? <div className={styles.state} role="status">Не удалось загрузить города</div>
+        : loading && !cities.length ? <div className={styles.list} aria-label="Загружаем города" aria-busy="true">
           {Array.from({ length: 6 }, (_, index) => <div key={index} className={styles.skeleton} />)}
         </div>
-        : filtered.length ? <div className={styles.list}>
-          {filtered.map((item) => (
+        : cities.length ? <div className={styles.list} ref={listRef}>
+          {cities.map((item) => (
             <button key={item.id} type="button" className={styles.city} disabled={saving}
               aria-pressed={city?.id === item.id} onClick={() => void chooseCity(item.id)}>
               <span>{item.name}</span>
               <span className={styles.region}>{item.region}</span>
             </button>
           ))}
-        </div> : <div className={styles.state}>Город не найден</div>}
+          {loading && <BottomLoader />}
+          {citiesError && <div className={styles.state} role="status">Не удалось загрузить ещё города</div>}
+          <div ref={endRef} aria-hidden="true" />
+        </div> : !loading && <div className={styles.state}>Город не найден</div>}
     </BottomSheet>
   )
 }

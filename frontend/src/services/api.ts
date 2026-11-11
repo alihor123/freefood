@@ -1,4 +1,5 @@
 import { getTelegramInitData } from "./helpers"
+import { registrationSchema, type RegistrationInfo } from "./authSchema"
 
 type ErrorCode =
   | 400 | 401 | 402 | 403 | 404 | 405 | 406 | 407 | 408 | 409
@@ -26,6 +27,17 @@ export class TelegramAuthRequiredError extends ApiError {
   constructor() {
     super("Вход доступен только через Telegram", 401)
     this.name = "TelegramAuthRequiredError"
+  }
+}
+
+export class RegistrationRequiredError extends ApiError {
+  registration: RegistrationInfo
+
+  // Сохраняет данные для формы регистрации, полученные при входе Telegram.
+  constructor(registration: RegistrationInfo) {
+    super("Необходимо завершить регистрацию", 202)
+    this.name = "RegistrationRequiredError"
+    this.registration = registration
   }
 }
 
@@ -188,7 +200,12 @@ export class Api {
     const initData = getTelegramInitData()
     if (!initData) return Api.loginAsTestUser()
     try {
-      await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {}, false, false)
+      const response = await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {}, false, false)
+      if (response.status === 202) {
+        const registration = registrationSchema.parse(await response.json())
+        window.dispatchEvent(new CustomEvent("registration-required", { detail: registration }))
+        throw new RegistrationRequiredError(registration)
+      }
       Api.sessionVersion += 1
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) Api.requireTelegramLogin()

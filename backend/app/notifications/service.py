@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.database import utc_now
+from app.favorites.models import FavoriteLocation
 from app.notifications.models import Notification
 from app.notifications.schemas import NotificationCreate
 from app.tracking.models import TrackingRule
@@ -84,6 +85,7 @@ async def create_offer_notifications(
             .join(User, User.id == TrackingRule.user_id)
             .where(
                 TrackingRule.is_active,
+                User.onboarding_completed.is_(True),
                 User.city_id == city_id,
                 or_(
                     TrackingRule.product_id.in_(products),
@@ -112,6 +114,15 @@ async def create_offer_notifications(
             .group_by(Notification.user_id, Notification.product_id)
         )
     }
+    favorite_locations = {}
+    if rules:
+        favorite_rows = await db.execute(
+            select(FavoriteLocation.user_id, FavoriteLocation.location_id).where(
+                FavoriteLocation.user_id.in_({rule.user_id for rule in rules})
+            )
+        )
+        for user_id, location_id in favorite_rows:
+            favorite_locations.setdefault(user_id, set()).add(location_id)
     by_target = defaultdict(list)
     for rule in rules:
         if rule.product_id is not None:
@@ -142,6 +153,7 @@ async def create_offer_notifications(
             matches = [
                 (offer, location, updated)
                 for offer, location, updated in by_product[product_id]
+                if location.id in favorite_locations.get(rule.user_id, set())
                 if rule_matches(rule, offer.discount_percent)
             ]
             last_notice = previous.get((rule.user_id, product_id))

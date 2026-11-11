@@ -15,6 +15,7 @@ from app.cities.router import cities_router
 from app.config import BACKEND_DIR, settings
 from app.database import engine, utc_now
 from app.exceptions import register_exception_handlers
+from app.favorites.router import favorites_router
 from app.notifications.router import notifications_router
 from app.logging_config import setup_logging
 from app.notifications.sender import send_pending_notifications
@@ -115,6 +116,7 @@ api_router = APIRouter(prefix="/api")
 api_router.include_router(auth_router)
 api_router.include_router(catalog_router)
 api_router.include_router(cities_router)
+api_router.include_router(favorites_router)
 api_router.include_router(notifications_router)
 api_router.include_router(tracking_router)
 

@@ -37,6 +37,9 @@ class User(Base):
     telegram_notifications_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true()
     )
+    onboarding_completed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("0"), nullable=False
+    )
     avatar_bytes: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     avatar_content_type: Mapped[str | None] = mapped_column(String(32))
     avatar_source_hash: Mapped[str | None] = mapped_column(String(64))

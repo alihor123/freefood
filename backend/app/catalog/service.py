@@ -118,6 +118,7 @@ def _location_observations(
     product_id: int | None = None,
     *,
     offer_since: datetime | None = None,
+    location_ids: set[int] | None = None,
 ):
     """Берёт последний снимок города и свежие адресные предложения."""
     if offer_since is None:
@@ -143,6 +144,8 @@ def _location_observations(
     )
     if product_id is not None:
         offers = offers.where(ProductOffer.product_id == product_id)
+    if location_ids is not None:
+        offers = offers.where(StoreLocation.id.in_(location_ids))
     return offers.subquery()
 
 
@@ -276,6 +279,7 @@ async def get_product(
     db: AsyncSession,
     *,
     offer_since: datetime | None = None,
+    location_ids: set[int] | None = None,
 ) -> ProductDetail:
     """Собирает карточку со свежими предложениями по адресам города."""
     product = await db.scalar(
@@ -292,6 +296,7 @@ async def get_product(
         city_id,
         product.id,
         offer_since=cutoff,
+        location_ids=location_ids,
     ).c
     rows = (
         await db.execute(select(*observations).order_by(*_offer_order(observations)))
@@ -302,8 +307,18 @@ async def get_product(
         StoreLocation.city_id == city_id,
     )
     total_locations = await db.scalar(locations_query)
+    if location_ids is not None:
+        total_locations = await db.scalar(
+            select(func.count(StoreLocation.id)).where(
+                StoreLocation.store_id == product.store_id,
+                StoreLocation.is_active,
+                StoreLocation.city_id == city_id,
+                StoreLocation.id.in_(location_ids),
+            )
+        )
 
     def read_offer(offer: Row) -> ProductOfferRead:
+        """Преобразует цены конкретной точки из копеек в рубли."""
         return ProductOfferRead(
             location_id=offer.location_id,
             address=offer.address,

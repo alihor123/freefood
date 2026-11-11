@@ -11,19 +11,46 @@ from authx import RequestToken
 from sqlalchemy import delete, func, select, update
 
 from app.config import settings
+from app.catalog.models import StoreLocation
 from app.auth.models import AuthSession, User
 from app.auth.tokens import security
 from app.auth.service import _fetch_telegram_avatar, _safe_telegram_photo_url
 from app.database import AsyncSessionLocal
 from app.tasks.cleanup import cleanup_old_sessions
+from app.tracking.models import TrackingRule
 
 
 def _login(client, init_data: str, device_id: str | None = None) -> dict:
+    device_id = device_id or str(uuid4())
+
+    async def default_favorites() -> list[int]:
+        async with AsyncSessionLocal() as db:
+            return list(
+                (
+                    await db.scalars(
+                        select(StoreLocation.id)
+                        .where(StoreLocation.city_id == 1, StoreLocation.is_active)
+                        .order_by(StoreLocation.id)
+                        .limit(10)
+                    )
+                ).all()
+            )
+
     response = client.post(
         "/api/auth/telegram",
         json={"init_data": init_data},
-        headers={"X-Device-Id": device_id or str(uuid4())},
+        headers={"X-Device-Id": device_id},
     )
+    if response.status_code == 202:
+        response = client.post(
+            "/api/auth/register",
+            json={
+                "init_data": init_data,
+                "city_id": 1,
+                "selected_location_ids": client.portal.call(default_favorites),
+            },
+            headers={"X-Device-Id": device_id},
+        )
     assert response.status_code == 200
     # Здесь передаём токены явно, поведение cookies проверяется отдельно.
     client.cookies.clear()
@@ -50,6 +77,87 @@ def _tamper_signature(token: str) -> str:
     header, payload, signature = token.split(".")
     first = "A" if signature[0] != "A" else "B"
     return f"{header}.{payload}.{first}{signature[1:]}"
+
+
+def test_new_telegram_user_registers_before_a_session_is_created(
+    client, init_data_factory
+):
+    init_data = init_data_factory(telegram_id=7654321)
+    headers = {"X-Device-Id": str(uuid4())}
+
+    pending = client.post(
+        "/api/auth/telegram", json={"init_data": init_data}, headers=headers
+    )
+
+    assert pending.status_code == 202
+    assert pending.json()["needs_registration"] is True
+    assert pending.json()["limit"] == settings.FAVORITE_LOCATIONS_LIMIT_PER_STORE
+    assert "access_token" not in pending.json()
+    assert client.portal.call(_count_users) == 0
+
+    registered = client.post(
+        "/api/auth/register",
+        json={"init_data": init_data, "city_id": 1, "skip": True},
+        headers=headers,
+    )
+    assert registered.status_code == 200
+    user_id = registered.json()["user"]["id"]
+    assert registered.json()["user"]["onboarding_completed"] is True
+
+    repeated = client.post(
+        "/api/auth/register",
+        json={"init_data": init_data, "city_id": 1, "skip": True},
+        headers=headers,
+    )
+    assert repeated.status_code == 200
+    assert repeated.json()["user"]["id"] == user_id
+    assert client.portal.call(_count_users) == 1
+
+
+def test_existing_incomplete_user_keeps_tracking_when_registration_finishes(
+    client, init_data_factory, catalog
+):
+    telegram_id = 7654322
+
+    async def add_legacy_user_and_rule():
+        async with AsyncSessionLocal() as db:
+            user = User(
+                telegram_id=telegram_id,
+                first_name="Legacy",
+                city_id=1,
+                onboarding_completed=False,
+            )
+            db.add(user)
+            await db.flush()
+            rule = TrackingRule(
+                user_id=user.id,
+                product_id=catalog["chocolate"],
+                min_discount_percent=30,
+            )
+            db.add(rule)
+            await db.commit()
+            return user.id, rule.id
+
+    user_id, rule_id = client.portal.call(add_legacy_user_and_rule)
+    init_data = init_data_factory(telegram_id=telegram_id)
+    pending = client.post("/api/auth/telegram", json={"init_data": init_data})
+    assert pending.status_code == 202
+    assert pending.json()["needs_registration"] is True
+
+    completed = client.post(
+        "/api/auth/register",
+        json={"init_data": init_data, "city_id": 1, "skip": True},
+    )
+    assert completed.status_code == 200
+    assert completed.json()["user"]["id"] == user_id
+    assert completed.json()["user"]["onboarding_completed"] is True
+
+    async def tracking_state():
+        async with AsyncSessionLocal() as db:
+            rule = await db.get(TrackingRule, rule_id)
+            return rule.id, rule.user_id
+
+    assert client.portal.call(tracking_state) == (rule_id, user_id)
 
 
 async def _session_state(session_id: str):
@@ -422,7 +530,14 @@ def test_concurrent_logins_on_same_device_keep_one_session(
         ]
         responses = [future.result(timeout=15) for future in futures]
 
-    assert [response.status_code for response in responses] == [200, 200]
+    assert [response.status_code for response in responses] == (
+        [200, 200] if existing else [202, 202]
+    )
+    if not existing:
+        assert all(response.json()["needs_registration"] for response in responses)
+        assert client.portal.call(_count_users) == 0
+        assert client.portal.call(_count_sessions) == 0
+        return
     tokens = [response.json() for response in responses]
     ids = {_claims(token["access_token"], "access")[1] for token in tokens}
     assert len(ids) == 1
@@ -436,7 +551,7 @@ def test_concurrent_logins_on_same_device_keep_one_session(
     ) == 1
 
 
-def test_concurrent_first_logins_create_one_user_and_two_sessions(
+def test_concurrent_first_logins_request_registration_without_creating_users(
     client,
     init_data_factory,
 ):
@@ -453,15 +568,10 @@ def test_concurrent_first_logins_create_one_user_and_two_sessions(
         ]
         responses = [future.result(timeout=15) for future in futures]
 
-    assert [response.status_code for response in responses] == [200, 200]
-    tokens = [response.json() for response in responses]
-    user_id = tokens[0]["user"]["id"]
-    session_ids = [_claims(token["access_token"], "access")[1] for token in tokens]
-
-    assert tokens[1]["user"]["id"] == user_id
-    assert len(set(session_ids)) == 2
-    assert client.portal.call(_count_users) == 1
-    assert client.portal.call(_session_ids, user_id) == sorted(session_ids)
+    assert [response.status_code for response in responses] == [202, 202]
+    assert all(response.json()["needs_registration"] for response in responses)
+    assert client.portal.call(_count_users) == 0
+    assert client.portal.call(_count_sessions) == 0
 
 
 def test_new_login_removes_oldest_active_session_only_for_current_user(
@@ -716,7 +826,8 @@ def test_telegram_login_accepts_signed_init_data_from_23_hours_ago(
 
     response = client.post("/api/auth/telegram", json={"init_data": init_data})
 
-    assert response.status_code == 200
+    assert response.status_code == 202
+    assert response.json()["needs_registration"] is True
 
 
 def test_dev_mode_accepts_stale_data_but_keeps_other_init_data_checks(
@@ -730,7 +841,8 @@ def test_dev_mode_accepts_stale_data_but_keeps_other_init_data_checks(
         "/api/auth/telegram",
         json={"init_data": init_data_factory(auth_date=1)},
     )
-    assert old_but_signed.status_code == 200
+    assert old_but_signed.status_code == 202
+    assert old_but_signed.json()["needs_registration"] is True
 
     malformed_date = client.post(
         "/api/auth/telegram",

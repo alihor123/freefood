@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.catalog import sync
 from app.catalog.adapters import magnit
 from app.catalog.adapters.schemas import ProductData
+from app.favorites.models import FavoriteLocation
 from app.catalog.models import Product, ProductOffer, Store, StoreLocation
 from app.catalog.schemas import ProductOfferRefreshResponse
 from app.catalog.service import get_product
@@ -20,7 +21,11 @@ from app.database import utc_now
 
 
 def _unchecked_locations(
-    product_id: int, city_id: int, after_location_id: int, offer_since: datetime
+    product_id: int,
+    city_id: int,
+    after_location_id: int,
+    offer_since: datetime,
+    location_ids: set[int],
 ):
     """Находит точки без свежего результата, начиная после курсора."""
     return (
@@ -36,6 +41,7 @@ def _unchecked_locations(
             StoreLocation.city_id == city_id,
             StoreLocation.is_active,
             StoreLocation.id > after_location_id,
+            StoreLocation.id.in_(location_ids),
             or_(
                 ProductOffer.in_stock.is_(None),
                 ProductOffer.last_checked.is_(None),
@@ -87,7 +93,11 @@ async def _fetch_offer(location: StoreLocation, external_id: str) -> ProductData
 
 
 async def refresh_product_offer(
-    product_id: int, city_id: int, after_location_id: int, db: AsyncSession
+    product_id: int,
+    city_id: int,
+    after_location_id: int,
+    user_id: int,
+    db: AsyncSession,
 ) -> ProductOfferRefreshResponse:
     """Проверяет один адрес и возвращает карточку с новым прогрессом."""
     offer_since = utc_now() - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
@@ -99,7 +109,22 @@ async def refresh_product_offer(
     if external_id is None:
         raise HTTPException(404, "Товар не найден")
 
-    target = _unchecked_locations(product_id, city_id, after_location_id, offer_since)
+    location_ids = set(
+        await db.scalars(
+            select(FavoriteLocation.location_id)
+            .join(StoreLocation, StoreLocation.id == FavoriteLocation.location_id)
+            .join(Product, Product.id == product_id)
+            .where(
+                FavoriteLocation.user_id == user_id,
+                StoreLocation.city_id == city_id,
+                StoreLocation.is_active,
+                StoreLocation.store_id == Product.store_id,
+            )
+        )
+    )
+    target = _unchecked_locations(
+        product_id, city_id, after_location_id, offer_since, location_ids
+    )
     has_target = await db.scalar(target.with_only_columns(StoreLocation.id).limit(1))
     failed_locations = 0
     if has_target is not None:
@@ -130,10 +155,16 @@ async def refresh_product_offer(
             sync.source_lock.release()
 
     remaining = _unchecked_locations(
-        product_id, city_id, after_location_id, offer_since
+        product_id, city_id, after_location_id, offer_since, location_ids
     )
     return ProductOfferRefreshResponse(
-        product=await get_product(product_id, city_id, db, offer_since=offer_since),
+        product=await get_product(
+            product_id,
+            city_id,
+            db,
+            offer_since=offer_since,
+            location_ids=location_ids,
+        ),
         after_location_id=after_location_id,
         remaining_locations=await db.scalar(
             select(func.count()).select_from(remaining.subquery())

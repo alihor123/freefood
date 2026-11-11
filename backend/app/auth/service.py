@@ -16,12 +16,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import AuthSession, User
-from app.auth.schemas import AccessRefreshDTO, UserDTO
-from app.cities.service import default_city
+from app.auth.schemas import (
+    AccessRefreshDTO,
+    NeedsRegistrationDTO,
+    RegistrationRequest,
+    UserDTO,
+)
+from app.cities.models import City
+from app.cities.service import city_has_locations, default_city
 from app.auth.telegram import verify_telegram_init_data
 from app.auth.tokens import create_session_token_pair, security
 from app.config import settings
 from app.database import utc_now
+from app.favorites.service import replace_favorites
+from app.notifications.models import Notification
 
 logger = logging.getLogger(__name__)
 
@@ -164,8 +172,8 @@ async def login_with_telegram(
     init_data: str,
     device_id: str,
     db: AsyncSession,
-) -> AccessRefreshDTO:
-    """Создаёт или обновляет сессию устройства после проверки Telegram."""
+) -> AccessRefreshDTO | NeedsRegistrationDTO:
+    """Проверяет Telegram и запрашивает регистрацию до создания сессии."""
     identity = verify_telegram_init_data(init_data)
     if identity is None:
         raise HTTPException(status_code=401, detail="Данные Telegram недействительны")
@@ -176,6 +184,12 @@ async def login_with_telegram(
     user = await db.scalar(
         select(User).where(User.telegram_id == identity["telegram_id"])
     )
+    if user is None or not user.onboarding_completed:
+        city = user.city if user else None
+        return NeedsRegistrationDTO(
+            city=city,
+            limit=settings.FAVORITE_LOCATIONS_LIMIT_PER_STORE,
+        )
     source_hash = (
         hashlib.sha256(photo_url.encode("utf-8")).hexdigest() if photo_url else None
     )
@@ -186,20 +200,6 @@ async def login_with_telegram(
         )
     # Скачиваем фото до записи, чтобы не держать блокировку SQLite во время запроса.
     avatar = None if avatar_is_unchanged else await _fetch_telegram_avatar(photo_url)
-
-    if user is None:
-        user = User(city=await default_city(db), **user_fields)
-        db.add(user)
-        try:
-            await db.flush()
-        except IntegrityError:
-            await db.rollback()
-            # Другой первый вход мог успеть создать эту запись.
-            user = await db.scalar(
-                select(User).where(User.telegram_id == identity["telegram_id"])
-            )
-            if user is None:
-                raise
 
     # UPDATE также упорядочивает одновременные входы одного пользователя.
     await db.execute(update(User).where(User.id == user.id).values(**user_fields))
@@ -223,6 +223,7 @@ async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
     user = await db.scalar(
         select(User).where(User.telegram_id == TEST_USER_TELEGRAM_ID)
     )
+    is_new_user = user is None
     if user is None:
         user = User(
             city=await default_city(db),
@@ -230,6 +231,7 @@ async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
             first_name="Тестовый",
             last_name="пользователь",
             telegram_notifications_enabled=False,
+            onboarding_completed=True,
         )
         db.add(user)
         try:
@@ -242,6 +244,103 @@ async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
             )
             if user is None:
                 raise
+            is_new_user = False
+    if not user.onboarding_completed:
+        user.onboarding_completed = True
+    if is_new_user:
+        await replace_favorites(db, user, user.city_id, [], randomize=True)
+    return await create_or_update_session(user, device_id, db)
+
+
+async def complete_registration(
+    body: RegistrationRequest,
+    device_id: str,
+    db: AsyncSession,
+) -> AccessRefreshDTO:
+    """Создаёт или завершает профиль после повторной проверки Telegram."""
+    identity = verify_telegram_init_data(body.init_data)
+    if identity is None:
+        raise HTTPException(status_code=401, detail="Данные Telegram недействительны")
+
+    city = await db.scalar(
+        select(City).where(City.id == body.city_id, city_has_locations())
+    )
+    if city is None:
+        raise HTTPException(status_code=404, detail="Город недоступен")
+
+    user = await db.scalar(
+        select(User).where(User.telegram_id == identity["telegram_id"])
+    )
+    if user is not None and user.onboarding_completed:
+        # Повтор запроса после потерянного ответа не меняет выбор пользователя.
+        return await create_or_update_session(user, device_id, db)
+
+    photo_url = identity.get("photo_url")
+    user_fields = {key: value for key, value in identity.items() if key != "photo_url"}
+    source_hash = (
+        hashlib.sha256(photo_url.encode("utf-8")).hexdigest() if photo_url else None
+    )
+    avatar_is_unchanged = bool(
+        user
+        and source_hash
+        and source_hash == user.avatar_source_hash
+        and user.has_avatar
+        and await db.scalar(
+            select(User.avatar_bytes.is_not(None)).where(User.id == user.id)
+        )
+    )
+    avatar = None if avatar_is_unchanged else await _fetch_telegram_avatar(photo_url)
+    previous_city_id = user.city_id if user else None
+    if user is None:
+        user = User(city=city, **user_fields)
+        db.add(user)
+        try:
+            await db.flush()
+        except IntegrityError:
+            await db.rollback()
+            user = await db.scalar(
+                select(User).where(User.telegram_id == identity["telegram_id"])
+            )
+            if user is None:
+                raise
+            if user.onboarding_completed:
+                return await create_or_update_session(user, device_id, db)
+
+    # Запись блокирует параллельное завершение регистрации до применения выбора.
+    await db.execute(update(User).where(User.id == user.id).values(id=User.id))
+    await db.refresh(user, ["onboarding_completed"])
+    if user.onboarding_completed:
+        return await create_or_update_session(user, device_id, db)
+
+    await db.execute(update(User).where(User.id == user.id).values(**user_fields))
+    user.city = city
+    user.onboarding_completed = True
+    if not avatar_is_unchanged:
+        if avatar is None:
+            user.avatar_bytes = None
+            user.avatar_content_type = None
+            user.avatar_source_hash = None
+        else:
+            user.avatar_bytes, user.avatar_content_type = avatar
+            user.avatar_source_hash = source_hash
+
+    await replace_favorites(
+        db,
+        user,
+        city.id,
+        body.selected_location_ids,
+        randomize=body.skip,
+    )
+    if previous_city_id is not None and previous_city_id != city.id:
+        await db.execute(
+            update(Notification)
+            .where(
+                Notification.user_id == user.id,
+                Notification.city_id != city.id,
+                Notification.status.in_(("pending", "sending")),
+            )
+            .values(status="cancelled", claimed_at=None, next_attempt_at=None)
+        )
     return await create_or_update_session(user, device_id, db)
 
 

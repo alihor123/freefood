@@ -39,6 +39,9 @@ def test_device_migration_preserves_existing_data_and_matches_models(
             after = db.execute("SELECT * FROM auth_sessions").fetchone()
             assert after[:-1] == before
             assert after[-1] == session_id
+            assert db.execute(
+                "SELECT onboarding_completed FROM users WHERE id = 1"
+            ).fetchone() == (0,)
             columns = db.execute("PRAGMA table_info(auth_sessions)").fetchall()
             assert next(column for column in columns if column[1] == "device_id")[3] == 1
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []

@@ -135,7 +135,7 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert card["category_id"] == catalog["sweets"]
     assert "description" in card
     assert card["checked_locations"] == 1
-    assert card["total_locations"] == 24
+    assert card["total_locations"] == 10
     assert card["price_location_address"] == "ул. Энгельса, 1"
     assert card["offers"][0]["address"] == "ул. Энгельса, 1"
 
@@ -145,7 +145,7 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert unknown["in_stock"] is None
     assert unknown["offers"] == []
     assert unknown["checked_locations"] == 0
-    assert unknown["total_locations"] == 24
+    assert unknown["total_locations"] == 10
 
     assert client.get("/api/products/999999").status_code == 404
 
@@ -223,7 +223,7 @@ def test_catalog_uses_best_available_discount_and_counts_known_addresses(
     assert card["current_price"] == "119.5"
     assert card["previous_price"] == "209.5"
     assert card["checked_locations"] == 4
-    assert card["total_locations"] == 24
+    assert card["total_locations"] == 10
     # Цена до скидки принадлежит конкретной точке, а не общей карточке товара.
     assert card["offers"][0]["previous_price"] == "209.5"
     assert card["offers"][2]["previous_price"] is None

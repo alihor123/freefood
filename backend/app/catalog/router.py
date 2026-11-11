@@ -4,6 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
@@ -19,6 +20,7 @@ from app.catalog.schemas import (
     StoreListResponse,
 )
 from app.database import get_db
+from app.favorites.models import FavoriteLocation
 
 
 catalog_router = APIRouter(tags=["Каталог"])
@@ -59,7 +61,16 @@ async def get_product(
     db: AsyncSession = Depends(get_db),
 ) -> ProductDetail:
     """Карточка товара."""
-    return await service.get_product(product_id, user.city_id, db)
+    location_ids = set(
+        await db.scalars(
+            select(FavoriteLocation.location_id).where(
+                FavoriteLocation.user_id == user.id
+            )
+        )
+    )
+    return await service.get_product(
+        product_id, user.city_id, db, location_ids=location_ids
+    )
 
 
 @catalog_router.post(
@@ -74,5 +85,5 @@ async def refresh_product_offer(
 ) -> ProductOfferRefreshResponse:
     """Проверяет следующую устаревшую точку товара."""
     return await offer_refresh.refresh_product_offer(
-        product_id, user.city_id, payload.after_location_id, db
+        product_id, user.city_id, payload.after_location_id, user.id, db
     )

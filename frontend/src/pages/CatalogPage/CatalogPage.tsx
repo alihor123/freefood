@@ -37,7 +37,7 @@ export default function CatalogPage() {
     products, stores, categories, filters, isLoading, isLoadingMore,
     loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize
   } = useCatalog()
-  const { city, status: cityStatus, setPickerOpen } = useCity()
+  const { city, status: cityStatus, setPickerOpen, setFavoritesOpen } = useCity()
   const catalogLoading = isLoading || cityStatus === "loading"
   const showLoading = useDelayedLoading(catalogLoading)
   const showMoreLoading = useDelayedLoading(isLoadingMore)
@@ -187,6 +187,9 @@ export default function CatalogPage() {
           <span>{city?.name ?? "Город"}</span>
           <button className={styles.cityButton} type="button" onClick={() => setPickerOpen(true)}>
             Изменить
+          </button>
+          <button className={styles.cityButton} type="button" onClick={() => setFavoritesOpen(true)} disabled={!city}>
+            Мои магазины
           </button>
         </div>
         <div className={styles.searchRow}>

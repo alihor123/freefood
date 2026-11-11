@@ -7,6 +7,7 @@ import TopLoader from "../../components/Loading/TopLoader"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { useToast } from "../../contexts/ToastContext"
+import { useCity } from "../../contexts/CityContext"
 import { ApiError } from "../../services/api"
 import { formatRelativeTime } from "../../services/relativeTime"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
@@ -32,6 +33,7 @@ function isSafeReturnPath(path: string | undefined) {
 
 // Загружает сведения о товаре и показывает карточку с отслеживанием.
 export default function ProductPage() {
+  const { favoritesVersion } = useCity()
   const { productId = "" } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -128,7 +130,7 @@ export default function ProductPage() {
       active = false
       refreshRun.current += 1
     }
-  }, [productId, preview])
+  }, [productId, preview, favoritesVersion])
 
   // Возвращает к предыдущему списку или открывает каталог при прямом входе.
   function goBack() {
@@ -259,7 +261,9 @@ export default function ProductPage() {
               <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
               {product ? (
                 <div className={styles.coverage}>
-                  {product.checked_locations === 0 && product.total_locations > 0
+                  {product.total_locations === 0
+                    ? "Выберите адреса в «Моих магазинах», чтобы проверить наличие."
+                    : product.checked_locations === 0
                     ? "Данные устарели. Нажмите «Обновить»."
                     : `Актуальные данные по ${product.checked_locations} из ${product.total_locations} точек`}
                 </div>

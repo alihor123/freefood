@@ -30,9 +30,16 @@ def test_tracking_requires_authentication(
     unauthenticated = client.get("/api/tracking")
     assert unauthenticated.status_code == 401
 
+    init_data = init_data_factory()
     login = client.post(
         "/api/auth/telegram",
-        json={"init_data": init_data_factory()},
+        json={"init_data": init_data},
+    )
+    assert login.status_code == 202
+    assert login.json()["needs_registration"] is True
+    login = client.post(
+        "/api/auth/register",
+        json={"init_data": init_data, "city_id": 1, "skip": True},
     )
     assert login.status_code == 200
     authorized = client.get(

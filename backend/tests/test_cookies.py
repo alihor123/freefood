@@ -9,6 +9,11 @@ from app.auth.tokens import security
 
 def _login(client, init_data: str):
     response = client.post("/api/auth/telegram", json={"init_data": init_data})
+    if response.status_code == 202:
+        response = client.post(
+            "/api/auth/register",
+            json={"init_data": init_data, "city_id": 1, "skip": True},
+        )
     assert response.status_code == 200
     return response
 

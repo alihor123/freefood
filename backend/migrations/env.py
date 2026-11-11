@@ -15,6 +15,7 @@ from app.catalog import models as _catalog_models  # noqa: F401
 from app.cities import models as _city_models  # noqa: F401
 from app.notifications import models as _notification_models  # noqa: F401
 from app.tracking import models as _tracking_models  # noqa: F401
+from app.favorites import models as _favorite_models  # noqa: F401
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

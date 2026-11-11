@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion"
-import { BrowserRouter, matchPath, Navigate, Outlet, Route, Routes, useLocation, useMatch } from "react-router-dom"
+import { BrowserRouter, matchPath, Navigate, Route, Routes, useLocation, useMatch } from "react-router-dom"
 import { Dialog, Modal, ModalOverlay } from "react-aria-components"
 import { useLayoutEffect, useRef, useState, type FocusEvent } from "react"
 import Loading from "./components/Loading/Loading"
@@ -13,8 +13,8 @@ import CatalogPage from "./pages/CatalogPage/CatalogPage"
 import ProductPage from "./pages/ProductPage/ProductPage"
 import ProfilePage from "./pages/ProfilePage/ProfilePage"
 import TrackingPage from "./pages/TrackingPage/TrackingPage"
+import RegisterPage from "./pages/RegisterPage/RegisterPage"
 import styles from "./RootRouter.module.css"
-import { useDelayedLoading } from "./hooks/useDelayedLoading"
 
 type ProductBackgroundState = { backgroundLocation?: ReturnType<typeof useLocation> }
 
@@ -29,11 +29,9 @@ function pageUnderNotifications(location: ReturnType<typeof useLocation>) {
 // Показывает состояние входа или открывает доступ к маршрутам.
 function AuthGate() {
   const { status, error } = useAuth()
-  const showLoading = useDelayedLoading(status === "loading")
 
-  if (status === "loading" && !showLoading) return null
-
-  if (status === "loading" || status === "reconnecting" || status === "error" || status === "telegram-required") {
+  if (status === "registration") return <Navigate to="/register" replace />
+  if (status !== "authenticated") {
     const message = status === "reconnecting"
       ? "Ждём восстановления соединения…"
       : status === "telegram-required"
@@ -49,19 +47,34 @@ function AuthGate() {
     )
   }
 
-  return <Outlet />
+  return null
 }
 
 // Подключает браузерные маршруты и общие данные каталога и отслеживаний.
 export default function RootRouter() {
-  const { user } = useAuth()
   return (
     <BrowserRouter>
-      <CityProvider key={user?.id}>
-        <CityRoutes />
-      </CityProvider>
+      <Routes>
+        <Route path="/register" element={<RegistrationGate />} />
+        <Route path="*" element={<AuthenticatedApp />} />
+      </Routes>
     </BrowserRouter>
   )
+}
+
+// Открывает форму только с подтверждённым состоянием регистрации.
+function RegistrationGate() {
+  const { status } = useAuth()
+  if (status === "registration") return <RegisterPage />
+  if (status === "authenticated") return <Navigate to="/" replace />
+  return <AuthGate />
+}
+
+// Монтирует данные приложения только после завершённой регистрации.
+function AuthenticatedApp() {
+  const { status, user } = useAuth()
+  if (status !== "authenticated" || !user) return <AuthGate />
+  return <CityProvider key={user.id}><CityRoutes /></CityProvider>
 }
 
 // Сбрасывает каталог при смене города.
@@ -70,11 +83,7 @@ function CityRoutes() {
   return (
     <TrackingStateProvider>
       <CatalogProvider key={city?.id}>
-        <Routes>
-          <Route element={<AuthGate />}>
-            <Route path="*" element={<RoutedViews />} />
-          </Route>
-        </Routes>
+        <RoutedViews />
       </CatalogProvider>
     </TrackingStateProvider>
   )

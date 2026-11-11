@@ -18,6 +18,7 @@ from app.catalog.models import Category, Product, ProductOffer, Store, StoreLoca
 from app.cities.models import CityCatalogState
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
+from app.favorites.models import FavoriteLocation
 from app.notifications.service import create_offer_notifications
 from app.tracking.models import TrackingRule
 
@@ -369,7 +370,9 @@ async def update_catalog(*, city_id: int | None = None, preview: bool = False) -
             await _refresh_city_catalog(locations)
 
 
-async def _tracking_targets(store_id: int, city_id: int) -> tuple[list[str], list[str]]:
+async def _tracking_targets(
+    store_id: int, city_id: int, location_id: int
+) -> tuple[list[str], list[str]]:
     async with AsyncSessionLocal() as db:
         products = await db.scalars(
             select(Product.external_id)
@@ -379,6 +382,11 @@ async def _tracking_targets(store_id: int, city_id: int) -> tuple[list[str], lis
                 Product.store_id == store_id,
                 TrackingRule.is_active,
                 User.city_id == city_id,
+                TrackingRule.user_id.in_(
+                    select(FavoriteLocation.user_id)
+                    .where(FavoriteLocation.location_id == location_id)
+                ),
+                User.onboarding_completed.is_(True),
             )
             .distinct()
         )
@@ -390,6 +398,11 @@ async def _tracking_targets(store_id: int, city_id: int) -> tuple[list[str], lis
                 Category.store_id == store_id,
                 TrackingRule.is_active,
                 User.city_id == city_id,
+                TrackingRule.user_id.in_(
+                    select(FavoriteLocation.user_id)
+                    .where(FavoriteLocation.location_id == location_id)
+                ),
+                User.onboarding_completed.is_(True),
             )
             .distinct()
         )
@@ -493,18 +506,24 @@ async def save_manual_offer_observation(
 
 
 async def update_tracked_offers() -> None:
-    """Проверяет активные правила отдельно по каждому городу."""
+    """Проверяет активные правила в объединении избранных точек."""
     async with AsyncSessionLocal() as db:
-        tracked_cities = set(
-            await db.scalars(
-                select(User.city_id)
+        favorite_rows = (
+            await db.execute(
+                select(User.city_id, FavoriteLocation.location_id)
                 .join(TrackingRule)
+                .join(FavoriteLocation, FavoriteLocation.user_id == User.id)
+                .join(StoreLocation, StoreLocation.id == FavoriteLocation.location_id)
                 .where(TrackingRule.is_active)
-                .distinct()
+                .where(User.onboarding_completed.is_(True))
+                .where(StoreLocation.city_id == User.city_id, StoreLocation.is_active)
             )
-        )
-    if not tracked_cities:
+        ).all()
+    if not favorite_rows:
         return
+    location_ids_by_city = {}
+    for city_id, location_id in favorite_rows:
+        location_ids_by_city.setdefault(city_id, set()).add(location_id)
     locations_by_city = {}
     locations = await _active_locations()
     if _next_location_id is not None:
@@ -512,7 +531,7 @@ async def update_tracked_offers() -> None:
             key=lambda location: (location.id < _next_location_id, location.id)
         )
     for location in locations:
-        if location.city_id in tracked_cities:
+        if location.id in location_ids_by_city.get(location.city_id, set()):
             locations_by_city.setdefault(location.city_id, []).append(location)
     for locations in locations_by_city.values():
         async with _source_lock:
@@ -572,13 +591,6 @@ async def _update_city_offers(locations: list[StoreLocation]) -> None:
         return
     city_id = locations[0].city_id
     store_id = locations[0].store_id
-    product_ids, category_ids = await _tracking_targets(store_id, city_id)
-    if not product_ids and not category_ids:
-        return
-
-    product_categories = await _product_category_targets(store_id, product_ids)
-    tracked_products = set(product_ids)
-    tracked_categories = set(category_ids)
     cutoff = utc_now() - timedelta(hours=settings.tracked_offer_max_age_hours)
 
     if _next_location_id is not None:
@@ -587,6 +599,14 @@ async def _update_city_offers(locations: list[StoreLocation]) -> None:
 
     checked = []
     for location in locations:
+        product_ids, category_ids = await _tracking_targets(
+            store_id, city_id, location.id
+        )
+        if not product_ids and not category_ids:
+            continue
+        product_categories = await _product_category_targets(store_id, product_ids)
+        tracked_products = set(product_ids)
+        tracked_categories = set(category_ids)
         async with AsyncSessionLocal() as db:
             reused = await _fresh_pending_product_ids(
                 db, location, tracked_products, tracked_categories, cutoff
@@ -595,7 +615,11 @@ async def _update_city_offers(locations: list[StoreLocation]) -> None:
         paused = False
         try:
             await _read_point_targets(
-                location, category_ids, product_categories, tracked_products - reused, items
+                location,
+                category_ids,
+                product_categories,
+                tracked_products - reused,
+                items,
             )
         except magnit.MagnitRateLimitError as error:
             pause_source(error)

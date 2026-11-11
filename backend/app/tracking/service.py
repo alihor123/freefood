@@ -20,6 +20,7 @@ from app.catalog.schemas import CategoryRead
 from app.catalog.service import product_summary
 from app.config import settings
 from app.database import utc_now
+from app.favorites.models import FavoriteLocation
 from app.notifications.service import build_offer_notification
 from app.tracking.models import TrackingRule
 from app.tracking.schemas import (
@@ -140,6 +141,11 @@ async def create_rule(
             await db.execute(
                 select(ProductOffer, StoreLocation)
                 .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
+                .join(
+                    FavoriteLocation,
+                    (FavoriteLocation.location_id == StoreLocation.id)
+                    & (FavoriteLocation.user_id == user_id),
+                )
                 .where(
                     ProductOffer.product_id == product.id,
                     ProductOffer.in_stock.is_(True),

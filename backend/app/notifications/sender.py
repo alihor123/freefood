@@ -39,6 +39,7 @@ from app.auth.models import User
 from app.catalog.models import Category, Product, ProductOffer, StoreLocation
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
+from app.favorites.models import FavoriteLocation
 from app.notifications.models import Notification
 from app.notifications.service import rule_matches
 from app.tracking.models import TrackingRule
@@ -205,17 +206,23 @@ async def _set_status(notification_id: int, claim: datetime, status: str) -> Non
 
 
 async def _current_offers(notification: Notification, rule: TrackingRule) -> list[dict]:
-    snapshots = {offer["location_id"]: offer for offer in notification.offers}
+    snapshots = {
+        offer["location_id"]: offer for offer in (notification.offers or [])
+    }
     fresh_since = utc_now() - timedelta(
         hours=settings.tracked_offer_max_age_hours
     )
     async with AsyncSessionLocal() as db:
         query = (
-            select(ProductOffer, StoreLocation.address)
+            select(ProductOffer, StoreLocation.address, StoreLocation.id)
             .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
+            .join(
+                FavoriteLocation,
+                (FavoriteLocation.location_id == StoreLocation.id)
+                & (FavoriteLocation.user_id == notification.user_id),
+            )
             .where(
                 ProductOffer.product_id == notification.product_id,
-                ProductOffer.location_id.in_(snapshots),
                 ProductOffer.in_stock.is_(True),
                 ProductOffer.last_checked >= fresh_since,
                 ProductOffer.current_price_kopecks.is_not(None),
@@ -224,20 +231,28 @@ async def _current_offers(notification: Notification, rule: TrackingRule) -> lis
         )
         if notification.city_id is not None:
             query = query.where(StoreLocation.city_id == notification.city_id)
+        if snapshots:
+            query = query.where(ProductOffer.location_id.in_(snapshots))
         current = await db.execute(query)
         valid = {}
-        for offer, address in current:
-            snapshot = snapshots[offer.location_id]
-            if offer.discount_percent == Decimal(
-                snapshot["discount_percent"]
-            ) and rule_matches(rule, offer.discount_percent):
-                valid[offer.location_id] = {
-                    **snapshot,
+        for offer, address, location_id in current:
+            snapshot = snapshots.get(location_id)
+            if (
+                rule_matches(rule, offer.discount_percent)
+                and (
+                    snapshot is None
+                    or offer.discount_percent == Decimal(snapshot["discount_percent"])
+                )
+            ):
+                valid[location_id] = {
+                    **(snapshot or {}),
+                    "location_id": location_id,
                     "address": address,
                     "price_kopecks": offer.current_price_kopecks,
                     "previous_price_kopecks": offer.previous_price_kopecks,
+                    "discount_percent": str(offer.discount_percent),
                 }
-    return [valid[location_id] for location_id in snapshots if location_id in valid]
+    return [valid[location_id] for location_id in snapshots if location_id in valid] if snapshots else list(valid.values())
 
 
 @dataclass
@@ -281,6 +296,7 @@ async def _claim_group(scope, now: datetime, claim: datetime):
                     User.telegram_id,
                     User.telegram_notifications_enabled,
                     User.city_id,
+                    User.onboarding_completed,
                     TrackingRule,
                     Product,
                     Category.name,
@@ -306,6 +322,7 @@ async def _check_notification(
         telegram_id,
         notifications_enabled,
         city_id,
+        onboarding_completed,
         rule,
         product,
         category_name,
@@ -318,11 +335,15 @@ async def _check_notification(
         await _set_status(notification.id, claim, "cancelled")
         stats["cancelled"] += 1
         return None
+    if not onboarding_completed:
+        await _set_status(notification.id, claim, "cancelled")
+        stats["cancelled"] += 1
+        return None
     reason = _skip_reason(notification, rule, product)
     if notification.city_id is not None and notification.city_id != city_id:
         reason = "пользователь сменил город"
     offers = None
-    if reason is None and notification.offers is not None:
+    if reason is None:
         offers = await _current_offers(notification, rule)
         if not offers:
             reason = "подтверждённых предложений больше нет"
@@ -347,14 +368,17 @@ async def _check_notification(
     async with AsyncSessionLocal() as db:
         current_user = (
             await db.execute(
-                select(User.telegram_notifications_enabled, User.city_id).where(
-                    User.id == notification.user_id
-                )
+                select(
+                    User.telegram_notifications_enabled,
+                    User.city_id,
+                    User.onboarding_completed,
+                ).where(User.id == notification.user_id)
             )
         ).one_or_none()
     if (
         current_user is None
         or not current_user[0]
+        or not current_user[2]
         or (
             notification.city_id is not None and notification.city_id != current_user[1]
         )

@@ -7,11 +7,18 @@ from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.auth.schemas import (
     AccessRefreshDTO,
+    NeedsRegistrationDTO,
+    RegistrationRequest,
     TelegramAuthRequest,
     UserSettingsUpdate,
     UserDTO,
 )
-from app.auth.service import login_test_user, login_with_telegram, refresh_tokens
+from app.auth.service import (
+    complete_registration,
+    login_test_user,
+    login_with_telegram,
+    refresh_tokens,
+)
 from app.auth.tokens import security
 from app.config import settings
 from app.database import get_db
@@ -31,15 +38,35 @@ def _set_auth_cookies(tokens: AccessRefreshDTO, response: Response) -> None:
     )
 
 
-@auth_router.post("/telegram", response_model=AccessRefreshDTO)
+@auth_router.post(
+    "/telegram",
+    response_model=AccessRefreshDTO | NeedsRegistrationDTO,
+    responses={202: {"model": NeedsRegistrationDTO}},
+)
 async def telegram_auth(
     body: TelegramAuthRequest,
     response: Response,
     x_device_id: UUID = Header(),
     db: AsyncSession = Depends(get_db),
+) -> AccessRefreshDTO | NeedsRegistrationDTO:
+    """Проверяет Telegram и запрашивает регистрацию для нового профиля."""
+    result = await login_with_telegram(body.init_data, str(x_device_id), db)
+    if isinstance(result, NeedsRegistrationDTO):
+        response.status_code = 202
+        return result
+    _set_auth_cookies(result, response)
+    return result
+
+
+@auth_router.post("/register", response_model=AccessRefreshDTO)
+async def register(
+    body: RegistrationRequest,
+    response: Response,
+    x_device_id: UUID = Header(),
+    db: AsyncSession = Depends(get_db),
 ) -> AccessRefreshDTO:
-    """Проверяет initData и создаёт или обновляет сессию устройства."""
-    tokens = await login_with_telegram(body.init_data, str(x_device_id), db)
+    """Завершает регистрацию пользователя из подписанных данных Telegram."""
+    tokens = await complete_registration(body, str(x_device_id), db)
     _set_auth_cookies(tokens, response)
     return tokens
 

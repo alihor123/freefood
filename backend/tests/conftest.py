@@ -171,10 +171,35 @@ def login(client: TestClient):
     """Входит пользователем Telegram и возвращает заголовок с его access."""
 
     def _login(telegram_id: int = 123456789) -> dict[str, str]:
+        async def default_favorites() -> list[int]:
+            async with AsyncSessionLocal() as db:
+                return list(
+                    (
+                        await db.scalars(
+                            select(catalog_models_module.StoreLocation.id)
+                            .where(
+                                catalog_models_module.StoreLocation.city_id == 1,
+                                catalog_models_module.StoreLocation.is_active,
+                            )
+                            .order_by(catalog_models_module.StoreLocation.id)
+                            .limit(10)
+                        )
+                    ).all()
+                )
+
         response = client.post(
             "/api/auth/telegram",
             json={"init_data": build_init_data(telegram_id=telegram_id)},
         )
+        if response.status_code == 202:
+            response = client.post(
+                "/api/auth/register",
+                json={
+                    "init_data": build_init_data(telegram_id=telegram_id),
+                    "city_id": 1,
+                    "selected_location_ids": client.portal.call(default_favorites),
+                },
+            )
         assert response.status_code == 200
         # Cookies проверяются раньше заголовка, поэтому разные пользователи
         # в одном клиенте различаются только по Bearer.

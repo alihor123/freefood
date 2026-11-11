@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react"
+import { createContext, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react"
 import { z } from "zod"
 import { Api } from "../services/api"
 import { citySchema } from "../services/authSchema"
@@ -11,11 +11,12 @@ type CityStatus = z.infer<typeof statusSchema>
 type CityContextValue = {
   city: City | null
   status: CityStatus["status"]
-  cities: City[] | null
-  citiesError: boolean
   pickerOpen: boolean
   setPickerOpen: (open: boolean) => void
-  loadCities: () => Promise<void>
+  favoritesOpen: boolean
+  setFavoritesOpen: (open: boolean) => void
+  favoritesVersion: number
+  refreshFavorites: () => void
   selectCity: (id: number) => Promise<void>
 }
 
@@ -26,14 +27,13 @@ export function CityProvider({ children }: PropsWithChildren) {
   const { status: authStatus, user } = useAuth()
   const [current, setCurrent] = useState<CityStatus | null>(null)
   const [statusFailed, setStatusFailed] = useState(false)
-  const [cities, setCities] = useState<City[] | null>(null)
-  const [citiesError, setCitiesError] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [favoritesOpen, setFavoritesOpen] = useState(false)
+  const [favoritesVersion, setFavoritesVersion] = useState(0)
   // Не позволяет старой проверке статуса перезаписать новый город.
   const nextStatusRequestId = useRef(0)
   const statusRequest = useRef<number | null>(null)
   const selectionPending = useRef(false)
-  const listPending = useRef(false)
   const status = statusFailed ? "failed" : current?.status ?? "loading"
 
   // Проверяет готовность каталога после входа и во время первой загрузки.
@@ -79,23 +79,6 @@ export function CityProvider({ children }: PropsWithChildren) {
     }
   }, [statusFailed])
 
-  // Запрашивает справочник при первом открытии шторки.
-  const loadCities = useCallback(async function loadCities() {
-    if (cities !== null || listPending.current) return
-    listPending.current = true
-    setCitiesError(false)
-    try {
-      const response = await Api.fetchGet("/api/cities", {}, false, true, false)
-      setCities(await parseApiResponse(response, z.array(citySchema)))
-    }
-    catch {
-      setCitiesError(true)
-    }
-    finally {
-      listPending.current = false
-    }
-  }, [cities])
-
   // Сохраняет город и переключает каталог после ответа сервера.
   async function selectCity(id: number) {
     selectionPending.current = true
@@ -112,10 +95,15 @@ export function CityProvider({ children }: PropsWithChildren) {
     }
   }
 
+  // Сбрасывает данные каталога и отслеживаний после изменения магазинов.
+  function refreshFavorites() {
+    setFavoritesVersion((version) => version + 1)
+  }
+
   return (
     <CityContext.Provider value={{
       city: current?.city ?? user?.city ?? null,
-      status, cities, citiesError, pickerOpen, setPickerOpen, loadCities, selectCity
+      status, pickerOpen, setPickerOpen, favoritesOpen, setFavoritesOpen, favoritesVersion, refreshFavorites, selectCity
     }}>
       {children}
     </CityContext.Provider>

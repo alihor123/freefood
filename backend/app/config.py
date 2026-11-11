@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     DATABASE_NAME: str = "freefood.db"
     # Максимум активных сессий на пользователя.
     MAX_ACTIVE_SESSIONS: int = 5
+    # Максимум избранных точек одной сети на пользователя.
+    FAVORITE_LOCATIONS_LIMIT_PER_STORE: int = Field(default=10, ge=1)
     # Включает периодическую очистку завершённых сессий.
     SESSION_CLEANUP_ENABLED: bool = True
     # Интервал очистки завершённых сессий в часах.

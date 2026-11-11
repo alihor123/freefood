@@ -1,7 +1,7 @@
 import asyncio
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,11 +9,12 @@ from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.catalog.sync import update_catalog
 from app.cities.models import City, CityCatalogState
-from app.cities.schemas import CityDTO, CitySelection, CityStatus
+from app.cities.schemas import CitySelection, CityStatus
 from app.cities.service import city_has_locations
 from app.config import settings
 from app.database import get_db
 from app.notifications.models import Notification
+from app.favorites.service import city_directory, replace_favorites
 
 
 logger = logging.getLogger(__name__)
@@ -59,12 +60,14 @@ async def _city_status(
 
 @cities_router.get("")
 async def cities(
-    _user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
-) -> list[CityDTO]:
-    """Возвращает список городов для выбора."""
-    return list(
-        await db.scalars(select(City).where(city_has_locations()).order_by(City.name))
-    )
+    search: str | None = Query(default=None, max_length=100),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=30, ge=1, le=100),
+    _user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Ищет города по названию и возвращает одну страницу."""
+    return await city_directory(search, page, page_size, db)
 
 
 @cities_router.get("/current/status")
@@ -92,6 +95,8 @@ async def select_city(
         raise HTTPException(status_code=404, detail="Город недоступен")
     if user.city_id != city.id:
         user.city = city
+        # Избранные точки должны относиться к новому городу.
+        await replace_favorites(db, user, city.id, [], randomize=True)
         await db.execute(
             update(Notification)
             .where(
