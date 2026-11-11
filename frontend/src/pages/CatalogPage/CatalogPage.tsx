@@ -16,6 +16,7 @@ import TopLoader from "../../components/Loading/TopLoader"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
+import RadioIndicator from "../../components/RadioIndicator/RadioIndicator"
 import PageHeader from "../../components/PageHeader/PageHeader"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { useTrackingState } from "../../contexts/TrackingContext"
@@ -348,8 +349,11 @@ export default function CatalogPage() {
             </AriaButton>
             <Popover placement="bottom" className={styles.categoryMenu}>
               <Autocomplete filter={contains}>
-                <SearchField aria-label="Поиск по категориям">
+                <SearchField aria-label="Поиск по категориям" className={styles.categorySearchField}>
                   <AriaInput className={styles.categorySearch} placeholder="Поиск по категориям" />
+                  <AriaButton slot="clear" className={styles.categorySearchClear} aria-label="Очистить поиск по категориям">
+                    <CloseIcon aria-hidden="true" />
+                  </AriaButton>
                 </SearchField>
                 <ListBox
                   className={styles.categoryOptions}
@@ -387,6 +391,7 @@ export default function CatalogPage() {
                   checked={draftFilters.sort === value}
                   onChange={() => setDraftFilters((current) => ({ ...current, sort: value }))}
                 />
+                <RadioIndicator checked={draftFilters.sort === value} />
                 {label}
               </label>
             ))}

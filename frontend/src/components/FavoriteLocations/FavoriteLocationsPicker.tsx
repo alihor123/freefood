@@ -97,10 +97,10 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
         setLoadedCityId(cityId)
         setLimit(data.limit)
         if (!value || Object.keys(value).length === 0) {
-          const initial = Object.fromEntries(data.items.map((store) => [store.id, store.selected_location_ids]))
+          const initial = Object.fromEntries(data.items.map((store) => [store.id, registration ? [] : store.selected_location_ids]))
           setSelectedByStore(initial)
           selectedRef.current = initial
-          onChange?.(initial)
+          if (registration) onChange?.(initial)
         }
         onReady?.(true)
       } catch {
@@ -260,16 +260,15 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
               <span className={styles.storeCount}>{count} из {limit}</span>
               <ChevronDownIcon className={styles.chevron} aria-hidden="true" />
             </Button>
-            <Popover className={styles.popover} placement="bottom" shouldCloseOnInteractOutside={() => true}>
+            <Popover className={styles.popover} placement="bottom" maxHeight={360} shouldFlip scrollRef={listRef} shouldCloseOnInteractOutside={() => true}>
               <Dialog aria-label={`Магазины ${store.name}`} className={styles.dialog}>
                 <div className={styles.header}>
-                  <div className={styles.headerTitle}>{store.name}</div>
-                  <Button className={styles.close} aria-label="Закрыть" onPress={() => setActiveStore(null)}><CloseIcon aria-hidden="true" /></Button>
                   <SearchField aria-label="Поиск адреса" className={styles.search} value={search} onChange={setSearch}>
                     <SearchIcon aria-hidden="true" />
                     <Input placeholder="Поиск адреса" />
+                    <Button slot="clear" className={styles.clearSearch} aria-label="Очистить поиск"><CloseIcon aria-hidden="true" /></Button>
                   </SearchField>
-                  <div className={styles.count}>{(selectedByStore[store.id]?.length ?? 0)} из {limit} магазинов выбрано</div>
+                  <Button className={styles.close} aria-label="Закрыть" onPress={() => setActiveStore(null)}><CloseIcon aria-hidden="true" /></Button>
                 </div>
                 <div className={styles.locationList} ref={listRef}>
                   <ListBox aria-label="Адреса магазинов" selectionMode="none" className={styles.locationOptions}>

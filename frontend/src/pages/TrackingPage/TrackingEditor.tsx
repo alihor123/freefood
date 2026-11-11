@@ -5,6 +5,7 @@ import { categoryIcons } from "../../services/categoryIcons"
 import { useToast } from "../../contexts/ToastContext"
 import BottomSheet from "../../components/BottomSheet/BottomSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
+import RadioIndicator from "../../components/RadioIndicator/RadioIndicator"
 import { useAuth } from "../../contexts/AuthContext"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { createTracking, deleteTracking, updateTracking, type TrackingRule } from "./tracking.api"
@@ -128,7 +129,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
             >
               {targets.map((target, index) => (
                 <Radio className={styles.targetRadio} key={`${target.type}-${target.id}`} value={String(index)}>
-                  <span className={styles.radioMark} aria-hidden="true" />
+                  <RadioIndicator checked={selectedIndex === index} className={styles.radioMark} />
                   <span className={styles.radioText}>
                     <span className={styles.radioTitle}>{target.type === "product" ? "Этот товар" : "Всю категорию"}</span>
                     <span className={styles.radioSubtitle}>{target.name}</span>

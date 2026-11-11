@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react"
-import { AnimatePresence, motion } from "framer-motion"
+import { AnimatePresence, motion, useIsPresent } from "framer-motion"
+import type { ReactNode } from "react"
 import { z } from "zod"
 import SearchIcon from "../../assets/icons/search.svg?react"
+import CloseIcon from "../../assets/icons/close.svg?react"
+import LocationIcon from "../../assets/icons/location.svg?react"
 import { Api } from "../../services/api"
 import { getTelegramInitData } from "../../services/helpers"
 import { parseApiResponse } from "../../services/response"
@@ -11,10 +14,17 @@ import { authUserSchema } from "../../services/authSchema"
 import FavoriteLocationsPicker from "../../components/FavoriteLocations/FavoriteLocationsPicker"
 import logo from "../../assets/logo.svg"
 import styles from "./RegisterPage.module.css"
+import RadioIndicator from "../../components/RadioIndicator/RadioIndicator"
 
 const citySchema = z.object({ id: z.number(), name: z.string(), region: z.string() })
 const cityPageSchema = z.object({ items: z.array(citySchema), total: z.number(), page: z.number(), pages: z.number() })
 type City = z.infer<typeof citySchema>
+
+// Отключает уходящий шаг на время короткого перехода.
+function StepPane({ children }: { children: ReactNode }) {
+  const isPresent = useIsPresent()
+  return <motion.div className={styles.stepContent} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.14, ease: "linear" }} inert={!isPresent}>{children}</motion.div>
+}
 
 // Собирает обязательный выбор города и необязательный список любимых адресов.
 export default function RegisterPage() {
@@ -139,14 +149,14 @@ export default function RegisterPage() {
     <main className={styles.page}>
       <header className={styles.header}>
         <img src={logo} alt="" className={styles.logo} />
-        <span className={styles.brand}>Продукты Даром</span>
-        <span className={styles.step}>Шаг {step} из 2</span>
+        <div className={styles.brandGroup}>
+          <span className={styles.brand}>Продукты Даром</span>
+          <span className={styles.step}>Шаг {step} из 2</span>
+        </div>
       </header>
       <section className={styles.content}>
-        <AnimatePresence mode="wait" initial={false}>
-        <motion.div key={step} className={styles.stepContent}
-          initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-          transition={{ duration: 0.18 }}>
+        <AnimatePresence mode="sync" initial={false}>
+        <StepPane key={step}>
         {step === 1 ? <>
           <div className={styles.intro}>
             <div className={styles.title} role="heading" aria-level={1}>Выберите город</div>
@@ -155,10 +165,11 @@ export default function RegisterPage() {
           <label className={styles.search}>
             <SearchIcon aria-hidden="true" />
             <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Поиск города" aria-label="Поиск города" />
+            {query && <button type="button" className={styles.clearSearch} aria-label="Очистить поиск" onClick={() => setQuery("")}><CloseIcon aria-hidden="true" /></button>}
           </label>
           <div className={styles.cityList} ref={listRef}>
-            {cities.map((item) => <button type="button" key={item.id} className={`${styles.city} ${city?.id === item.id ? styles.selectedCity : ""}`} onClick={() => changeCity(item)}>
-              <span>{item.name}<small>{item.region}</small></span><span className={styles.radio} aria-hidden="true" />
+            {cities.map((item) => <button type="button" key={item.id} className={styles.city} aria-pressed={city?.id === item.id} onClick={() => changeCity(item)}>
+              <span>{item.name}<small>{item.region}</small></span><RadioIndicator checked={city?.id === item.id} />
             </button>)}
             {loading && <div className={styles.state}>Загружаем города…</div>}
             {error && <div className={styles.state}>Список городов временно недоступен</div>}
@@ -170,13 +181,13 @@ export default function RegisterPage() {
             <div className={styles.description}>Отметьте магазины, предложения которых хотите видеть</div>
           </div>
           <button type="button" className={styles.cityRow} onClick={() => setStep(1)}>
-            <span><strong>{city?.name}</strong><small>{city?.region}</small></span><span>Изменить</span>
+            <span className={styles.selectedCityName}><LocationIcon aria-hidden="true" />{city?.name}</span><span>Изменить</span>
           </button>
           <div className={styles.storeList}>
             {city && <FavoriteLocationsPicker cityId={city.id} registration value={favorites} onChange={setFavorites} onReady={setFavoritesReady} />}
           </div>
         </>}
-        </motion.div>
+        </StepPane>
         </AnimatePresence>
       </section>
       <footer className={styles.footer}>

@@ -15,8 +15,8 @@
   z-index: 2;
   top: 0;
   display: flex;
-  height: 64px;
-  flex: 0 0 64px;
+  height: 92px;
+  flex: 0 0 92px;
   align-items: center;
   justify-content: space-between;
   padding: 0 16px;
@@ -25,24 +25,32 @@
 }
 
 .logo {
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+}
+
+.brandGroup {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  margin-right: auto;
+  margin-left: 12px;
 }
 
 .brand {
   min-width: 0;
-  margin-right: auto;
-  margin-left: 8px;
   color: #17212a;
-  font-size: 14px;
+  font-size: 20px;
   font-weight: 700;
   white-space: nowrap;
 }
 
 .step {
   flex: 0 0 auto;
-  margin-left: 8px;
+  margin-left: 0;
   color: #77818a;
   font-size: 12px;
   font-weight: 600;
@@ -50,15 +58,16 @@
 }
 
 .content {
-  display: flex;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   flex: 1 1 auto;
-  flex-direction: column;
   min-height: 0;
   overflow: hidden;
-  padding: 16px;
 }
 
 .stepContent {
+  grid-area: 1 / 1;
+  margin: 16px;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -107,12 +116,33 @@
 }
 
 .search input {
+  min-width: 0;
+  flex: 1;
   width: 100%;
   border: 0;
   outline: 0;
   color: #17212a;
   background: transparent;
   font-size: 16px;
+}
+
+.clearSearch {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #7b858d;
+  background: transparent;
+}
+
+.clearSearch svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 .cityList {
@@ -140,8 +170,7 @@
   color: #17212a;
 }
 
-.city span:first-child,
-.cityRow span:first-child {
+.city span:first-child {
   display: grid;
   gap: 4px;
   font-size: 15px;
@@ -153,17 +182,6 @@
   color: #818b94;
   font-size: 12px;
   font-weight: 400;
-}
-
-.radio {
-  width: 20px;
-  height: 20px;
-  border: 1.5px solid #cbd2d7;
-  border-radius: 50%;
-}
-
-.selectedCity .radio {
-  border: 6px solid #00a651;
 }
 
 .state {
@@ -186,6 +204,20 @@
 
 .cityRow > span:first-child {
   color: #17212a;
+}
+
+.selectedCityName {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.selectedCityName svg {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: #00a651;
 }
 
 .footer {

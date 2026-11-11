@@ -1,0 +1,22 @@
+.indicator {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  place-items: center;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface, #fff);
+}
+
+.checked {
+  border-color: var(--accent, #008544);
+}
+
+.checked::after {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent, #008544);
+  content: "";
+}

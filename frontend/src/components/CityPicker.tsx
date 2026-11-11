@@ -7,6 +7,7 @@ import { citySchema } from "../services/authSchema"
 import { parseApiResponse } from "../services/response"
 import { z } from "zod"
 import BottomLoader from "./Loading/BottomLoader"
+import CloseIcon from "../assets/icons/close.svg?react"
 import styles from "./CityPicker.module.css"
 
 type CityPickerProps = {
@@ -136,8 +137,13 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
 
   return (
     <BottomSheet open={open} onOpenChange={changeOpen} title="Выберите город" size="tall">
-      <input className={styles.search} value={query} onChange={(event) => changeQuery(event.target.value)}
-        placeholder="Город" aria-label="Поиск города" disabled={saving} />
+      <div className={styles.searchField}>
+        <input className={styles.search} value={query} onChange={(event) => changeQuery(event.target.value)}
+          placeholder="Город" aria-label="Поиск города" disabled={saving} />
+        {query && <button className={styles.clearSearch} type="button" onClick={() => changeQuery("")} aria-label="Очистить поиск города" disabled={saving}>
+          <CloseIcon aria-hidden="true" />
+        </button>}
+      </div>
       {citiesError && !cities.length ? <div className={styles.state} role="status">Не удалось загрузить города</div>
         : loading && !cities.length ? <div className={styles.list} aria-label="Загружаем города" aria-busy="true">
           {Array.from({ length: 6 }, (_, index) => <div key={index} className={styles.skeleton} />)}

@@ -1,5 +1,3 @@
-import random
-
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,25 +103,9 @@ async def registration_cities(
 async def registration_stores(
     payload: RegistrationStoresRequest, db: AsyncSession = Depends(get_db)
 ):
-    """Возвращает сети и временный случайный выбор точек."""
+    """Возвращает сети без предварительно выбранных точек."""
     await service.registration_user(payload.init_data, db)
-    result = await service.list_stores(payload.city_id, db)
-    for store in result["items"]:
-        all_ids = (
-            await db.scalars(
-                select(StoreLocation.id)
-                .where(
-                    StoreLocation.city_id == payload.city_id,
-                    StoreLocation.store_id == store["id"],
-                    StoreLocation.is_active,
-                )
-                .order_by(StoreLocation.id)
-            )
-        ).all()
-        store["selected_location_ids"] = random.sample(
-            list(all_ids), min(len(all_ids), result["limit"])
-        )
-    return result
+    return await service.list_stores(payload.city_id, db)
 
 
 @registration_router.post("/locations")

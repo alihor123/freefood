@@ -50,7 +50,7 @@
 
 .popover {
   width: min(420px, calc(100vw - 24px));
-  max-height: min(620px, calc(100dvh - 32px));
+  max-height: min(360px, var(--popover-available-height, calc(100dvh - 24px)));
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -67,17 +67,11 @@
 }
 
 .header {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 12px;
-  padding: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
-}
-
-.headerTitle {
-  align-self: center;
-  font-size: 17px;
-  font-weight: 700;
 }
 
 .close {
@@ -90,6 +84,7 @@
   background: #f2f4f5;
   color: var(--text-muted);
   cursor: pointer;
+  flex: 0 0 32px;
 }
 
 .close svg {
@@ -99,11 +94,12 @@
 
 .search {
   display: flex;
-  grid-column: 1 / -1;
-  height: 44px;
+  min-width: 0;
+  flex: 1;
+  height: 38px;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
+  gap: 8px;
+  padding: 0 9px;
   border: 1px solid var(--border);
   border-radius: 12px;
   color: var(--text-muted);
@@ -126,14 +122,27 @@
   user-select: text;
 }
 
-.search:focus-within {
-  border-color: var(--accent);
+.clearSearch {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
 }
 
-.count {
-  grid-column: 1 / -1;
-  color: var(--text-muted);
-  font-size: 13px;
+.clearSearch svg {
+  width: 14px;
+  height: 14px;
+}
+
+.search:focus-within {
+  border-color: var(--accent);
 }
 
 .locationList {
@@ -150,11 +159,11 @@
 .location {
   display: flex;
   width: 100%;
-  min-height: 54px;
+  min-height: 44px;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
+  padding: 8px 12px;
   border: 0;
   border-bottom: 1px solid #f0f1f2;
   background: var(--surface);

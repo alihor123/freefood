@@ -308,18 +308,6 @@
   background: #effaf4;
 }
 
-.radioMark {
-  width: 20px;
-  height: 20px;
-  flex: 0 0 20px;
-  border: 1.5px solid var(--border);
-  border-radius: 50%;
-}
-
-.targetRadio[data-selected] .radioMark {
-  border: 6px solid var(--accent);
-}
-
 .targetRadio[data-focus-visible] {
   outline: 3px solid #81cba4;
   outline-offset: 2px;

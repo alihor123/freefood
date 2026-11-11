@@ -66,6 +66,43 @@ def test_skip_registration_randomly_selects_at_most_the_limit_and_is_stable(
     assert client.portal.call(_favorite_state, telegram_id) == (user_id, favorite_ids)
 
 
+def test_registration_stores_returns_no_default_selection(
+    client, init_data_factory, catalog
+):
+    response = client.post(
+        "/api/registration/stores",
+        json={
+            "init_data": init_data_factory(telegram_id=918273651),
+            "city_id": 1,
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["items"]
+    assert all(item["selected_location_ids"] == [] for item in response.json()["items"])
+
+
+def test_manual_registration_with_empty_selection_persists_zero_favorites(
+    client, init_data_factory, catalog
+):
+    telegram_id = 918273652
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "init_data": init_data_factory(telegram_id=telegram_id),
+            "city_id": 1,
+            "selected_location_ids": [],
+            "skip": False,
+        },
+    )
+
+    assert response.status_code == 200
+    assert client.portal.call(_favorite_state, telegram_id) == (
+        response.json()["user"]["id"],
+        [],
+    )
+
+
 def test_registration_rejects_location_from_another_city(
     client, init_data_factory, catalog
 ):
