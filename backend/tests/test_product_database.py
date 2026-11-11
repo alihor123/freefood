@@ -10,7 +10,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect
 
 from app.auth.models import AuthSession, Base, User
-from app.favorites.models import FavoriteLocation
+from app.favorites.models import FavoriteLocation, UserCitySettings
 from app.catalog.models import Category, Product, ProductOffer, Store, StoreLocation
 from app.cities.models import City, CityCatalogState
 from app.config import BACKEND_DIR, settings
@@ -31,6 +31,7 @@ APP_TABLES = {
     "cities",
     "city_catalog_states",
     "favorite_locations",
+    "user_city_settings",
 }
 EXPECTED_DATABASE_TABLES = APP_TABLES | {"alembic_version"}
 MODEL_CLASSES = (
@@ -46,6 +47,7 @@ MODEL_CLASSES = (
     City,
     CityCatalogState,
     FavoriteLocation,
+    UserCitySettings,
 )
 
 
@@ -409,6 +411,7 @@ def test_validation_migration_preserves_catalog_rules_and_notifications(
                 "cities",
                 "city_catalog_states",
                 "favorite_locations",
+                "user_city_settings",
             }
         }
 
@@ -550,6 +553,7 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                     "cities",
                     "city_catalog_states",
                     "favorite_locations",
+                    "user_city_settings",
                 }
         }
         before = {
