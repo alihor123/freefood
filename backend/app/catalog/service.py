@@ -335,17 +335,26 @@ async def get_product(
         if offer.last_checked is not None and offer.last_checked >= cutoff
     ]
     offers = [read_offer(offer) for offer in fresh_rows if offer.in_stock is not None]
-    catalog_offer = max(
-        (
-            offer
-            for offer in rows
-            if offer.is_catalog and offer.last_checked is not None
-        ),
-        key=lambda offer: offer.last_checked,
-        default=None,
+    # Цена каталога доступна и тогда, когда его точка не входит в избранное.
+    catalog_observations = _location_observations(now, city_id, product.id).c
+    catalog_offer = (
+        await db.execute(
+            select(*catalog_observations)
+            .where(
+                catalog_observations.is_catalog,
+                catalog_observations.last_checked.is_not(None),
+            )
+            .order_by(catalog_observations.last_checked.desc())
+            .limit(1)
+        )
+    ).first()
+    summary_offer = (
+        fresh_rows[0]
+        if fresh_rows and fresh_rows[0].current_price_kopecks is not None
+        else catalog_offer
     )
     return ProductDetail(
-        **_catalog_summary(product, fresh_rows[0] if fresh_rows else None).model_dump(),
+        **_catalog_summary(product, summary_offer).model_dump(),
         description=product.description,
         catalog_location_id=catalog_offer.location_id if catalog_offer else None,
         catalog_location_address=catalog_offer.address if catalog_offer else None,

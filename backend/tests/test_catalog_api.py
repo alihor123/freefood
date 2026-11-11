@@ -150,6 +150,23 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert client.get("/api/products/999999").status_code == 404
 
 
+def test_card_uses_catalog_price_without_adding_its_address_to_favorites(client, catalog):
+    catalog_location_id = client.get(
+        f"/api/products/{catalog['chocolate']}"
+    ).json()["catalog_location_id"]
+    response = client.put(
+        f"/api/favorite-locations/{catalog_location_id}",
+        json={"selected": False},
+    )
+    assert response.status_code == 200
+
+    card = client.get(f"/api/products/{catalog['chocolate']}").json()
+    assert card["current_price"] == "129.99"
+    assert card["catalog_offer"]["current_price"] == "129.99"
+    assert card["offers"] == []
+    assert card["checked_locations"] == 0
+
+
 def _save_offers(client, product_id, offers):
     async def add_offers():
         async with AsyncSessionLocal() as db:
