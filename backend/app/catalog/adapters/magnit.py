@@ -16,6 +16,7 @@ import httpx
 
 from app.catalog.adapters.schemas import ProductData
 from app.config import settings
+from app.telegram_bot import send_magnit_debug_alert
 
 
 logger = logging.getLogger(__name__)
@@ -94,7 +95,11 @@ async def _call(client: httpx.AsyncClient, method: str, path: str, **kwargs) -> 
                 await asyncio.sleep(settings.MAGNIT_REQUEST_DELAY_SECONDS)
                 response = await client.request(method, path, **kwargs)
             if response.status_code in (403, 429):
-                raise MagnitRateLimitError(path, response.headers.get("Retry-After"))
+                retry_after = response.headers.get("Retry-After")
+                await send_magnit_debug_alert(
+                    response.status_code, response.reason_phrase, method, path, retry_after
+                )
+                raise MagnitRateLimitError(path, retry_after)
             if response.status_code < 500:
                 response.raise_for_status()
                 return response.json()

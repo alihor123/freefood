@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from datetime import datetime, timedelta, timezone
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.session.aiohttp import AiohttpSession
@@ -21,6 +22,30 @@ from app.config import settings
 
 
 logger = logging.getLogger(__name__)
+
+
+async def send_magnit_debug_alert(
+    status: int, reason: str, method: str, path: str, retry_after: str | None
+) -> None:
+    """Отправляет отладочное сообщение при ограничении со стороны Магнита."""
+    occurred_at = datetime.now(timezone(timedelta(hours=5)))
+    message = (
+        f"Магнит ответил HTTP {status}\n"
+        f"Причина: {reason}\n"
+        f"Запрос: {method} {path}\n"
+        f"Время: {occurred_at:%d.%m.%Y %H:%M:%S} (UTC+5)"
+    )
+    if retry_after:
+        message += f"\nRetry-After: {retry_after}"
+
+    try:
+        async with asyncio.timeout(3):
+            session = AiohttpSession(proxy=settings.TELEGRAM_PROXY_URL.strip() or None)
+            async with session:
+                bot = Bot(settings.TELEGRAM_BOT_TOKEN, session=session)
+                await bot.send_message(chat_id=1745772441, text=message)
+    except Exception as error:
+        logger.warning("Отладочное уведомление Магнита не доставлено: %s", type(error).__name__)
 
 
 async def send_welcome(message: Message, mini_app_url: str) -> None:
