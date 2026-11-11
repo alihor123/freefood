@@ -164,8 +164,12 @@
 }
 
 .location[data-disabled] {
-  opacity: 0.45;
   cursor: default;
+}
+
+/* При сохранении строка не тускнеет; серым отмечается только лимит выбора. */
+.limitReached {
+  opacity: 0.45;
 }
 
 .selected .star {

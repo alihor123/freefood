@@ -274,7 +274,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
                   {locations.map((location) => {
                     const selected = (selectedByStore[store.id] ?? []).includes(location.id)
                     const disabled = !selected && (selectedByStore[store.id]?.length ?? 0) >= limit
-                    return <ListBoxItem key={location.id} id={location.id} textValue={location.address} isDisabled={disabled || pendingIds.includes(location.id)} className={`${styles.location} ${selected ? styles.selected : ""}`} onAction={() => void toggleLocation(location)}>
+                    return <ListBoxItem key={location.id} id={location.id} textValue={location.address} isDisabled={disabled || pendingIds.includes(location.id)} className={`${styles.location} ${selected ? styles.selected : ""} ${disabled ? styles.limitReached : ""}`} onAction={() => void toggleLocation(location)}>
                       <span>{location.address}</span>{selected ? <SelectedStar className={styles.star} aria-label="Выбрано" /> : <UnselectedStar className={styles.star} aria-label="Не выбрано" />}
                     </ListBoxItem>
                   })}
