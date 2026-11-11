@@ -21,3 +21,16 @@ class FavoriteLocation(Base):
     location_id: Mapped[int] = mapped_column(
         ForeignKey("store_locations.id", ondelete="CASCADE"), nullable=False, index=True
     )
+
+
+class UserCitySettings(Base):
+    """Город, в котором пользователь уже настроил избранные адреса."""
+
+    __tablename__ = "user_city_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    city_id: Mapped[int] = mapped_column(
+        ForeignKey("cities.id", ondelete="CASCADE"), primary_key=True
+    )

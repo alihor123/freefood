@@ -8,7 +8,7 @@ from app.auth.models import User
 from app.catalog.models import Store, StoreLocation, normalize_search_text
 from app.cities.models import City
 from app.config import settings
-from app.favorites.models import FavoriteLocation
+from app.favorites.models import FavoriteLocation, UserCitySettings
 
 
 def _limit() -> int:
@@ -179,8 +179,15 @@ async def replace_favorites(
             status_code=400, detail="Превышен лимит избранных точек сети"
         )
     await db.execute(
-        FavoriteLocation.__table__.delete().where(FavoriteLocation.user_id == user.id)
+        FavoriteLocation.__table__.delete().where(
+            FavoriteLocation.user_id == user.id,
+            FavoriteLocation.location_id.in_(
+                select(StoreLocation.id).where(StoreLocation.city_id == city_id)
+            ),
+        )
     )
+    if await db.get(UserCitySettings, (user.id, city_id)) is None:
+        db.add(UserCitySettings(user_id=user.id, city_id=city_id))
     db.add_all(
         FavoriteLocation(user_id=user.id, location_id=location_id)
         for ids in grouped.values()
@@ -203,12 +210,15 @@ async def set_favorite(
             )
         )
     ).first()
-    if row is None or row.city_id != user.city_id:
+    if row is None:
         raise HTTPException(status_code=404, detail="Точка не найдена")
     # Блокируем запись пользователя до проверки лимита, чтобы параллельные запросы его не превысили.
     await db.execute(
         update(User).where(User.id == user.id).values(city_id=User.city_id)
     )
+    await db.refresh(user, ["city_id"])
+    if row.city_id != user.city_id:
+        raise HTTPException(status_code=404, detail="Точка не найдена")
     existing = await db.scalar(
         select(FavoriteLocation.id).where(
             FavoriteLocation.user_id == user.id,
@@ -223,6 +233,7 @@ async def set_favorite(
                 .where(
                     FavoriteLocation.user_id == user.id,
                     StoreLocation.store_id == row.store_id,
+                    StoreLocation.city_id == row.city_id,
                 )
             )
             or 0

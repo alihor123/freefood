@@ -61,7 +61,7 @@ async def favorite_locations(
                 select(FavoriteLocation.location_id)
                 .where(FavoriteLocation.user_id == user.id)
                 .join(StoreLocation, StoreLocation.id == FavoriteLocation.location_id)
-                .where(StoreLocation.store_id == store_id)
+                .where(StoreLocation.store_id == store_id, StoreLocation.city_id == user.city_id)
             )
         ).all()
     )

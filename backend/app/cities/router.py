@@ -15,6 +15,7 @@ from app.config import settings
 from app.database import get_db
 from app.notifications.models import Notification
 from app.favorites.service import city_directory, replace_favorites
+from app.favorites.models import UserCitySettings
 
 
 logger = logging.getLogger(__name__)
@@ -93,10 +94,13 @@ async def select_city(
     )
     if city is None:
         raise HTTPException(status_code=404, detail="Город недоступен")
+    # Сериализуем смену города с изменениями избранного этого пользователя.
+    await db.execute(update(User).where(User.id == user.id).values(id=User.id))
+    await db.refresh(user, ["city_id"])
     if user.city_id != city.id:
         user.city = city
-        # Избранные точки должны относиться к новому городу.
-        await replace_favorites(db, user, city.id, [], randomize=True)
+        if await db.get(UserCitySettings, (user.id, city.id)) is None:
+            await replace_favorites(db, user, city.id, [], randomize=True)
         await db.execute(
             update(Notification)
             .where(

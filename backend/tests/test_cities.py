@@ -123,3 +123,23 @@ def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
     assert (
         client.get("/api/auth/me", headers=login(777777777)).json()["city"]["id"] == 1
     )
+
+
+def test_favorites_are_preserved_per_city_even_when_empty(client, catalog, init_data_factory):
+    """Пустой выбор не заполняется заново при возвращении в город."""
+    init_data = init_data_factory(telegram_id=77112233)
+    response = client.post("/api/auth/register", json={
+        "init_data": init_data, "city_id": 1, "selected_location_ids": [], "skip": False
+    })
+    assert response.status_code == 200
+    moscow_location = client.portal.call(_moscow_location, catalog["store"])
+    assert client.post("/api/cities/select", json={"city_id": 2}).status_code == 200
+    result = client.get("/api/favorite-locations", params={"store_id": catalog["store"]}).json()
+    assert result["selected_count"] == 1
+    assert result["items"][0]["id"] == moscow_location
+    assert client.post("/api/cities/select", json={"city_id": 1}).status_code == 200
+    result = client.get("/api/favorite-locations", params={"store_id": catalog["store"]}).json()
+    assert result["selected_count"] == 0
+    assert client.post("/api/cities/select", json={"city_id": 2}).status_code == 200
+    result = client.get("/api/favorite-locations", params={"store_id": catalog["store"]}).json()
+    assert result["selected_count"] == 1
