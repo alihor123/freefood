@@ -50,7 +50,7 @@
 
 .popover {
   width: min(420px, calc(100vw - 24px));
-  max-height: min(190px, var(--popover-available-height, calc(100dvh - 24px)));
+  max-height: min(254px, var(--popover-available-height, calc(100dvh - 24px)));
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -70,8 +70,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border);
 }
 
 .search {
@@ -128,10 +128,17 @@
 }
 
 .locationList {
+  /* Четыре строки и половина следующей подсказывают, что список прокручивается. */
+  max-height: 198px;
+  scrollbar-width: none;
   min-height: 0;
   flex: 1;
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.locationList::-webkit-scrollbar {
+  display: none;
 }
 
 .locationOptions {
