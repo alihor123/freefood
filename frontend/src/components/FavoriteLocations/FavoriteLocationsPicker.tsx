@@ -269,7 +269,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
                   <SearchField aria-label="Поиск адреса" className={styles.search} value={search} onChange={setSearch}>
                     <SearchIcon aria-hidden="true" />
                     <Input ref={searchInputRef} placeholder="Поиск адреса" />
-                    <Button slot="clear" className={styles.clearSearch} aria-label="Очистить поиск"><CloseIcon aria-hidden="true" /></Button>
+                    <Button className={styles.clearSearch} aria-label="Очистить поиск"><CloseIcon aria-hidden="true" /></Button>
                   </SearchField>
                 </div>
                 <div className={styles.locationList} ref={listRef}>
