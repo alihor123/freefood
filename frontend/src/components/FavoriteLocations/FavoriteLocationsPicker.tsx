@@ -260,7 +260,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
               <span className={styles.storeCount}>{count} из {limit}</span>
               <ChevronDownIcon className={styles.chevron} aria-hidden="true" />
             </Button>
-            <Popover className={styles.popover} placement="bottom" maxHeight={210} shouldFlip scrollRef={listRef} shouldCloseOnInteractOutside={() => true}>
+            <Popover className={styles.popover} placement="bottom" containerPadding={16} shouldFlip scrollRef={listRef} shouldCloseOnInteractOutside={() => true}>
               <Dialog aria-label={`Магазины ${store.name}`} className={styles.dialog}>
                 <div className={styles.header}>
                   <SearchField aria-label="Поиск адреса" className={styles.search} value={search} onChange={setSearch}>

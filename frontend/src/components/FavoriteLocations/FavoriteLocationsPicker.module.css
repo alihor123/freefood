@@ -50,7 +50,8 @@
 
 .popover {
   width: min(420px, calc(100vw - 24px));
-  max-height: min(210px, var(--popover-available-height, calc(100dvh - 24px)));
+  height: var(--popover-available-height, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -61,7 +62,7 @@
 
 .dialog {
   display: flex;
-  max-height: inherit;
+  height: 100%;
   flex-direction: column;
   outline: none;
 }
@@ -128,8 +129,6 @@
 }
 
 .locationList {
-  /* Три строки и половина следующей подсказывают, что список прокручивается. */
-  max-height: 154px;
   scrollbar-width: none;
   min-height: 0;
   flex: 1;
