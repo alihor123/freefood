@@ -266,14 +266,15 @@ def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catal
     )
 
 
-def test_stale_snapshot_stays_in_catalog_but_not_in_address_list(client, catalog):
+def test_stale_snapshot_is_available_separately_from_fresh_offers(client, catalog):
     product_id = catalog["chocolate"]
+    checked_at = (utc_now() - timedelta(days=2)).replace(microsecond=0)
     _save_offers(
         client,
         product_id,
         {
             "860497": dict(
-                last_checked=utc_now() - timedelta(days=2),
+                last_checked=checked_at,
             ),
         },
     )
@@ -285,6 +286,12 @@ def test_stale_snapshot_stays_in_catalog_but_not_in_address_list(client, catalog
     assert summary["current_price"] == "129.99"
     assert card["checked_locations"] == 0
     assert card["offers"] == []
+    assert card["catalog_offer"]["location_id"] == card["catalog_location_id"]
+    assert card["catalog_offer"]["address"] == "ул. Энгельса, 1"
+    assert card["catalog_offer"]["current_price"] == "129.99"
+    assert card["catalog_offer"]["last_checked"] == checked_at.isoformat().replace(
+        "+00:00", "Z"
+    )
 
 
 def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(

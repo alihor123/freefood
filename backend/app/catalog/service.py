@@ -118,7 +118,6 @@ def _location_observations(
     product_id: int | None = None,
     *,
     offer_since: datetime | None = None,
-    include_catalog: bool = True,
 ):
     """Берёт последний снимок города и свежие адресные предложения."""
     if offer_since is None:
@@ -139,9 +138,7 @@ def _location_observations(
         .where(
             StoreLocation.is_active,
             StoreLocation.city_id == city_id,
-            or_(ProductOffer.is_catalog, ProductOffer.last_checked >= offer_since)
-            if include_catalog
-            else ProductOffer.last_checked >= offer_since,
+            or_(ProductOffer.is_catalog, ProductOffer.last_checked >= offer_since),
         )
     )
     if product_id is not None:
@@ -274,7 +271,11 @@ async def list_products(
 
 
 async def get_product(
-    product_id: int, city_id: int, db: AsyncSession, *, offer_since: datetime | None = None
+    product_id: int,
+    city_id: int,
+    db: AsyncSession,
+    *,
+    offer_since: datetime | None = None,
 ) -> ProductDetail:
     """Собирает карточку со свежими предложениями по адресам города."""
     product = await db.scalar(
@@ -285,12 +286,12 @@ async def get_product(
     if product is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
     now = utc_now()
+    cutoff = offer_since or now - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
     observations = _location_observations(
         now,
         city_id,
         product.id,
-        offer_since=offer_since or now - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS),
-        include_catalog=False,
+        offer_since=cutoff,
     ).c
     rows = (
         await db.execute(select(*observations).order_by(*_offer_order(observations)))
@@ -301,8 +302,9 @@ async def get_product(
         StoreLocation.city_id == city_id,
     )
     total_locations = await db.scalar(locations_query)
-    offers = [
-        ProductOfferRead(
+
+    def read_offer(offer: Row) -> ProductOfferRead:
+        return ProductOfferRead(
             location_id=offer.location_id,
             address=offer.address,
             current_price=kopecks_to_rubles(offer.current_price_kopecks),
@@ -311,15 +313,28 @@ async def get_product(
             in_stock=offer.in_stock,
             last_checked=offer.last_checked,
         )
+
+    fresh_rows = [
+        offer
         for offer in rows
-        if offer.in_stock is not None and offer.last_checked is not None
+        if offer.last_checked is not None and offer.last_checked >= cutoff
     ]
-    catalog_offer = next((offer for offer in rows if offer.is_catalog), None)
+    offers = [read_offer(offer) for offer in fresh_rows if offer.in_stock is not None]
+    catalog_offer = max(
+        (
+            offer
+            for offer in rows
+            if offer.is_catalog and offer.last_checked is not None
+        ),
+        key=lambda offer: offer.last_checked,
+        default=None,
+    )
     return ProductDetail(
-        **_catalog_summary(product, rows[0] if rows else None).model_dump(),
+        **_catalog_summary(product, fresh_rows[0] if fresh_rows else None).model_dump(),
         description=product.description,
         catalog_location_id=catalog_offer.location_id if catalog_offer else None,
         catalog_location_address=catalog_offer.address if catalog_offer else None,
+        catalog_offer=read_offer(catalog_offer) if catalog_offer else None,
         offers=offers,
         checked_locations=len(offers),
         total_locations=total_locations,

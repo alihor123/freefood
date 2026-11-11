@@ -11,6 +11,7 @@
 }
 
 .header {
+  position: relative;
   display: flex;
   min-height: 58px;
   flex: 0 0 58px;
@@ -19,6 +20,17 @@
   gap: 8px;
   padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
   background: var(--surface, #fff);
+}
+
+.topLoaderArea {
+  position: absolute;
+  z-index: 1;
+  inset: 100% 0 auto;
+  display: flex;
+  height: 50px;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 .headerTitle {
@@ -158,23 +170,10 @@
   color: #21874f;
 }
 
-.checked,
 .category,
 .coverage {
   color: var(--text-muted, #737b88);
   font-size: 13px;
-}
-
-.checked {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.refreshIcon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
 }
 
 .trackButton {
@@ -245,6 +244,14 @@
 .offerDetails {
   display: grid;
   gap: 7px;
+}
+
+.offerSkeleton .offerSkeletonMeta {
+  width: 100px;
+}
+
+.offerSkeletonMeta > div {
+  margin-left: auto;
 }
 
 .offerAddress {
@@ -344,17 +351,22 @@
   background-size: 200% 100%;
 }
 
-.skeletonImage {
+.skeleton > .skeletonImage {
   height: 250px;
 }
 
 .skeletonLine {
   height: 22px;
+  width: 100%;
 }
 
 .skeletonLineShort {
   width: 58%;
   height: 18px;
+}
+
+.prices > .skeletonLine {
+  width: 100px;
 }
 
 .message {

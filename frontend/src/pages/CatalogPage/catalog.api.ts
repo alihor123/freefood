@@ -22,6 +22,8 @@ export const productSchema = z.object({
   previous_price: nullableNumber,
   discount_percent: nullableNumber,
   in_stock: z.boolean().nullable(),
+  last_checked: z.string().nullable().optional(),
+  price_location_id: z.number().nullable().optional(),
   price_location_address: z.string().nullable()
 })
 

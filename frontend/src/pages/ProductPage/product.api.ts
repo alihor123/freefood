@@ -3,21 +3,24 @@ import { Api } from "../../services/api"
 import { parseApiResponse, throwApiResponseError } from "../../services/response"
 import { nullableNumber, productSchema } from "../CatalogPage/catalog.api"
 
+const productOfferSchema = z.object({
+  location_id: z.number(),
+  address: z.string(),
+  current_price: nullableNumber,
+  previous_price: nullableNumber,
+  discount_percent: nullableNumber,
+  in_stock: z.boolean().nullable(),
+  last_checked: z.string().nullable()
+})
+
 const productDetailSchema = productSchema.extend({
   last_checked: z.string().nullable(),
   price_location_id: z.number().nullable(),
   description: z.string().nullable(),
   catalog_location_id: z.number().nullable(),
   catalog_location_address: z.string().nullable(),
-  offers: z.array(z.object({
-    location_id: z.number(),
-    address: z.string(),
-    current_price: nullableNumber,
-    previous_price: nullableNumber,
-    discount_percent: nullableNumber,
-    in_stock: z.boolean().nullable(),
-    last_checked: z.string().nullable()
-  })),
+  catalog_offer: productOfferSchema.nullable().default(null),
+  offers: z.array(productOfferSchema),
   checked_locations: z.number(),
   total_locations: z.number()
 })

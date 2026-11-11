@@ -248,7 +248,17 @@ export default function CatalogPage() {
                   <button
                     className={styles.productButton}
                     type="button"
-                    onClick={() => navigate(`/products/${product.id}`, { state: { returnTo: location.pathname, backgroundLocation: location } })}
+                    onClick={() => navigate(`/products/${product.id}`, {
+                      state: {
+                        returnTo: location.pathname,
+                        backgroundLocation: location,
+                        preview: {
+                          product,
+                          storeName: storeNames.get(product.store_id),
+                          categoryName: categories.find(({ id }) => id === product.category_id)?.name
+                        }
+                      }
+                    })}
                     aria-label={`Открыть товар ${product.name}`}
                   >
                     <div className={styles.imageFrame}>

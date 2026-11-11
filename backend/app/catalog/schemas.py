@@ -105,6 +105,7 @@ class ProductDetail(CatalogProductSummary):
     description: str | None = None
     catalog_location_id: int | None = None
     catalog_location_address: str | None = None
+    catalog_offer: "ProductOfferRead | None" = None
     offers: list["ProductOfferRead"] = Field(default_factory=list)
     checked_locations: int = Field(ge=0)
     total_locations: int = Field(ge=0)

@@ -1,31 +1,28 @@
-import { useIsPresent } from "framer-motion"
+import { AnimatePresence, useIsPresent } from "framer-motion"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
-import autorenewIcon from "../../assets/icons/autorenew.svg"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
 import magnitLogo from "../../assets/magnit.svg"
+import TopLoader from "../../components/Loading/TopLoader"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { useToast } from "../../contexts/ToastContext"
 import { ApiError } from "../../services/api"
 import { formatRelativeTime } from "../../services/relativeTime"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
-import { fetchCategories, fetchStores } from "../CatalogPage/catalog.api"
+import { fetchCategories, fetchStores, type Product } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { fetchProduct, fetchProductOfferRefresh, type ProductDetail } from "./product.api"
 import styles from "./ProductPage.module.css"
 
-type LocationState = { returnTo?: string }
+type LocationState = {
+  returnTo?: string
+  preview?: { product: Product, storeName?: string, categoryName?: string }
+}
 
 // Форматирует цену товара для карточки.
 function formatPrice(price: number | null) {
   return price === null ? "Нет данных о цене" : `${new Intl.NumberFormat("ru-RU").format(price)} ₽`
-}
-
-// Показывает время последней проверки относительно текущего момента.
-function formatUpdatedAt(value: string | null) {
-  const age = value ? formatRelativeTime(value) : ""
-  return age ? `Обновлено ${age}` : "Время проверки неизвестно"
 }
 
 // Проверяет, что путь возврата ведёт на допустимую страницу приложения.
@@ -53,9 +50,34 @@ export default function ProductPage() {
   const [retryAvailable, setRetryAvailable] = useState(false)
   // Поздний ответ предыдущего запуска не меняет открытую карточку.
   const refreshRun = useRef(0)
-  const returnTo = (location.state as LocationState | null)?.returnTo
-  const isTracked = product !== null && trackedProductIds.has(product.id)
-  const hasDiscount = (product?.discount_percent ?? 0) > 0
+  const routeState = location.state as LocationState | null
+  const returnTo = routeState?.returnTo
+  const preview = String(routeState?.preview?.product.id) === productId ? routeState?.preview : undefined
+  const displayedProduct = product ?? preview?.product
+  const previewStore = !product || product.store_id === preview?.product.store_id ? preview?.storeName : undefined
+  const previewCategory = !product || product.category_id === preview?.product.category_id ? preview?.categoryName : undefined
+  const displayedStore = previewStore ?? storeName
+  const displayedCategory = previewCategory ?? categoryName
+  const isTracked = displayedProduct !== undefined && trackedProductIds.has(displayedProduct.id)
+  const offers = product?.offers ?? []
+  const staleOffer = offers.length === 0 ? product?.catalog_offer : null
+  const catalogProduct = preview?.product
+  const previewOffer = !product && catalogProduct?.price_location_id != null && catalogProduct.price_location_address
+    ? { ...catalogProduct, location_id: catalogProduct.price_location_id, address: catalogProduct.price_location_address, last_checked: catalogProduct.last_checked ?? null }
+    : null
+  const displayedOffers = staleOffer ? [staleOffer] : previewOffer ? [previewOffer] : offers
+  let cheapestOffer: ProductDetail["offers"][number] | undefined
+  for (const offer of offers) {
+    if (offer.in_stock !== true || offer.current_price === null) continue
+    if (!cheapestOffer || offer.current_price < (cheapestOffer.current_price ?? Infinity)) cheapestOffer = offer
+  }
+  const priceOffer = cheapestOffer ?? (staleOffer?.in_stock === true ? staleOffer : undefined)
+  const price = product ? priceOffer?.current_price ?? null : preview?.product.current_price ?? null
+  const previousPrice = product ? priceOffer?.previous_price ?? null : preview?.product.previous_price ?? null
+  const discount = product ? priceOffer?.discount_percent ?? null : preview?.product.discount_percent ?? null
+  const availability = product
+    ? offers.some((offer) => offer.in_stock === true) || (staleOffer?.in_stock ?? (offers.length > 0 ? false : null))
+    : preview?.product.in_stock ?? null
 
   // Останавливает обновление наличия при закрытии карточки или редактора.
   useEffect(function stopOfferRefreshWhenHidden() {
@@ -71,6 +93,8 @@ export default function ProductPage() {
     refreshRun.current += 1
     setStatus("loading")
     setProduct(null)
+    setStoreName("")
+    setCategoryName("")
     setRefreshingOffers(false)
     setOffersRemaining(0)
     setRetryAvailable(false)
@@ -78,12 +102,11 @@ export default function ProductPage() {
     // Дополняет карточку названиями магазина и категории.
     async function loadRelatedProductInfo(item: ProductDetail) {
       const [storesResult, categoriesResult] = await Promise.allSettled([
-        fetchStores(),
-        fetchCategories([item.store_id])
+        preview?.storeName && item.store_id === preview.product.store_id ? [] : fetchStores(),
+        (preview?.categoryName && item.category_id === preview.product.category_id) || item.category_id === null
+          ? [] : fetchCategories([item.store_id])
       ])
       if (!active) return
-      setProduct(item)
-      setOffersRemaining(Math.max(0, item.total_locations - item.checked_locations))
       const stores = storesResult.status === "fulfilled" ? storesResult.value : []
       const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : []
       setStoreName(stores.find((store) => store.id === item.store_id)?.name ?? "")
@@ -95,7 +118,10 @@ export default function ProductPage() {
     async function loadProductDetails() {
       try {
         const item = await fetchProduct(productId)
-        if (active) await loadRelatedProductInfo(item)
+        if (!active) return
+        setProduct(item)
+        setOffersRemaining(Math.max(0, item.total_locations - item.checked_locations))
+        await loadRelatedProductInfo(item)
       } catch (error) {
         if (!active) return
         setStatus(error instanceof ApiError && error.status === 404 ? "not-found" : "error")
@@ -109,7 +135,7 @@ export default function ProductPage() {
       active = false
       refreshRun.current += 1
     }
-  }, [productId])
+  }, [productId, preview])
 
   // Возвращает к предыдущему списку или открывает каталог при прямом входе.
   function goBack() {
@@ -154,11 +180,11 @@ export default function ProductPage() {
       if (refreshRun.current === runId) setRefreshingOffers(false)
     }
   }
-  const targets: TrackingTarget[] = product
-    ? [{ type: "product", id: product.id, name: product.name, storeName, imageUrl: product.image_url }]
+  const targets: TrackingTarget[] = displayedProduct
+    ? [{ type: "product", id: displayedProduct.id, name: displayedProduct.name, storeName: displayedStore ?? "", imageUrl: displayedProduct.image_url }]
     : []
-  if (product?.category_id && categoryName) {
-    targets.push({ type: "category", id: product.category_id, name: categoryName, storeName })
+  if (displayedProduct?.category_id && displayedCategory) {
+    targets.push({ type: "category", id: displayedProduct.category_id, name: displayedCategory, storeName: displayedStore ?? "" })
   }
 
   return (
@@ -169,9 +195,12 @@ export default function ProductPage() {
           <ChevronDownIcon aria-hidden="true" />
         </button>
         <div className={styles.headerTitle} role="heading" aria-level={1}>Товар</div>
+        <div className={styles.topLoaderArea}>
+          <AnimatePresence>{showLoading && <TopLoader />}</AnimatePresence>
+        </div>
       </header>
       <div className={styles.scrollArea}>
-        {status === "loading" && showLoading && (
+        {status === "loading" && !displayedProduct && (
           <div className={styles.skeleton} aria-label="Загружаем товар">
             <div className={styles.skeletonImage} />
             <div className={styles.skeletonLine} />
@@ -181,40 +210,44 @@ export default function ProductPage() {
         {status === "not-found" && <div className={styles.message}>Товар не найден</div>}
         {status === "error" && <div className={styles.message}>Не удалось загрузить товар. Попробуйте вернуться и открыть его снова.</div>}
 
-        {status === "ready" && product && (
+        {(status === "ready" || status === "loading") && displayedProduct && (
           <div className={styles.content}>
-            <div className={styles.imageFrame}>
-              {product.image_url && <img className={styles.image} src={product.image_url} alt={product.name} />}
+            <div className={!product && !displayedProduct.image_url
+              ? `${styles.imageFrame} ${styles.skeletonImage}` : styles.imageFrame}>
+              {displayedProduct.image_url && <img className={styles.image} src={displayedProduct.image_url} alt={displayedProduct.name} />}
             </div>
             <div className={styles.titleBlock}>
-              <div className={`${styles.name} ${styles.copyable}`} role="heading" aria-level={2}>{product.name}</div>
+              <div className={`${styles.name} ${styles.copyable}`} role="heading" aria-level={2}>{displayedProduct.name}</div>
               <div className={`${styles.prices} ${styles.copyable}`}>
-                <span className={hasDiscount ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(product.current_price)}</span>
-                {product.previous_price !== null && product.previous_price > (product.current_price ?? 0) && (
-                  <span className={styles.oldPrice}>{formatPrice(product.previous_price)}</span>
+                {!product && price === null
+                  ? <div className={styles.skeletonLine} aria-hidden="true" />
+                  : <span className={(discount ?? 0) > 0 ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(price)}</span>}
+                {price !== null && previousPrice !== null && previousPrice > price && (
+                  <span className={styles.oldPrice}>{formatPrice(previousPrice)}</span>
                 )}
-                {product.discount_percent !== null && product.discount_percent > 0 && (
-                  <span className={styles.discount}>−{new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(product.discount_percent)}%</span>
+                {discount !== null && discount > 0 && (
+                  <span className={styles.discount}>−{new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(discount)}%</span>
                 )}
               </div>
             </div>
 
             <div className={styles.storeLine}>
-              {storeName && /магнит/i.test(storeName) && <img className={styles.storeLogo} src={magnitLogo} alt="" />}
-              <span>{storeName || "Магазин не указан"}</span>
+              {displayedStore && /магнит/i.test(displayedStore) && <img className={styles.storeLogo} src={magnitLogo} alt="" />}
+              {status === "loading" && !displayedStore
+                ? <div className={styles.skeletonLineShort} aria-hidden="true" />
+                : <span>{displayedStore || "Магазин не указан"}</span>}
             </div>
             <div className={styles.productStatus}>
-              <div className={styles.availability}>
-                {product.in_stock === true && <span className={styles.availabilityDot} />}
-                <span>{product.in_stock === true ? "В наличии" : product.in_stock === false ? "Нет в наличии" : "Наличие не указано"}</span>
-              </div>
-              <div className={styles.checked}>
-                <img className={styles.refreshIcon} src={autorenewIcon} alt="" />
-                <span>{formatUpdatedAt(product.last_checked)}</span>
-              </div>
+              {!product && availability === null ? <div className={styles.skeletonLineShort} aria-hidden="true" /> : <div className={styles.availability}>
+                {availability === true && <span className={styles.availabilityDot} />}
+                <span>{availability === true ? "В наличии" : availability === false ? "Нет в наличии" : "Наличие не указано"}</span>
+              </div>}
             </div>
-            <div className={styles.category}>Категория: {categoryName || "Не указана"}</div>
-            {product.description && (
+            {status === "loading" && !displayedCategory && displayedProduct.category_id !== null
+              ? <div className={styles.skeletonLineShort} aria-hidden="true" />
+              : <div className={styles.category}>Категория: {displayedCategory || "Не указана"}</div>}
+            {!product && <div className={styles.skeletonLine} aria-hidden="true" />}
+            {product?.description && (
               <div className={styles.section}>
                 <div className={styles.sectionTitle} role="heading" aria-level={2}>Описание</div>
                 <div className={`${styles.description} ${styles.copyable}`}>{product.description}</div>
@@ -223,7 +256,7 @@ export default function ProductPage() {
             <button
               className={isTracked ? `${styles.trackButton} ${styles.tracked}` : styles.trackButton}
               type="button"
-              disabled={trackingLoading}
+              disabled={trackingLoading || status !== "ready"}
               onClick={() => setTrackOpen(true)}
             >
               {isTracked ? "Отслеживается" : "Отслеживать"}
@@ -231,15 +264,16 @@ export default function ProductPage() {
 
             <div className={styles.section} role="region" aria-label="Наличие и цены">
               <div className={styles.sectionTitle} role="heading" aria-level={2}>Наличие и цены</div>
-              <div className={styles.coverage}>Актуальные данные по {product.checked_locations} из {product.total_locations} точек</div>
-              {refreshingOffers ? (
-                <span className={styles.refreshProgress} role="status">Проверяем адреса…</span>
-              ) : (offersRemaining > 0 || retryAvailable) && (
-                <button className={styles.textAction} type="button" onClick={refreshOffers}>
-                  {retryAvailable ? "Повторить" : "Показать все"}
-                </button>
+              {product ? (
+                <div className={styles.coverage}>
+                  {product.checked_locations === 0 && product.total_locations > 0
+                    ? "Данные устарели. Нажмите «Обновить»."
+                    : `Актуальные данные по ${product.checked_locations} из ${product.total_locations} точек`}
+                </div>
+              ) : (
+                <div className={styles.skeletonLineShort} aria-hidden="true" />
               )}
-              {product.offers.map((offer) => (
+              {displayedOffers.map((offer) => (
                 <div className={styles.offer} key={offer.location_id}>
                   <div className={styles.offerDetails}>
                     <div className={styles.offerAddress}>{offer.address}</div>
@@ -258,7 +292,7 @@ export default function ProductPage() {
                   <div className={styles.offerMeta}>
                     <span className={styles.offerStock} data-available={offer.in_stock === true}>
                       {offer.in_stock === true && <span className={styles.availabilityDot} />}
-                      {offer.in_stock === true ? "В наличии" : "Нет в наличии"}
+                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}
                     </span>
                     {offer.last_checked && (
                       <time className={styles.offerUpdated} dateTime={offer.last_checked}>
@@ -268,6 +302,24 @@ export default function ProductPage() {
                   </div>
                 </div>
               ))}
+              {Array.from({ length: refreshingOffers ? offersRemaining : product ? 0 : 1 }, (_, index) => (
+                <div className={`${styles.offer} ${styles.offerSkeleton}`} key={`pending-${index}`} aria-hidden="true">
+                  <div className={styles.offerDetails}>
+                    <div className={styles.skeletonLine} />
+                    <div className={styles.skeletonLineShort} />
+                  </div>
+                  <div className={styles.offerSkeletonMeta}>
+                    <div className={styles.skeletonLineShort} />
+                  </div>
+                </div>
+              ))}
+              {refreshingOffers ? (
+                <span className={styles.refreshProgress} role="status">Проверяем адреса…</span>
+              ) : product && (offersRemaining > 0 || retryAvailable) && (
+                <button className={styles.textAction} type="button" onClick={refreshOffers}>
+                  {product.checked_locations === 0 ? "Обновить" : retryAvailable ? "Повторить" : "Показать все"}
+                </button>
+              )}
             </div>
 
           </div>
