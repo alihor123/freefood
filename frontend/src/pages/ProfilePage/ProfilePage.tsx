@@ -1,6 +1,7 @@
 import { useState } from "react"
 import PageHeader from "../../components/PageHeader/PageHeader"
 import { useAuth } from "../../contexts/AuthContext"
+import ChevronRight from "../../assets/icons/chevron-right.svg?react"
 import LocationIcon from "../../assets/icons/location.svg?react"
 import styles from "./ProfilePage.module.css"
 import { useCity } from "../../contexts/CityContext"
@@ -46,20 +47,21 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        <div className={`${styles.card} ${styles.cityRow}`}>
+        <button type="button" className={`${styles.card} ${styles.cityRow}`} onClick={() => setPickerOpen(true)}>
           <div>
             <div className={styles.label}>Город</div>
             <div className={styles.city}><LocationIcon aria-hidden="true" /> {city?.name ?? "Город не выбран"}</div>
           </div>
-          <button className={styles.cityButton} type="button" onClick={() => setPickerOpen(true)}>
-            Изменить
-          </button>
-        </div>
+          <ChevronRight className={styles.rowArrow} aria-hidden="true" />
+        </button>
 
         <button className={`${styles.card} ${styles.favoritesButton}`} type="button"
           onClick={() => setFavoritesOpen(true)} disabled={!city}>
-          <span>Мои магазины</span>
-          <span className={styles.favoritesHint}>Выбрать любимые магазины и адреса</span>
+          <span className={styles.favoritesText}>
+            <span className={styles.favoritesTitle}>Мои магазины</span>
+            <span className={styles.favoritesHint}>Выбрать любимые магазины и адреса</span>
+          </span>
+          <ChevronRight className={styles.rowArrow} aria-hidden="true" />
         </button>
 
         <div className={`${styles.card} ${styles.settings}`}>

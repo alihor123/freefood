@@ -98,28 +98,36 @@
   color: var(--text-muted);
 }
 
-.cityButton {
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text-accent);
+.cityRow,
+.favoritesButton {
+  color: var(--text-main);
+  text-align: left;
   cursor: pointer;
 }
 
 .favoritesButton {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  color: var(--text-accent);
-  text-align: left;
-  cursor: pointer;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.favoritesButton > span:first-child {
+.favoritesText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.favoritesTitle {
   font-weight: 600;
+}
+
+.rowArrow {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  color: var(--text-muted);
 }
 
 .favoritesHint {
@@ -182,7 +190,7 @@
   opacity: 0.65;
 }
 
-.cityButton:focus-visible,
+.cityRow:focus-visible,
 .favoritesButton:focus-visible,
 .switch:focus-visible {
   outline: 2px solid var(--text-accent);
