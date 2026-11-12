@@ -367,7 +367,7 @@ def test_message_has_mini_app_button(client, notification, run_sender, monkeypat
             [
                 {
                     "text": "Подробнее",
-                    "web_app": {"url": "https://freefood.example/products/1?source=bot#app"},
+                    "web_app": {"url": "https://freefood.example/products/1?source=bot&notification=1#app"},
                 }
             ]
         ]

@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from aiogram import Bot
 from aiogram.enums import ParseMode
@@ -108,7 +108,7 @@ def format_category_message(category_name: str) -> str:
 
 
 async def send_message(
-    bot: Bot, chat_id: int, text: str, product_id: int | None = None
+    bot: Bot, chat_id: int, text: str, product_id: int | None = None, notification_id: int | None = None
 ) -> None:
     """Отправляет уведомление через aiogram и различает ошибки доставки."""
     keyboard = None
@@ -120,7 +120,10 @@ async def send_message(
             if product_id is not None
             else f"{base_path}/notifications"
         )
-        app_url = urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
+        query = list(parse_qsl(parts.query, keep_blank_values=True))
+        if product_id is not None and notification_id is not None:
+            query.append(("notification", str(notification_id)))
+        app_url = urlunsplit((parts.scheme, parts.netloc, path, urlencode(query), parts.fragment))
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
@@ -421,6 +424,11 @@ async def _send_group(
             text,
             product_id=(
                 first.notification.product_id
+                if first.category_name is None
+                else None
+            ),
+            notification_id=(
+                first.notification.id
                 if first.category_name is None
                 else None
             ),

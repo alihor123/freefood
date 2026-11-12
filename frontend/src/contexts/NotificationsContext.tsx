@@ -108,7 +108,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     if (status !== "authenticated" || pendingReads.current.has(id)) return
     const currentGeneration = generation.current
     const item = items.find((notification) => notification.id === id)
-    if (!item || item.read_at || readAtById.current.has(id)) return
+    if (item?.read_at || readAtById.current.has(id)) return
 
     const optimisticReadAt = new Date().toISOString()
     pendingReads.current.add(id)
@@ -185,6 +185,20 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       listRequestId.current += 1
     }
   }, [reload, status, userId])
+
+  // Прямая ссылка из бота открывает товар и отмечает его уведомление прочитанным.
+  useEffect(function readLinkedNotification() {
+    if (status !== "authenticated" || userId === undefined) return
+    const url = new URL(window.location.href)
+    const rawId = url.searchParams.get("notification")
+    if (!rawId) return
+    const id = Number(rawId)
+    if (!Number.isSafeInteger(id) || id <= 0) return
+
+    url.searchParams.delete("notification")
+    window.history.replaceState(window.history.state, "", url)
+    void markRead(id)
+  }, [status, userId])
 
   return (
     <NotificationsContext.Provider value={{ items, loading, failed, loadingMore, hasMore, loadMoreFailed, hasUnread, readingAll, reload, loadNextPage, markRead, markAllRead }}>
