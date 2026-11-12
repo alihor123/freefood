@@ -109,10 +109,11 @@ async def send_users(message: Message) -> None:
         name = escape(" ".join(part for part in (user.first_name, user.last_name) if part))
         tag = f"@{escape(user.username)}" if user.username else "тега нет"
         lines.append(
-            f"<b>{name}</b> — {tag}\n"
-            f"Telegram ID: <code>{user.telegram_id}</code> · ID в БД: {user.id}\n"
+            f"{name}\n"
+            f"{tag}\n"
+            f"Telegram ID: {user.telegram_id}\n"
             f"Регистрация: {format_user_time(user.created_at)}\n"
-            f"Последняя выдача токена: {format_user_time(last_auth.get(user.id))}\n\n"
+            f"Последний вход: {format_user_time(last_auth.get(user.id))}\n\n"
         )
 
     # Telegram ограничивает длину сообщения, поэтому длинный список делим на части.
