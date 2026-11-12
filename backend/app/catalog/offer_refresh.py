@@ -134,41 +134,32 @@ async def refresh_product_offer(
     failed_locations = 0
     if has_target is not None:
         await db.rollback()
+        # Плановый обход не задерживает ручную проверку выбранного адреса.
+        # Перечитываем точку: другой запрос мог успеть сохранить свежий результат.
         _check_source_pause()
-        try:
-            await asyncio.wait_for(sync.source_lock.acquire(), timeout=1)
-        except TimeoutError as error:
-            raise HTTPException(
-                503, "Источник занят обновлением каталога", headers={"Retry-After": "1"}
-            ) from error
-        try:
-            _check_source_pause()
-            # Перечитываем после ожидания. Другой запрос мог уже проверить эту точку.
-            location = await db.scalar(target.order_by(StoreLocation.id).limit(1))
-            if location is not None:
-                after_location_id = location.id
-                # Отсоединяем точку, чтобы закрыть транзакцию на время HTTP-запроса.
-                db.expunge(location)
-                await db.rollback()
-                item, not_listed = await _fetch_offer(location, external_id)
-                if not_listed:
-                    offer = await db.scalar(select(ProductOffer).where(ProductOffer.product_id == product_id, ProductOffer.location_id == location.id))
-                    if offer is None:
-                        offer = ProductOffer(product_id=product_id, location_id=location.id)
-                        db.add(offer)
-                    offer.current_price_kopecks = None
-                    offer.previous_price_kopecks = None
-                    offer.discount_percent = None
-                    offer.in_stock = None
-                    offer.last_checked = utc_now()
-                    await db.commit()
-                elif item is None:
-                    failed_locations = 1
-                else:
-                    await sync.save_manual_offer_observation(db, location, item)
-                    await db.commit()
-        finally:
-            sync.source_lock.release()
+        location = await db.scalar(target.order_by(StoreLocation.id).limit(1))
+        if location is not None:
+            after_location_id = location.id
+            # Отсоединяем точку, чтобы закрыть транзакцию на время HTTP-запроса.
+            db.expunge(location)
+            await db.rollback()
+            item, not_listed = await _fetch_offer(location, external_id)
+            if not_listed:
+                offer = await db.scalar(select(ProductOffer).where(ProductOffer.product_id == product_id, ProductOffer.location_id == location.id))
+                if offer is None:
+                    offer = ProductOffer(product_id=product_id, location_id=location.id)
+                    db.add(offer)
+                offer.current_price_kopecks = None
+                offer.previous_price_kopecks = None
+                offer.discount_percent = None
+                offer.in_stock = None
+                offer.last_checked = utc_now()
+                await db.commit()
+            elif item is None:
+                failed_locations = 1
+            else:
+                await sync.save_manual_offer_observation(db, location, item)
+                await db.commit()
 
     remaining = _unchecked_locations(
         product_id, city_id, after_location_id, offer_since, location_ids

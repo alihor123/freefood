@@ -26,7 +26,6 @@ from app.tracking.models import TrackingRule
 logger = logging.getLogger(__name__)
 STORE_CODE = "magnit"
 _source_lock = asyncio.Lock()
-source_lock = _source_lock
 _paused_until = None
 _next_location_id = None
 
