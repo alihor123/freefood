@@ -107,18 +107,25 @@ def format_category_message(category_name: str) -> str:
     )
 
 
-async def send_message(bot: Bot, chat_id: int, text: str) -> None:
+async def send_message(
+    bot: Bot, chat_id: int, text: str, product_id: int | None = None
+) -> None:
     """Отправляет уведомление через aiogram и различает ошибки доставки."""
     keyboard = None
     if settings.TELEGRAM_MINI_APP_URL is not None:
         parts = urlsplit(str(settings.TELEGRAM_MINI_APP_URL))
-        path = f"{parts.path.rstrip('/')}/notifications"
+        base_path = parts.path.rstrip("/")
+        path = (
+            f"{base_path}/products/{product_id}"
+            if product_id is not None
+            else f"{base_path}/notifications"
+        )
         app_url = urlunsplit((parts.scheme, parts.netloc, path, parts.query, parts.fragment))
         keyboard = InlineKeyboardMarkup(
             inline_keyboard=[
                 [
                     InlineKeyboardButton(
-                        text="Открыть Продукты Даром",
+                        text="Подробнее",
                         web_app=WebAppInfo(url=app_url),
                     )
                 ]
@@ -408,7 +415,16 @@ async def _send_group(
     ids = ", ".join(str(item.notification.id) for item in group)
     attempt_at = None
     try:
-        await send_message(bot, first.telegram_id, text)
+        await send_message(
+            bot,
+            first.telegram_id,
+            text,
+            product_id=(
+                first.notification.product_id
+                if first.category_name is None
+                else None
+            ),
+        )
     except PermanentError as exc:
         logger.warning("Уведомление %s не доставлено: %s", ids, exc)
         status = "failed"

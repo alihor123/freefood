@@ -366,8 +366,8 @@ def test_message_has_mini_app_button(client, notification, run_sender, monkeypat
         "inline_keyboard": [
             [
                 {
-                    "text": "Открыть Продукты Даром",
-                    "web_app": {"url": "https://freefood.example/notifications?source=bot#app"},
+                    "text": "Подробнее",
+                    "web_app": {"url": "https://freefood.example/products/1?source=bot#app"},
                 }
             ]
         ]
