@@ -201,3 +201,32 @@
   opacity: 0.5;
   cursor: default;
 }
+
+.notificationSkeleton {
+  cursor: default;
+}
+
+.skeletonThumbnail,
+.skeletonTitle,
+.skeletonPrice,
+.skeletonMeta {
+  display: block;
+  border-radius: 6px;
+  background: var(--surface-muted, #eef0f2);
+}
+
+.skeletonThumbnail {
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
+}
+
+.skeletonDetails {
+  display: grid;
+  width: 100%;
+  gap: 8px;
+}
+
+.skeletonTitle { width: 72%; height: 16px; }
+.skeletonPrice { width: 55%; height: 18px; }
+.skeletonMeta { width: 42%; height: 12px; }

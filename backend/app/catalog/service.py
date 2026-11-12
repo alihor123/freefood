@@ -334,7 +334,7 @@ async def get_product(
         for offer in rows
         if offer.last_checked is not None and offer.last_checked >= cutoff
     ]
-    offers = [read_offer(offer) for offer in fresh_rows if offer.in_stock is not None]
+    offers = [read_offer(offer) for offer in fresh_rows]
     # Цена каталога доступна и тогда, когда его точка не входит в избранное.
     catalog_observations = _location_observations(now, city_id, product.id).c
     catalog_offer = (

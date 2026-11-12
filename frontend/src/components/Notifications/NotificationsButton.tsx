@@ -139,7 +139,20 @@ export function NotificationsSheet({ open, covered, overlay }: { open: boolean, 
         }
       >
         {userId === undefined && <div className={styles.state}>Откройте приложение через Telegram, чтобы увидеть уведомления</div>}
-        {userId !== undefined && loading && showLoading && items.length === 0 && <div className={styles.state} role="status">Загружаем уведомления…</div>}
+        {userId !== undefined && loading && showLoading && items.length === 0 && (
+          <div className={styles.list} aria-label="Загружаем уведомления">
+            {Array.from({ length: 3 }, (_, index) => (
+              <div className={`${styles.item} ${styles.notificationSkeleton}`} key={index} aria-hidden="true">
+                <span className={styles.skeletonThumbnail} />
+                <span className={styles.skeletonDetails}>
+                  <span className={styles.skeletonTitle} />
+                  <span className={styles.skeletonPrice} />
+                  <span className={styles.skeletonMeta} />
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         {userId !== undefined && !loading && failed && items.length === 0 && <div className={styles.state}>Не удалось загрузить уведомления</div>}
         {userId !== undefined && (items.length === 0 && !loading && !failed
           ? <div className={`${styles.state} ${styles.emptyState}`}>

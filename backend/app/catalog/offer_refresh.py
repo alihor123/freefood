@@ -43,7 +43,7 @@ def _unchecked_locations(
             StoreLocation.id > after_location_id,
             StoreLocation.id.in_(location_ids),
             or_(
-                ProductOffer.in_stock.is_(None),
+                ProductOffer.id.is_(None),
                 ProductOffer.last_checked.is_(None),
                 ProductOffer.last_checked < offer_since,
             ),
@@ -62,7 +62,7 @@ def _check_source_pause() -> None:
         )
 
 
-async def _fetch_offer(location: StoreLocation, external_id: str) -> ProductData | None:
+async def _fetch_offer(location: StoreLocation, external_id: str) -> tuple[ProductData | None, bool]:
     """Принимает только известное наличие нужного товара в запрошенной точке."""
     try:
         # Оставляем запас до 30-секундного таймаута фронтенда.
@@ -70,9 +70,14 @@ async def _fetch_offer(location: StoreLocation, external_id: str) -> ProductData
             raw = await magnit.fetch_product(
                 location.external_id, external_id, store_type=location.store_type
             )
-        return magnit.parse_point_offer(
+        item = magnit.parse_point_offer(
             raw, store_code=location.external_id, product_id=external_id
         )
+        return item, False
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            return None, True
+        return None, False
     except magnit.MagnitRateLimitError as error:
         sync.pause_source(error)
         raise HTTPException(
@@ -89,7 +94,7 @@ async def _fetch_offer(location: StoreLocation, external_id: str) -> ProductData
         ValueError,
         InvalidOperation,
     ):
-        return None
+        return None, False
 
 
 async def refresh_product_offer(
@@ -145,8 +150,19 @@ async def refresh_product_offer(
                 # Отсоединяем точку, чтобы закрыть транзакцию на время HTTP-запроса.
                 db.expunge(location)
                 await db.rollback()
-                item = await _fetch_offer(location, external_id)
-                if item is None:
+                item, not_listed = await _fetch_offer(location, external_id)
+                if not_listed:
+                    offer = await db.scalar(select(ProductOffer).where(ProductOffer.product_id == product_id, ProductOffer.location_id == location.id))
+                    if offer is None:
+                        offer = ProductOffer(product_id=product_id, location_id=location.id)
+                        db.add(offer)
+                    offer.current_price_kopecks = None
+                    offer.previous_price_kopecks = None
+                    offer.discount_percent = None
+                    offer.in_stock = None
+                    offer.last_checked = utc_now()
+                    await db.commit()
+                elif item is None:
                     failed_locations = 1
                 else:
                     await sync.save_manual_offer_observation(db, location, item)

@@ -167,10 +167,10 @@ export default function ProductPage() {
         setRetryAvailable(true)
         showToast({ message: `Не удалось обновить данные по ${failed} точкам`, type: "error" })
       }
-    } catch {
+    } catch (error) {
       if (refreshRun.current === runId) {
         setRetryAvailable(true)
-        showToast({ message: "Не удалось обновить наличие и цены", type: "error" })
+        showToast({ message: error instanceof ApiError && error.status === 503 ? "Магнит занят обновлением каталога. Попробуйте позже" : "Не удалось обновить наличие и цены", type: "error" })
       }
     } finally {
       if (refreshRun.current === runId) setRefreshingOffers(false)
@@ -284,7 +284,7 @@ export default function ProductPage() {
                   <div className={styles.offerMeta}>
                     <span className={styles.offerStock} data-available={offer.in_stock === true}>
                       {offer.in_stock === true && <span className={styles.availabilityDot} />}
-                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Наличие не указано"}
+                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Нет информации по адресу"}
                     </span>
                     {offer.last_checked && (
                       <time className={styles.offerUpdated} dateTime={offer.last_checked}>

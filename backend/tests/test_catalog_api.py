@@ -239,12 +239,12 @@ def test_catalog_uses_best_available_discount_and_counts_known_addresses(
     assert card["discount_percent"] == "40.00"
     assert card["current_price"] == "119.5"
     assert card["previous_price"] == "209.5"
-    assert card["checked_locations"] == 4
+    assert card["checked_locations"] == 5
     assert card["total_locations"] == 10
     # Цена до скидки принадлежит конкретной точке, а не общей карточке товара.
     assert card["offers"][0]["previous_price"] == "209.5"
     assert card["offers"][2]["previous_price"] is None
-    assert [(row["address"], row["in_stock"]) for row in card["offers"]] == [
+    assert [(row["address"], row["in_stock"]) for row in card["offers"][:4]] == [
         ("ул. Уральская, 7", True),
         ("ул. Энгельса, 1", True),
         ("ул. Пионерская, 70", True),

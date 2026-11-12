@@ -271,7 +271,7 @@ export class Api {
     }
     // Преобразует HTTP или сетевую ошибку в пользовательскую ApiError.
     function fail(status: number | "network"): never {
-      if (notifyUnavailable && isUnavailable(status) && !path.startsWith("/api/auth/")) {
+      if (notifyUnavailable && isUnavailable(status) && !path.startsWith("/api/auth/") && !(status === 503 && path.endsWith("/offers/refresh"))) {
         unavailableListeners.forEach((listener) => listener())
       }
       throw new ApiError(Api.getErrorMessage(status, errors, errorsReplace), status)
