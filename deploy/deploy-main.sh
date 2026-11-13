@@ -30,6 +30,8 @@ cd "$build_dir/backend"
     --python /opt/freefood/python/cpython-3.13.13-linux-x86_64-gnu/bin/python3.13
 # Проверяем права до переключения systemd на новый релиз.
 runuser -u freefood -- "$build_dir/backend/.venv/bin/python" --version
+# Сервису разрешена запись логов в /var/lib/freefood, а не в каталог релиза.
+ln -s /var/lib/freefood/logs "$build_dir/backend/logs"
 cd "$build_dir/frontend"
 npm ci --no-audit --no-fund
 npm run build
