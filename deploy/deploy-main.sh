@@ -38,6 +38,8 @@ npm run build
 
 mkdir -p "$web_release"
 cp -a "$build_dir/frontend/dist/." "$web_release/"
+# Исходники остаются для отката, а временные файлы npm не занимают диск релизов.
+rm -rf -- "$build_dir/frontend/node_modules" "$build_dir/frontend/dist" "$build_dir/.git"
 mv "$build_dir" "$backend_release"
 trap - EXIT
 
