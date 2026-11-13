@@ -12,7 +12,7 @@ import { useAuth } from "../../contexts/AuthContext"
 import { useToast } from "../../contexts/ToastContext"
 import { authUserSchema } from "../../services/authSchema"
 import FavoriteLocationsPicker from "../../components/FavoriteLocations/FavoriteLocationsPicker"
-import logo from "../../assets/logo.svg"
+import Logo from "../../assets/logo.svg?react"
 import styles from "./RegisterPage.module.css"
 import RadioIndicator from "../../components/RadioIndicator/RadioIndicator"
 
@@ -148,7 +148,7 @@ export default function RegisterPage() {
   return (
     <main className={styles.page}>
       <header className={styles.header}>
-        <img src={logo} alt="" className={styles.logo} />
+        <Logo className={styles.logo} aria-hidden="true" />
         <div className={styles.brandGroup}>
           <span className={styles.brand}>Продукты Даром</span>
           <span className={styles.step}>Шаг {step} из 2</span>

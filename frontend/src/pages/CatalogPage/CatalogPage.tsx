@@ -5,8 +5,8 @@ import {
   Autocomplete, Button as AriaButton, Input as AriaInput, Label, ListBox,
   ListBoxItem, Popover, SearchField, Select, SelectValue, useFilter
 } from "react-aria-components"
-import logo from "../../assets/logo.svg"
-import magnitLogo from "../../assets/magnit.svg"
+import Logo from "../../assets/logo.svg?react"
+import MagnitLogo from "../../assets/magnit.svg?react"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import FilterIcon from "../../assets/icons/filter.svg?react"
 import SearchIcon from "../../assets/icons/search.svg?react"
@@ -183,7 +183,7 @@ export default function CatalogPage() {
   return (
     <div className={styles.page}>
       <div className={styles.heading}>
-        <PageHeader title="Продукты Даром" brand leading={<img className={styles.logo} src={logo} alt="" />} />
+        <PageHeader title="Продукты Даром" brand leading={<Logo className={styles.logo} aria-hidden="true" />} />
         <div className={styles.cityRow}>
           <span>{city?.name ?? "Город"}</span>
           <button className={styles.cityButton} type="button" onClick={() => navigate("/profile")}>
@@ -288,7 +288,7 @@ export default function CatalogPage() {
                     </div>
                     <div className={styles.store}>
                       {storeName.toLocaleLowerCase("ru").includes("магнит") && (
-                        <img className={styles.catalogStoreLogo} src={magnitLogo} alt="" />
+                        <MagnitLogo className={styles.catalogStoreLogo} aria-hidden="true" />
                       )}
                       <span>{storeName}</span>
                     </div>
@@ -325,7 +325,7 @@ export default function CatalogPage() {
                   onChange={() => changeStore(store.id)}
                 />
                 {store.name.toLocaleLowerCase("ru").includes("магнит") && (
-                  <img className={styles.storeLogo} src={magnitLogo} alt="" />
+                  <MagnitLogo className={styles.storeLogo} aria-hidden="true" />
                 )}
                 {store.name}
               </label>

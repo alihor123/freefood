@@ -10,7 +10,7 @@ import { useAuth } from "../../contexts/AuthContext"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { createTracking, deleteTracking, updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
-import magnitLogo from "../../assets/magnit.svg"
+import MagnitLogo from "../../assets/magnit.svg?react"
 
 export type TrackingTarget = {
   type: "product" | "category"
@@ -91,7 +91,8 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
 
   const previewTarget = targets.find((target) => target.type === "product") ?? targets[0]
   const isCategoryPreview = previewTarget?.type === "category"
-  const previewImage = isCategoryPreview ? categoryIcons[previewTarget.name] : previewTarget?.imageUrl
+  const CategoryIcon = isCategoryPreview ? categoryIcons[previewTarget.name] : undefined
+  const previewImage = isCategoryPreview ? undefined : previewTarget?.imageUrl
   const title = "Отслеживание"
   if (!user) {
     return <BottomSheet open={open} onOpenChange={onOpenChange} title={title}>
@@ -104,15 +105,15 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
       <div className={styles.editor}>
         {previewTarget && (
           <div className={styles.editorTarget}>
-            {previewImage && (
+            {(previewImage || CategoryIcon) && (
               <div className={styles.previewImage}>
-                <img className={isCategoryPreview ? styles.categoryImage : undefined} src={previewImage} alt="" />
+                {CategoryIcon ? <CategoryIcon className={styles.categoryImage} aria-hidden="true" /> : <img src={previewImage ?? undefined} alt="" />}
               </div>
             )}
             <div>
               <div className={styles.targetName}>{previewTarget.name}</div>
               <div className={styles.targetMeta}>
-                <img className={styles.storeLogo} src={magnitLogo} alt="" />
+                <MagnitLogo className={styles.storeLogo} aria-hidden="true" />
                 {previewTarget.storeName ?? "Магнит"}
               </div>
             </div>

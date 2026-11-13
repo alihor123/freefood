@@ -2,7 +2,7 @@ import { AnimatePresence, useIsPresent } from "framer-motion"
 import { useEffect, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
-import magnitLogo from "../../assets/magnit.svg"
+import MagnitLogo from "../../assets/magnit.svg?react"
 import TopLoader from "../../components/Loading/TopLoader"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
 import { useTrackingState } from "../../contexts/TrackingContext"
@@ -228,7 +228,7 @@ export default function ProductPage() {
             </div>
 
             <div className={styles.storeLine}>
-              {displayedStore && /магнит/i.test(displayedStore) && <img className={styles.storeLogo} src={magnitLogo} alt="" />}
+              {displayedStore && /магнит/i.test(displayedStore) && <MagnitLogo className={styles.storeLogo} aria-hidden="true" />}
               {status === "loading" && !displayedStore
                 ? <div className={styles.skeletonLineShort} aria-hidden="true" />
                 : <span>{displayedStore || "Магазин не указан"}</span>}

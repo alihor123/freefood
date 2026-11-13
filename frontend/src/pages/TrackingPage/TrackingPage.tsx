@@ -61,10 +61,10 @@ export default function TrackingPage() {
               const category = rule.category
               const isProduct = rule.product_id !== null
               const updating = updatingRuleIds.has(rule.id)
-              const categoryIcon = !isProduct && category?.name ? categoryIcons[category.name] : undefined
+              const CategoryIcon = !isProduct && category?.name ? categoryIcons[category.name] : undefined
               return (
                 <div className={styles.card} key={rule.id}>
-                  {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : categoryIcon && <img className={`${styles.image} ${styles.categoryImage}`} src={categoryIcon} alt="" />}
+                  {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : CategoryIcon && <CategoryIcon className={`${styles.image} ${styles.categoryImage}`} aria-hidden="true" />}
                   <button className={styles.cardContent} type="button" disabled={updating} onClick={() => edit(rule)}>
                     <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
                     <span className={styles.targetMeta}>{isProduct ? "Товар" : "Категория"} · скидка от {rule.min_discount_percent}%</span>

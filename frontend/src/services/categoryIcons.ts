@@ -1,19 +1,21 @@
-import drinkIcon from "../assets/categories/drink.svg"
-import dairyIcon from "../assets/categories/dairy.svg"
-import produceIcon from "../assets/categories/produce.svg"
-import meatIcon from "../assets/categories/meat.svg"
-import fishIcon from "../assets/categories/fish.svg"
-import bakeryIcon from "../assets/categories/bakery.svg"
-import pantryIcon from "../assets/categories/pantry.svg"
-import snackIcon from "../assets/categories/snack.svg"
-import frozenIcon from "../assets/categories/frozen.svg"
-import petIcon from "../assets/categories/pet.svg"
-import careIcon from "../assets/categories/care.svg"
-import homeIcon from "../assets/categories/home.svg"
-import organizerIcon from "../assets/categories/organizer.svg"
-import babyIcon from "../assets/categories/baby.svg"
+import type { ComponentType, SVGProps } from "react"
 
-export const categoryIcons: Partial<Record<string, string>> = {
+import drinkIcon from "../assets/categories/drink.svg?react"
+import dairyIcon from "../assets/categories/dairy.svg?react"
+import produceIcon from "../assets/categories/produce.svg?react"
+import meatIcon from "../assets/categories/meat.svg?react"
+import fishIcon from "../assets/categories/fish.svg?react"
+import bakeryIcon from "../assets/categories/bakery.svg?react"
+import pantryIcon from "../assets/categories/pantry.svg?react"
+import snackIcon from "../assets/categories/snack.svg?react"
+import frozenIcon from "../assets/categories/frozen.svg?react"
+import petIcon from "../assets/categories/pet.svg?react"
+import careIcon from "../assets/categories/care.svg?react"
+import homeIcon from "../assets/categories/home.svg?react"
+import organizerIcon from "../assets/categories/organizer.svg?react"
+import babyIcon from "../assets/categories/baby.svg?react"
+
+export const categoryIcons: Partial<Record<string, ComponentType<SVGProps<SVGSVGElement>>>> = {
   "Вода": drinkIcon,
   "Вода и напитки": drinkIcon,
   "Газировка": drinkIcon,
@@ -79,3 +81,4 @@ export const categoryIcons: Partial<Record<string, string>> = {
   "Детские молочные продукты": babyIcon,
   "Подгузники и салфетки": babyIcon
 }
+
