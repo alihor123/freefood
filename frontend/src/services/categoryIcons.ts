@@ -81,4 +81,3 @@ export const categoryIcons: Partial<Record<string, ComponentType<SVGProps<SVGSVG
   "Детские молочные продукты": babyIcon,
   "Подгузники и салфетки": babyIcon
 }
-
