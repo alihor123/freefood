@@ -25,7 +25,11 @@ web_release="$web_root/releases/$release_name"
 
 # Создаём отдельное окружение Python и собираем фронт до переключения ссылок.
 cd "$build_dir/backend"
-/root/.local/bin/uv sync --frozen --no-dev
+# Python берём из /opt: системный пользователь freefood не может читать /root.
+/root/.local/bin/uv sync --frozen --no-dev \
+    --python /opt/freefood/python/cpython-3.13.13-linux-x86_64-gnu/bin/python3.13
+# Проверяем права до переключения systemd на новый релиз.
+runuser -u freefood -- "$build_dir/backend/.venv/bin/python" --version
 cd "$build_dir/frontend"
 npm ci --no-audit --no-fund
 npm run build
