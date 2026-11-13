@@ -1,0 +1,10 @@
+# Следит за файлом, который создаёт webhook после проверки подписи GitHub.
+[Unit]
+Description=Watch for verified Freefood deploy requests
+
+[Path]
+PathExists=/var/lib/freefood/deploy/request
+Unit=freefood-deploy.service
+
+[Install]
+WantedBy=multi-user.target

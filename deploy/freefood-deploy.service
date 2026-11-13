@@ -1,0 +1,10 @@
+# Запускается системой при появлении проверенного запроса от FastAPI.
+[Unit]
+Description=Deploy Freefood main from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/freefood/bin/deploy-main.sh
+TimeoutStartSec=30min

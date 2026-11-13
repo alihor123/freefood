@@ -1,12 +1,14 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 
 import uvicorn
 from alembic import command
 from alembic.config import Config
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, FastAPI, Request
+from fastapi.responses import JSONResponse
 
 from app.auth.router import auth_router
 from app.catalog.router import catalog_router
@@ -14,6 +16,7 @@ from app.catalog.sync import update_catalog, update_tracked_offers
 from app.cities.router import cities_router
 from app.config import BACKEND_DIR, settings
 from app.database import engine, utc_now
+from app.deploy import deploy_router
 from app.exceptions import register_exception_handlers
 from app.favorites.router import favorites_router
 from app.notifications.router import notifications_router
@@ -111,9 +114,31 @@ app = FastAPI(
 )
 register_exception_handlers(app)
 
+
+@app.middleware("http")
+async def check_cookie_origin(request: Request, call_next):
+    """Не даёт стороннему сайту менять данные с cookie пользователя."""
+    if (
+        settings.JWT_COOKIE_SAMESITE.lower() == "none"
+        and request.method not in {"GET", "HEAD", "OPTIONS"}
+        and (
+            "access_token_cookie" in request.cookies
+            or "refresh_token_cookie" in request.cookies
+        )
+    ):
+        app_url = settings.TELEGRAM_MINI_APP_URL
+        if app_url is None:
+            return JSONResponse({"detail": "Адрес приложения не настроен"}, status_code=503)
+        parsed = urlsplit(str(app_url))
+        allowed_origin = f"{parsed.scheme}://{parsed.netloc}"
+        if request.headers.get("origin") != allowed_origin:
+            return JSONResponse({"detail": "Недопустимый источник запроса"}, status_code=403)
+    return await call_next(request)
+
 api_router = APIRouter(prefix="/api")
 
 api_router.include_router(auth_router)
+api_router.include_router(deploy_router)
 api_router.include_router(catalog_router)
 api_router.include_router(cities_router)
 api_router.include_router(favorites_router)

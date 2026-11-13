@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     # Правило передачи cookies между сайтами.
     JWT_COOKIE_SAMESITE: str = "lax"
 
+    # Секрет GitHub webhook. Пустое значение отключает ручку автодеплоя.
+    GITHUB_WEBHOOK_SECRET: str = ""
+    # Репозиторий, из которого разрешено обновлять сервер.
+    GITHUB_REPOSITORY: str = "alihor123/freefood"
+
     # Отключает проверку возраста Telegram init data для разработки.
     DEV_MODE: bool = False
     # Временный вход без Telegram под общим тестовым пользователем.
