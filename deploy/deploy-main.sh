@@ -23,15 +23,7 @@ release_name="auto-$commit-$(date +%Y%m%d%H%M%S)"
 backend_release="$app_root/releases/$release_name"
 web_release="$web_root/releases/$release_name"
 
-# Создаём отдельное окружение Python и собираем фронт до переключения ссылок.
-cd "$build_dir/backend"
-# Python берём из /opt: системный пользователь freefood не может читать /root.
-/root/.local/bin/uv sync --frozen --no-dev \
-    --python /opt/freefood/python/cpython-3.13.13-linux-x86_64-gnu/bin/python3.13
-# Проверяем права до переключения systemd на новый релиз.
-runuser -u freefood -- "$build_dir/backend/.venv/bin/python" --version
-# Сервису разрешена запись логов в /var/lib/freefood, а не в каталог релиза.
-ln -s /var/lib/freefood/logs "$build_dir/backend/logs"
+# Собираем фронт до переключения ссылок.
 cd "$build_dir/frontend"
 npm ci --no-audit --no-fund
 npm run build
@@ -42,6 +34,15 @@ cp -a "$build_dir/frontend/dist/." "$web_release/"
 rm -rf -- "$build_dir/frontend/node_modules" "$build_dir/frontend/dist" "$build_dir/.git"
 mv "$build_dir" "$backend_release"
 trap - EXIT
+
+# Окружение Python создаём по окончательному пути релиза: скрипты в .venv
+# содержат абсолютный путь к интерпретатору и ломаются после переноса.
+cd "$backend_release/backend"
+/root/.local/bin/uv sync --frozen --no-dev \
+    --python /opt/freefood/python/cpython-3.13.13-linux-x86_64-gnu/bin/python3.13
+runuser -u freefood -- "$backend_release/backend/.venv/bin/python" --version
+# Сервису разрешена запись логов в /var/lib/freefood, а не в каталог релиза.
+ln -s /var/lib/freefood/logs "$backend_release/backend/logs"
 
 # Бэкенд сначала должен подняться с новыми миграциями и ответить на HTTP.
 ln -s "$backend_release" "$app_root/current.next"
