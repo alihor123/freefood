@@ -190,12 +190,13 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   useEffect(function readLinkedNotification() {
     if (status !== "authenticated" || userId === undefined) return
     const url = new URL(window.location.href)
-    const rawId = url.searchParams.get("notification")
+    const rawId = url.searchParams.get("notification_id") ?? url.searchParams.get("notification")
     if (!rawId) return
     const id = Number(rawId)
     if (!Number.isSafeInteger(id) || id <= 0) return
 
     url.searchParams.delete("notification")
+    url.searchParams.delete("notification_id")
     window.history.replaceState(window.history.state, "", url)
     void markRead(id)
   }, [status, userId])

@@ -10,6 +10,7 @@ from app.auth.schemas import (
     NeedsRegistrationDTO,
     RegistrationRequest,
     TelegramAuthRequest,
+    VKAuthRequest,
     UserSettingsUpdate,
     UserDTO,
 )
@@ -17,6 +18,7 @@ from app.auth.service import (
     complete_registration,
     login_test_user,
     login_with_telegram,
+    login_with_vk,
     refresh_tokens,
 )
 from app.auth.tokens import security
@@ -51,6 +53,26 @@ async def telegram_auth(
 ) -> AccessRefreshDTO | NeedsRegistrationDTO:
     """Проверяет Telegram и запрашивает регистрацию для нового профиля."""
     result = await login_with_telegram(body.init_data, str(x_device_id), db)
+    if isinstance(result, NeedsRegistrationDTO):
+        response.status_code = 202
+        return result
+    _set_auth_cookies(result, response)
+    return result
+
+
+@auth_router.post(
+    "/vk",
+    response_model=AccessRefreshDTO | NeedsRegistrationDTO,
+    responses={202: {"model": NeedsRegistrationDTO}},
+)
+async def vk_auth(
+    body: VKAuthRequest,
+    response: Response,
+    x_device_id: UUID = Header(),
+    db: AsyncSession = Depends(get_db),
+) -> AccessRefreshDTO | NeedsRegistrationDTO:
+    """Проверяет подписанные параметры запуска VK Mini App."""
+    result = await login_with_vk(body.init_data, str(x_device_id), db)
     if isinstance(result, NeedsRegistrationDTO):
         response.status_code = 202
         return result
@@ -133,7 +155,7 @@ async def update_me(
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """Обновляет настройки текущего пользователя."""
-    user.telegram_notifications_enabled = body.telegram_notifications_enabled
+    user.notifications_enabled = body.notifications_enabled
     await db.commit()
     await db.refresh(user)
     return user

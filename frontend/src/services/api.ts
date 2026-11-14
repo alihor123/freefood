@@ -1,4 +1,5 @@
 import { getTelegramInitData } from "./helpers"
+import { getPlatform, getVkLaunchParams } from "./platform"
 import { registrationSchema, type RegistrationInfo } from "./authSchema"
 
 type ErrorCode =
@@ -23,10 +24,10 @@ export class ApiError extends Error {
   }
 }
 
-export class TelegramAuthRequiredError extends ApiError {
+export class PlatformAuthRequiredError extends ApiError {
   constructor() {
-    super("Вход доступен только через Telegram", 401)
-    this.name = "TelegramAuthRequiredError"
+    super("Вход доступен только через Telegram или VK", 401)
+    this.name = "PlatformAuthRequiredError"
   }
 }
 
@@ -122,6 +123,20 @@ export class Api {
   private static recovery: Promise<void> | null = null
   private static sessionVersion = 0
   private static deviceId: string | undefined
+  private static accessToken: string | undefined
+  private static refreshToken: string | undefined
+
+  // Сохраняет токены только в памяти текущей вкладки.
+  static async rememberTokens(response: Response) {
+    let result: { access_token?: string; refresh_token?: string } | null = null
+    try {
+      result = await response.clone().json()
+    } catch {
+      return
+    }
+    if (result?.access_token) Api.accessToken = result.access_token
+    if (result?.refresh_token) Api.refreshToken = result.refresh_token
+  }
 
   // Добавляет сообщения конкретного запроса к общим текстам ошибок.
   private static getErrorMessage(
@@ -171,6 +186,7 @@ export class Api {
     if (requestType === "json") {
       headers["Content-Type"] = "application/json"
     }
+    if (Api.accessToken) headers.Authorization = `Bearer ${Api.accessToken}`
 
     return headers
   }
@@ -180,27 +196,51 @@ export class Api {
     const response = await fetch("/api/auth/refresh", {
       method: "POST",
       credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: Api.refreshToken }),
       signal: createTimeoutSignal(slowRequestTimeout)
     })
     if (response.status === 401) return false
     if (!response.ok) {
       throw new ApiError(Api.getErrorMessage(response.status), response.status)
     }
+    await Api.rememberTokens(response)
     return true
   }
 
   // Закрывает интерфейс, когда продолжить работу с текущей сессией нельзя.
-  private static requireTelegramLogin(): never {
-    window.dispatchEvent(new Event("telegram-auth-required"))
-    throw new TelegramAuthRequiredError()
+  private static requirePlatformLogin(): never {
+    window.dispatchEvent(new Event("platform-auth-required"))
+    throw new PlatformAuthRequiredError()
   }
 
   // Начинает вход по подписанным данным Telegram и получает cookies сессии.
-  static async loginWithTelegram() {
+  static async loginWithPlatform() {
+    const platform = getPlatform()
+    if (platform === "vk") {
+      try {
+        const response = await Api.fetchPost("/api/auth/vk", { init_data: getVkLaunchParams() }, {}, false, false)
+        if (response.status === 202) {
+          const registration = registrationSchema.parse(await response.json())
+          window.dispatchEvent(new CustomEvent("registration-required", { detail: registration }))
+          throw new RegistrationRequiredError(registration)
+        }
+        await Api.rememberTokens(response)
+        Api.sessionVersion += 1
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) Api.requirePlatformLogin()
+        throw error
+      }
+      return
+    }
     const initData = getTelegramInitData()
-    if (!initData) return Api.loginAsTestUser()
+    if (!initData) {
+      if (platform !== "browser") Api.requirePlatformLogin()
+      return Api.loginAsTestUser()
+    }
     try {
       const response = await Api.fetchPost("/api/auth/telegram", { init_data: initData }, {}, false, false)
+      await Api.rememberTokens(response)
       if (response.status === 202) {
         const registration = registrationSchema.parse(await response.json())
         window.dispatchEvent(new CustomEvent("registration-required", { detail: registration }))
@@ -208,7 +248,7 @@ export class Api {
       }
       Api.sessionVersion += 1
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) Api.requireTelegramLogin()
+      if (error instanceof ApiError && error.status === 401) Api.requirePlatformLogin()
       throw error
     }
   }
@@ -216,10 +256,11 @@ export class Api {
   // Временный вход без Telegram, сервер отвечает 404, пока он выключен.
   private static async loginAsTestUser() {
     try {
-      await Api.fetchPost("/api/auth/test-login", {}, {}, false, false)
+      const response = await Api.fetchPost("/api/auth/test-login", {}, {}, false, false)
+      await Api.rememberTokens(response)
       Api.sessionVersion += 1
     } catch (error) {
-      if (error instanceof ApiError && error.status === 404) Api.requireTelegramLogin()
+      if (error instanceof ApiError && error.status === 404) Api.requirePlatformLogin()
       throw error
     }
   }
@@ -227,7 +268,7 @@ export class Api {
   // При отказе refresh повторяет Telegram-вход тем же способом, что при запуске.
   private static async recoverSession() {
     if (await Api.runRefresh()) Api.sessionVersion += 1
-    else await Api.loginWithTelegram()
+    else await Api.loginWithPlatform()
   }
 
   // Поздний 401 от предыдущего токена использует уже обновлённые cookies.
@@ -285,7 +326,7 @@ export class Api {
       if (withAuth && response.status === 401) {
         await Api.ensureSession(sessionVersion)
         response = await doFetch()
-        if (response.status === 401) Api.requireTelegramLogin()
+        if (response.status === 401) Api.requirePlatformLogin()
       }
     }
     catch (error) {

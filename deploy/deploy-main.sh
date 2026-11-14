@@ -7,11 +7,11 @@ web_root=/var/www/freefood
 request_file=/var/lib/freefood/deploy/request
 repo=git@github.com:alihor123/freefood.git
 build_dir="$app_root/releases/.building-$$"
-old_backend=$(readlink -f "$app_root/current")
 
 # Один деплой за раз; новые push остаются в очереди systemd.path.
 exec 9>/run/lock/freefood-deploy.lock
 flock 9
+old_backend=$(readlink -f "$app_root/current")
 rm -f "$request_file"
 
 # Ключ даёт серверу только чтение одного репозитория GitHub.
@@ -44,13 +44,45 @@ runuser -u freefood -- "$backend_release/backend/.venv/bin/python" --version
 # Сервису разрешена запись логов в /var/lib/freefood, а не в каталог релиза.
 ln -s /var/lib/freefood/logs "$backend_release/backend/logs"
 
+# Перед миграциями останавливаем запись и сохраняем целую SQLite через backup API.
+# Восстановление старого кода без старой схемы БД не является рабочим откатом.
+database=/var/lib/freefood/freefood.db
+database_backup="/var/lib/freefood/backups/before-$release_name.db"
+mkdir -p /var/lib/freefood/backups
+chmod 700 /var/lib/freefood/backups
+systemctl stop freefood-backend.service
+if ! "$backend_release/backend/.venv/bin/python" -c '
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(sys.argv[2]) as target:
+    source.backup(target)
+' "$database" "$database_backup"; then
+    systemctl start freefood-backend.service
+    exit 1
+fi
+if ! chmod 600 "$database_backup"; then
+    systemctl start freefood-backend.service
+    exit 1
+fi
+
+# Возвращает совместимую пару: старую БД и старую версию приложения.
+rollback_release() {
+    systemctl stop freefood-backend.service || true
+    "$backend_release/backend/.venv/bin/python" -c '
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(sys.argv[2]) as target:
+    source.backup(target)
+' "$database_backup" "$database"
+    ln -s "$old_backend" "$app_root/current.next"
+    mv -Tf "$app_root/current.next" "$app_root/current"
+    systemctl start freefood-backend.service
+}
+
 # Бэкенд сначала должен подняться с новыми миграциями и ответить на HTTP.
+trap 'rollback_release' ERR
 ln -s "$backend_release" "$app_root/current.next"
 mv -Tf "$app_root/current.next" "$app_root/current"
 if ! systemctl restart freefood-backend.service; then
-    ln -s "$old_backend" "$app_root/current.next"
-    mv -Tf "$app_root/current.next" "$app_root/current"
-    systemctl restart freefood-backend.service
+    rollback_release
     exit 1
 fi
 
@@ -63,13 +95,12 @@ for attempt in $(seq 1 30); do
     sleep 2
 done
 if [[ "$ready" != true ]]; then
-    ln -s "$old_backend" "$app_root/current.next"
-    mv -Tf "$app_root/current.next" "$app_root/current"
-    systemctl restart freefood-backend.service
+    rollback_release
     exit 1
 fi
 
 # Nginx читает dist по ссылке. Переключаем её лишь после проверки бэкенда.
 ln -s "$web_release" "$web_root/dist.next"
 mv -Tf "$web_root/dist.next" "$web_root/dist"
+trap - ERR
 echo "Deployed main at $commit"

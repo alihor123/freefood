@@ -1,0 +1,74 @@
+"""VK-бот: приветствие и обработка разрешения на сообщения."""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+
+from vkbottle import BotPolling, Keyboard, VKApps
+from vkbottle.bot import Bot, Message
+
+from app.config import settings
+
+logger = logging.getLogger(__name__)
+WELCOME = (
+    "👋 Добро пожаловать в Продукты Даром!\n"
+    "🛒 Находи скидки в магазине и получай уведомления о снижении цен."
+)
+
+
+def create_vk_bot() -> Bot:
+    """Создаёт бота и регистрирует обработчик приветствия."""
+    bot = Bot(token=settings.VK_BOT_TOKEN)
+    bot.polling = BotPolling(api=bot.api, group_id=settings.VK_GROUP_ID)
+
+    @bot.on.message(text=["Начать", "начать", "/start"])
+    async def welcome(message: Message):
+        keyboard = Keyboard(one_time=False, inline=False)
+        keyboard.add(
+            VKApps(
+                app_id=settings.VK_APP_ID,
+                owner_id=-settings.VK_GROUP_ID,
+                label="Открыть приложение",
+            )
+        )
+        await message.answer(WELCOME, keyboard=keyboard.get_json())
+
+    return bot
+
+
+async def _poll(bot: Bot) -> None:
+    """Запускает long poll и пишет ошибку без остановки FastAPI."""
+    try:
+        await bot.run_polling()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("VK-бот остановился из-за ошибки long poll")
+
+
+@asynccontextmanager
+async def vk_bot_lifespan() -> AsyncIterator[object | None]:
+    """Запускает long poll только при наличии основных настроек сообщества."""
+    if not all((settings.VK_BOT_TOKEN, settings.VK_GROUP_ID, settings.VK_APP_ID)):
+        yield None
+        return
+
+    try:
+        bot = create_vk_bot()
+    except Exception:
+        logger.exception("VK-бот не удалось создать")
+        yield None
+        return
+
+    task = asyncio.create_task(_poll(bot), name="vk-bot")
+    try:
+        yield bot.api
+    finally:
+        if not task.done():
+            task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        api = getattr(bot, "api", None)
+        if api is not None and hasattr(api, "http_client"):
+            await api.http_client.close()

@@ -19,11 +19,27 @@ class Settings(BaseSettings):
     # Секрет для подписи JWT.
     JWT_SECRET_KEY: str
     # Токен бота для проверки Telegram init data и отправки сообщений.
-    TELEGRAM_BOT_TOKEN: str
+    TELEGRAM_BOT_TOKEN: str = ""
     # HTTPS-адрес кнопки Mini App. Пустое значение отключает polling бота.
     TELEGRAM_MINI_APP_URL: HttpUrl | None = None
     # Прокси для бота, отправки уведомлений и загрузки аватарок Telegram.
     TELEGRAM_PROXY_URL: str = ""
+    # ID Mini App из кабинета VK. Ноль отключает вход VK.
+    VK_APP_ID: int = Field(default=0, ge=0)
+    # Защищённый ключ Mini App: проверяет подпись параметров запуска на сервере.
+    VK_APP_SECRET: str = ""
+    # Сервисный токен приложения для доступных ему методов VK API.
+    VK_SERVICE_TOKEN: str = ""
+    # Отдельный токен сообщества для VK-бота и сообщений о скидках.
+    VK_BOT_TOKEN: str = ""
+    # Положительный числовой ID сообщества, от имени которого пишет VK-бот.
+    VK_GROUP_ID: int = Field(default=0, ge=0)
+    # HTTPS-адрес общего фронтенда для запуска в VK и проверки Origin.
+    VK_MINI_APP_URL: HttpUrl | None = None
+    # Сколько секунд действуют подписанные параметры запуска VK.
+    VK_LAUNCH_PARAMS_TTL_SECONDS: int = Field(default=86_400, ge=1)
+    # Допустимое опережение часов VK относительно сервера в секундах.
+    VK_CLOCK_SKEW_SECONDS: int = Field(default=30, ge=0)
     # Срок действия access-токена в минутах.
     JWT_ACCESS_TTL_MINUTES: int = 10
     # Срок действия refresh-токена в днях.
@@ -79,12 +95,12 @@ class Settings(BaseSettings):
     # Пауза перед запросами к Магниту в секундах.
     MAGNIT_REQUEST_DELAY_SECONDS: float = 0.5
 
-    # Включает отправку уведомлений в Telegram.
+    # Включает отправку уведомлений через настроенных ботов Telegram и VK.
     NOTIFICATIONS_SEND_ENABLED: bool = True
     # Интервал проверки очереди уведомлений в секундах.
     NOTIFICATIONS_SEND_INTERVAL_SECONDS: int = 60
 
-    @field_validator("TELEGRAM_MINI_APP_URL", mode="before")
+    @field_validator("TELEGRAM_MINI_APP_URL", "VK_MINI_APP_URL", mode="before")
     @classmethod
     def parse_mini_app_url(cls, value: str | HttpUrl | None) -> HttpUrl | None:
         """Отключает бота при пустом URL и принимает HTTPS для Mini App."""
@@ -92,7 +108,7 @@ class Settings(BaseSettings):
             return None
         url = HttpUrl(value)
         if url.scheme != "https":
-            raise ValueError("Для Telegram Mini App нужен HTTPS")
+            raise ValueError("Для Mini App нужен HTTPS")
         return url
 
     @property

@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react"
-import { getTelegramBackButton } from "../services/helpers"
+import { getTelegramBackButton, sendVkBridgeCommand } from "../services/helpers"
+import { getPlatform } from "../services/platform"
 
 // Синхронизирует видимость и обработчик Telegram BackButton.
 export function useTelegramBackButton(isVisible: boolean, onBack: () => void) {
   const hasTelegramBackButton = Boolean(getTelegramBackButton())
+  const isVkMiniApp = getPlatform() === "vk"
 
   // Держим актуальный onBack в ref, чтобы кнопка не скрывалась при каждом рендере.
   const onBackRef = useRef(onBack)
@@ -14,6 +16,12 @@ export function useTelegramBackButton(isVisible: boolean, onBack: () => void) {
 
   // Показывает кнопку и снимает обработчик при скрытии.
   useEffect(function syncTelegramBackButton() {
+    if (isVkMiniApp) {
+      void sendVkBridgeCommand("VKWebAppSetSwipeSettings", { history: !isVisible })
+      return function releaseVkBackHandler() {
+        void sendVkBridgeCommand("VKWebAppSetSwipeSettings", { history: true })
+      }
+    }
     const backButton = getTelegramBackButton()
     if (!backButton) return
 
@@ -35,7 +43,7 @@ export function useTelegramBackButton(isVisible: boolean, onBack: () => void) {
       backButton.offClick(handleBack)
       backButton.hide()
     }
-  }, [hasTelegramBackButton, isVisible])
+  }, [hasTelegramBackButton, isVkMiniApp, isVisible])
 
-  return hasTelegramBackButton
+  return hasTelegramBackButton || isVkMiniApp
 }

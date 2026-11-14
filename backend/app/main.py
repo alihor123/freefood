@@ -25,6 +25,7 @@ from app.notifications.sender import send_pending_notifications
 from app.tasks.cleanup import cleanup_old_sessions
 from app.tracking.router import tracking_router
 from app.telegram_bot import telegram_bot_lifespan
+from app.vk_bot import vk_bot_lifespan
 
 
 logger = logging.getLogger(__name__)
@@ -80,12 +81,13 @@ async def lifespan(app: FastAPI):
                 max_instances=1,
                 coalesce=True,
             )
-        async with telegram_bot_lifespan() as bot:
-            if bot is not None and settings.NOTIFICATIONS_SEND_ENABLED:
+        async with telegram_bot_lifespan() as bot, vk_bot_lifespan() as vk_api:
+            if (bot is not None or vk_api is not None) and settings.NOTIFICATIONS_SEND_ENABLED:
                 scheduler.add_job(
                     send_pending_notifications,
                     "interval",
                     args=(bot,),
+                    kwargs={"vk_api": vk_api},
                     seconds=settings.NOTIFICATIONS_SEND_INTERVAL_SECONDS,
                     id="send_notifications",
                     max_instances=1,
@@ -126,12 +128,16 @@ async def check_cookie_origin(request: Request, call_next):
             or "refresh_token_cookie" in request.cookies
         )
     ):
-        app_url = settings.TELEGRAM_MINI_APP_URL
-        if app_url is None:
+        app_urls = (settings.TELEGRAM_MINI_APP_URL, settings.VK_MINI_APP_URL)
+        allowed_origins = set()
+        for app_url in app_urls:
+            if app_url is not None:
+                parsed = urlsplit(str(app_url))
+                allowed_origins.add(f"{parsed.scheme}://{parsed.netloc}")
+        if not allowed_origins:
             return JSONResponse({"detail": "Адрес приложения не настроен"}, status_code=503)
-        parsed = urlsplit(str(app_url))
-        allowed_origin = f"{parsed.scheme}://{parsed.netloc}"
-        if request.headers.get("origin") != allowed_origin:
+        # Origin принадлежит нашему фронтенду даже внутри фрейма VK или Telegram.
+        if request.headers.get("origin") not in allowed_origins:
             return JSONResponse({"detail": "Недопустимый источник запроса"}, status_code=403)
     return await call_next(request)
 

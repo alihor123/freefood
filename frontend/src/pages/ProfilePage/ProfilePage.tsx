@@ -42,7 +42,7 @@ export default function ProfilePage() {
         <div className={`${styles.card} ${styles.identity}`}>
           <Avatar key={avatarUrl} url={avatarUrl} initials={initials} />
           <div className={styles.identityText}>
-            <div className={styles.name}>{displayName || `Пользователь ${user.telegram_id}`}</div>
+            <div className={styles.name}>{displayName || `Пользователь ${user.external_id}`}</div>
             <div className={styles.username}>{user.username ? `@${user.username}` : "Имя пользователя не указано"}</div>
           </div>
         </div>
@@ -66,15 +66,15 @@ export default function ProfilePage() {
 
         <div className={`${styles.card} ${styles.settings}`}>
           <div>
-            <div className={styles.settingTitle}>Уведомления в Telegram</div>
+            <div className={styles.settingTitle}>Уведомления в {user.platform === "vk" ? "VK" : "Telegram"}</div>
             <div className={styles.description}>Сообщать о новых скидках</div>
           </div>
           <button
-            className={`${styles.switch} ${user.telegram_notifications_enabled ? styles.switchOn : ""}`}
+            className={`${styles.switch} ${user.notifications_enabled ? styles.switchOn : ""}`}
             type="button"
             role="switch"
-            aria-checked={user.telegram_notifications_enabled}
-            aria-label="Уведомления в Telegram"
+            aria-checked={user.notifications_enabled}
+            aria-label={`Уведомления в ${user.platform === "vk" ? "VK" : "Telegram"}`}
             disabled={savingNotifications}
             onClick={() => void toggleNotifications()}
           >

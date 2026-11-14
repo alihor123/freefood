@@ -7,6 +7,7 @@ import CloseIcon from "../../assets/icons/close.svg?react"
 import LocationIcon from "../../assets/icons/location.svg?react"
 import { Api } from "../../services/api"
 import { getTelegramInitData } from "../../services/helpers"
+import { getPlatform, getVkLaunchParams } from "../../services/platform"
 import { parseApiResponse } from "../../services/response"
 import { useAuth } from "../../contexts/AuthContext"
 import { useToast } from "../../contexts/ToastContext"
@@ -57,7 +58,8 @@ export default function RegisterPage() {
     const timer = window.setTimeout(async function fetchCities() {
       try {
         const response = await Api.fetchPost("/api/registration/cities", {
-          init_data: getTelegramInitData(), search: query.trim() || null, page: 1, page_size: 30
+          init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
+          platform: getPlatform() === "vk" ? "vk" : "telegram", search: query.trim() || null, page: 1, page_size: 30
         }, {}, false, false)
         const result = await parseApiResponse(response, cityPageSchema)
         if (cityRequest.current !== requestId) return
@@ -99,7 +101,8 @@ export default function RegisterPage() {
     setLoading(true)
     try {
       const response = await Api.fetchPost("/api/registration/cities", {
-        init_data: getTelegramInitData(), search: query.trim() || null, page: page + 1, page_size: 30
+        init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
+        platform: getPlatform() === "vk" ? "vk" : "telegram", search: query.trim() || null, page: page + 1, page_size: 30
       }, {}, false, false)
       const result = await parseApiResponse(response, cityPageSchema)
       if (cityRequest.current !== requestId || query.trim() !== requestedQuery) return
@@ -125,10 +128,12 @@ export default function RegisterPage() {
     if (!city || saving) return
     setSaving(true)
     try {
-      await Api.fetchPost("/api/auth/register", {
-        init_data: getTelegramInitData(), city_id: city.id,
+      const registrationResponse = await Api.fetchPost("/api/auth/register", {
+        init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
+        platform: getPlatform() === "vk" ? "vk" : "telegram", city_id: city.id,
         selected_location_ids: skip ? [] : Object.values(favorites).flat(), skip
       }, {}, false, false)
+      await Api.rememberTokens(registrationResponse)
       const response = await Api.fetchGet("/api/auth/me")
       const user = await parseApiResponse(response, authUserSchema)
       completeRegistration(user)

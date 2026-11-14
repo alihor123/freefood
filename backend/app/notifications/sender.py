@@ -162,6 +162,53 @@ async def send_message(
         raise TemporaryError(type(exc).__name__) from None
 
 
+def _vk_app_url(product_id: int | None, notification_id: int | None) -> str | None:
+    base_url = getattr(settings, "VK_MINI_APP_URL", None) or settings.TELEGRAM_MINI_APP_URL
+    if base_url is None:
+        return None
+    parts = urlsplit(str(base_url))
+    route = f"/products/{product_id}" if product_id is not None else "/notifications"
+    query = [("notification_id", str(notification_id))] if product_id is not None and notification_id is not None else []
+    fragment = f"/{route.lstrip('/')}"
+    if query:
+        fragment += "?" + urlencode(query)
+    return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), parts.query, fragment))
+
+
+async def send_vk_message(api, user_id: int, text: str, product_id: int | None = None, notification_id: int | None = None) -> None:
+    """Отправляет обычный текст в VK с кнопкой перехода в приложение."""
+    import json
+
+    app_hash = f"/{'products/' + str(product_id) if product_id is not None else 'notifications'}"
+    if product_id is not None and notification_id is not None:
+        app_hash += f"?notification_id={notification_id}"
+    keyboard = json.dumps({"inline": True, "buttons": [[{
+        "action": {
+            "type": "open_app",
+            "label": "Подробнее",
+            "app_id": settings.VK_APP_ID,
+            "owner_id": -settings.VK_GROUP_ID,
+            "hash": app_hash,
+        },
+        "color": "primary",
+    }]]}, ensure_ascii=False)
+    try:
+        await api.messages.send(user_id=user_id, random_id=notification_id or 0, message=text, keyboard=keyboard)
+    except Exception as exc:
+        error = getattr(exc, "error", None)
+        code = (
+            getattr(exc, "code", None)
+            or getattr(exc, "error_code", None)
+            or getattr(error, "error_code", None)
+            or getattr(error, "code", None)
+        )
+        if code in {5, 7, 9, 15, 18, 30, 103, 900, 901}:
+            raise PermanentError(f"VK API error {code}") from None
+        if code in {6, 10} or getattr(exc, "status", None) == 429:
+            raise TemporaryError("VK ограничил частоту отправки", 60) from None
+        raise TemporaryError(type(exc).__name__) from None
+
+
 def _skip_reason(
     notification: Notification, rule: TrackingRule | None, product: Product | None
 ) -> str | None:
@@ -272,6 +319,7 @@ class ReadyNotification:
     notification: Notification
     claim: datetime
     telegram_id: int
+    platform: str
     # Название категории, если событие создано правилом категории.
     category_name: str | None
     offers: list[dict] | None
@@ -303,8 +351,9 @@ async def _claim_group(scope, now: datetime, claim: datetime):
             await db.execute(
                 select(
                     Notification,
-                    User.telegram_id,
-                    User.telegram_notifications_enabled,
+                    User.external_id,
+                    User.notifications_enabled,
+                    User.platform,
                     User.city_id,
                     User.onboarding_completed,
                     TrackingRule,
@@ -331,6 +380,7 @@ async def _check_notification(
         notification,
         telegram_id,
         notifications_enabled,
+        platform,
         city_id,
         onboarding_completed,
         rule,
@@ -379,7 +429,7 @@ async def _check_notification(
         current_user = (
             await db.execute(
                 select(
-                    User.telegram_notifications_enabled,
+                    User.notifications_enabled,
                     User.city_id,
                     User.onboarding_completed,
                 ).where(User.id == notification.user_id)
@@ -401,38 +451,37 @@ async def _check_notification(
         notification=notification,
         claim=claim,
         telegram_id=telegram_id,
+        platform=platform,
         category_name=category_name,
         offers=offers,
     )
 
 
 async def _send_group(
-    bot: Bot, group: list[ReadyNotification], stats: Counter
+    bot: Bot | None, group: list[ReadyNotification], stats: Counter, vk_api=None
 ) -> None:
     """Отправляет одно сообщение и ставит общий итог всем его событиям."""
     first = group[0]
     if first.category_name is not None:
-        text = format_category_message(first.category_name)
+        text = f"🔥 Скидки в категории {first.category_name}\n\nОткройте приложение, чтобы посмотреть подробности" if first.platform == "vk" else format_category_message(first.category_name)
     else:
-        text = format_message(first.notification)
+        text = f"🔥 Скидка {_percent_label(first.notification.discount_percent)}%\n{first.notification.product_name}\n\nОткройте приложение, чтобы посмотреть подробности" if first.platform == "vk" else format_message(first.notification)
     ids = ", ".join(str(item.notification.id) for item in group)
     attempt_at = None
     try:
-        await send_message(
-            bot,
-            first.telegram_id,
-            text,
-            product_id=(
-                first.notification.product_id
-                if first.category_name is None
-                else None
-            ),
-            notification_id=(
-                first.notification.id
-                if first.category_name is None
-                else None
-            ),
-        )
+        sender = send_vk_message if first.platform == "vk" else send_message
+        if first.platform == "vk":
+            await sender(
+                vk_api, first.telegram_id, text,
+                product_id=first.notification.product_id if first.category_name is None else None,
+                notification_id=first.notification.id,
+            )
+        else:
+            await sender(
+                bot, first.telegram_id, text,
+                product_id=first.notification.product_id if first.category_name is None else None,
+                notification_id=first.notification.id if first.category_name is None else None,
+            )
     except PermanentError as exc:
         logger.warning("Уведомление %s не доставлено: %s", ids, exc)
         status = "failed"
@@ -462,26 +511,31 @@ async def _send_group(
     stats["postponed" if status == "pending" else status] += len(group)
 
 
-async def send_pending_notifications(bot: Bot) -> None:
+async def send_pending_notifications(bot: Bot | None = None, vk_api=None) -> None:
     """Отправляет готовые события, захватывая каждую категорию целиком."""
     now = utc_now()
     async with AsyncSessionLocal() as db:
-        candidates = (
-            await db.execute(
-                select(
+        candidate_query = (
+            select(
                     Notification.id,
                     Notification.user_id,
                     Notification.rule_id,
                     Notification.store_name,
                     Notification.city_id,
                     TrackingRule.category_id,
+                    User.platform,
                 )
                 .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
+                .join(User, User.id == Notification.user_id)
                 .where(_ready_at(now))
                 .order_by(Notification.next_attempt_at, Notification.id)
                 .limit(BATCH_SIZE)
             )
-        ).all()
+        if vk_api is None:
+            candidate_query = candidate_query.where(User.platform != "vk")
+        if bot is None:
+            candidate_query = candidate_query.where(User.platform != "telegram")
+        candidates = (await db.execute(candidate_query)).all()
     if not candidates:
         return
 
@@ -494,10 +548,11 @@ async def send_pending_notifications(bot: Bot) -> None:
         store_name,
         city_id,
         category_id,
+        platform,
     ) in candidates:
         scope = Notification.id == notification_id
         if category_id is not None:
-            key = (user_id, rule_id, store_name, city_id)
+            key = (platform, user_id, rule_id, store_name, city_id)
             if key in seen_categories:
                 continue
             seen_categories.add(key)
@@ -514,7 +569,7 @@ async def send_pending_notifications(bot: Bot) -> None:
             if item is not None:
                 group.append(item)
         if group:
-            await _send_group(bot, group, stats)
+            await _send_group(bot, group, stats, vk_api)
             await asyncio.sleep(SEND_DELAY_SECONDS)
 
     logger.info(

@@ -10,17 +10,25 @@ export const registrationSchema = z.object({
 
 export const authUserSchema = z.object({
   id: z.number(),
-  telegram_id: z.number(),
+  platform: z.enum(["telegram", "vk"]).default("telegram"),
+  vk_group_id: z.number().nullish(),
+  external_id: z.number().optional(),
+  telegram_id: z.number().nullish(),
   username: z.string().nullable(),
   first_name: z.string(),
   last_name: z.string().nullable(),
   has_avatar: z.boolean().default(false),
-  telegram_notifications_enabled: z.boolean().default(true),
+  notifications_enabled: z.boolean().optional(),
+  telegram_notifications_enabled: z.boolean().nullish(),
   onboarding_completed: z.boolean(),
   favorite_locations_limit: z.number(),
   city: citySchema.optional(),
   created_at: z.string()
-})
+}).transform((user) => ({
+  ...user,
+  external_id: user.external_id ?? user.telegram_id ?? user.id,
+  notifications_enabled: user.notifications_enabled ?? user.telegram_notifications_enabled ?? true
+}))
 
 export type AuthUser = z.infer<typeof authUserSchema>
 export type City = z.infer<typeof citySchema>

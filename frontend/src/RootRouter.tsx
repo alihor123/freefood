@@ -35,7 +35,7 @@ function AuthGate() {
     const message = status === "reconnecting"
       ? "Ждём восстановления соединения…"
       : status === "telegram-required"
-        ? "Вход доступен только через Telegram"
+        ? "Вход доступен только через Telegram или VK"
         : status === "error"
         ? error ?? "Не удалось проверить авторизацию"
         : undefined

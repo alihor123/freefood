@@ -246,7 +246,7 @@ def test_product_migration_preserves_auth_rows_created_at_auth_only_revision(
     with closing(sqlite3.connect(database_path)) as db:
         assert (
             db.execute(
-                "SELECT id, telegram_id, username, first_name, last_name, created_at FROM users WHERE id = 1"
+                "SELECT id, external_id, username, first_name, last_name, created_at FROM users WHERE id = 1"
             ).fetchone()
             == user_before
         )
@@ -285,7 +285,7 @@ def test_database_constraints_protect_targets_scope_and_notification_history(
             (other_store_id, "cat-2", "Другая категория"),
         )
         db.execute(
-            "INSERT INTO users (id, telegram_id, first_name, created_at) "
+            "INSERT INTO users (id, external_id, first_name, created_at) "
             "VALUES (1, 123456789, 'Тестовый пользователь', ?)",
             (timestamp,),
         )
@@ -554,6 +554,9 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                     "offers",
                     "claimed_at",
                     "telegram_notifications_enabled",
+                    "external_id",
+                    "platform",
+                    "notifications_enabled",
                     "avatar_bytes",
                     "avatar_content_type",
                     "avatar_source_hash",

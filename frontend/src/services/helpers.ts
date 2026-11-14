@@ -1,4 +1,6 @@
 import copy from "copy-to-clipboard"
+import bridge from "@vkontakte/vk-bridge"
+import { getPlatform, getTelegramLaunchData } from "./platform"
 
 export type TelegramDevice = "ios" | "android" | "desktop" | "unknown"
 export type HapticImpact = "light" | "medium" | "heavy" | "rigid" | "soft"
@@ -26,6 +28,7 @@ type TelegramWebApp = {
     url: string
     file_name: string
   }, callback?: (accepted: boolean) => void) => void
+  openLink?: (url: string) => void
 }
 
 declare global {
@@ -50,7 +53,7 @@ export function getLaunchSource() {
 
 // Возвращает данные авторизации Telegram или тестовое значение браузера.
 export function getTelegramInitData(): string | undefined {
-  const genuineInitData = webApp()?.initData || window.telegramLaunchInitData
+  const genuineInitData = getTelegramLaunchData()
   if (genuineInitData) return genuineInitData
   if (browserTestMode) return import.meta.env.VITE_TEST_INIT_DATA || undefined
   return undefined
@@ -95,16 +98,28 @@ export function onDesktopEnterSubmit(event: EnterSubmitEvent, onSubmit: () => vo
 
 // Запускает тактильный отклик выбранной интенсивности.
 export function hapticImpact(style: HapticImpact = "light") {
+  if (getPlatform() === "vk") {
+    void sendVkBridgeCommand("VKWebAppTapticImpactOccurred", { style })
+    return
+  }
   if (isTelegramWebApp()) webApp()?.HapticFeedback?.impactOccurred?.(style)
 }
 
 // Запускает тактильный отклик для результата действия.
 export function hapticNotification(type: HapticNotification) {
+  if (getPlatform() === "vk") {
+    void sendVkBridgeCommand("VKWebAppTapticNotificationOccurred", { type })
+    return
+  }
   if (isTelegramWebApp()) webApp()?.HapticFeedback?.notificationOccurred?.(type)
 }
 
 // Уведомляет Telegram об изменении выбранного элемента.
 export function hapticSelection() {
+  if (getPlatform() === "vk") {
+    void sendVkBridgeCommand("VKWebAppTapticSelectionChanged")
+    return
+  }
   if (isTelegramWebApp()) webApp()?.HapticFeedback?.selectionChanged?.()
 }
 
@@ -157,6 +172,51 @@ export function downloadFile(url: string, fileName: string) {
 // Сообщает Telegram, что интерфейс приложения готов.
 export function telegramWebAppReady() {
   webApp()?.ready?.()
+}
+
+// Отправляет команду VK Bridge и преобразует отказ SDK в false.
+export async function sendVkBridgeCommand(method: string, params: Record<string, unknown> = {}) {
+  try {
+    await (bridge.send as (command: string, options: Record<string, unknown>) => Promise<unknown>)(method, params)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Сообщает VK Mini Apps о готовности интерфейса.
+export async function vkWebAppReady() {
+  if (getPlatform() === "vk") await sendVkBridgeCommand("VKWebAppInit")
+}
+
+// Спрашивает разрешение VK на сообщения только после явного включения уведомлений.
+export async function requestVkMessagesPermission(groupId: number | null | undefined): Promise<boolean> {
+  if (getPlatform() !== "vk") return true
+  if (!groupId) return false
+  try {
+    const result = await bridge.send("VKWebAppAllowMessagesFromGroup", { group_id: groupId })
+    return result.result === true
+  } catch {
+    return false
+  }
+}
+
+// Открывает внешнюю ссылку через активную Mini App платформу.
+export async function openPlatformLink(url: string) {
+  if (getPlatform() === "vk") {
+    if (!await sendVkBridgeCommand("VKWebAppOpenLink", { link: url })) window.open(url, "_blank", "noopener")
+    return
+  }
+  if (isTelegramWebApp()) {
+    webApp()?.openLink?.(url)
+    return
+  }
+  window.open(url, "_blank", "noopener")
+}
+
+// Закрывает VK Mini App, если текущий экран должен выйти из приложения.
+export async function closePlatformApp() {
+  if (getPlatform() === "vk") await sendVkBridgeCommand("VKWebAppClose", { status: "success" })
 }
 
 // Даёт скрипту Telegram время загрузиться до вызова ready().

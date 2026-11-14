@@ -4,6 +4,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -11,14 +12,14 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, synonym
 
 from app.cities.models import City, KHANTY_CITY_ID
 from app.database import Base, UTCDateTime, utc_now
 
 
 class User(Base):
-    """Пользователь, найденный по Telegram ID из подписанных initData."""
+    """Пользователь, найденный по внешнему ID платформы из подписанных данных."""
 
     __tablename__ = "users"
 
@@ -30,11 +31,14 @@ class User(Base):
         index=True,
     )
     city: Mapped[City] = relationship(lazy="selectin")
-    telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    platform: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="telegram", server_default=text("'telegram'")
+    )
+    external_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     username: Mapped[str | None] = mapped_column(String(64))
     first_name: Mapped[str] = mapped_column(String(128))
     last_name: Mapped[str | None] = mapped_column(String(128))
-    telegram_notifications_enabled: Mapped[bool] = mapped_column(
+    notifications_enabled: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true()
     )
     onboarding_completed: Mapped[bool] = mapped_column(
@@ -44,6 +48,12 @@ class User(Base):
     avatar_content_type: Mapped[str | None] = mapped_column(String(32))
     avatar_source_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+    __table_args__ = (
+        Index("uq_users_platform_external_id", "platform", "external_id", unique=True),
+    )
+    telegram_id = synonym("external_id")
+    telegram_notifications_enabled = synonym("notifications_enabled")
 
     @property
     def has_avatar(self) -> bool:

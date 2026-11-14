@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 import { useToast } from "./ToastContext"
-import { Api, ApiError, RegistrationRequiredError, TelegramAuthRequiredError, subscribeApiUnavailable } from "../services/api"
+import { Api, ApiError, RegistrationRequiredError, PlatformAuthRequiredError, subscribeApiUnavailable } from "../services/api"
 import { getTelegramInitData, waitForTelegram } from "../services/helpers"
+import { getPlatform } from "../services/platform"
+import { requestVkMessagesPermission } from "../services/helpers"
 import { parseApiResponse } from "../services/response"
 import { authUserSchema, type AuthUser, type RegistrationInfo } from "../services/authSchema"
 
@@ -31,8 +33,8 @@ let launchValidated = false
 // Проверяет initData при каждом запуске, даже если браузер сохранил cookie.
 async function getSessionUser(): Promise<AuthUser> {
   if (!launchValidated) {
-    if (!getTelegramInitData()) await waitForTelegram()
-    await Api.loginWithTelegram()
+    if (getPlatform() === "telegram" && !getTelegramInitData()) await waitForTelegram()
+    await Api.loginWithPlatform()
   }
   const response = await Api.fetchGet("/api/auth/me")
   const user = await parseApiResponse(response, authUserSchema)
@@ -63,7 +65,7 @@ async function loadAuthRequest(): Promise<AuthState> {
     if (error instanceof RegistrationRequiredError) {
       return { status: "registration", user: null, error: null, registration: error.registration }
     }
-    if (error instanceof TelegramAuthRequiredError) {
+    if (error instanceof PlatformAuthRequiredError) {
       return { status: "telegram-required", user: null, error: error.message, registration: null }
     }
     const interrupted = error instanceof DOMException && error.name === "AbortError"
@@ -165,17 +167,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     notificationsRequest.current = true
     setSavingNotifications(true)
-    const enabled = !user.telegram_notifications_enabled
-    updateUser({ ...user, telegram_notifications_enabled: enabled })
+    const enabled = !user.notifications_enabled
+    updateUser({ ...user, notifications_enabled: enabled })
 
     try {
-      const response = await Api.fetchPatch("/api/auth/me", { telegram_notifications_enabled: enabled })
+      if (enabled && user.platform === "vk" && !await requestVkMessagesPermission(user.vk_group_id)) {
+        updateUser(user)
+        showToast({ type: "error", message: "Разрешите сообщения сообщества VK, чтобы включить уведомления" })
+        return
+      }
+      const response = await Api.fetchPatch("/api/auth/me", { notifications_enabled: enabled })
       const updatedUser = await parseApiResponse(response, authUserSchema)
       if (stateRef.current.user?.id === user.id) updateUser(updatedUser)
     } catch {
       const current = stateRef.current.user
       if (current?.id === user.id) {
-        updateUser({ ...current, telegram_notifications_enabled: user.telegram_notifications_enabled })
+        updateUser({ ...current, notifications_enabled: user.notifications_enabled })
       }
       showToast({ type: "error", message: "Не удалось сохранить настройку" })
     } finally {
@@ -214,12 +221,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(function initializeAuth() {
     void runAuth()
     // Блокирует весь интерфейс после отказа повторного Telegram-входа.
-    function handleTelegramAuthRequired() {
+    function handlePlatformAuthRequired() {
       launchValidated = false
       const next: AuthState = {
         status: "telegram-required",
         user: null,
-        error: "Вход доступен только через Telegram",
+        error: "Вход доступен только через Telegram или VK",
         registration: null
       }
       stateRef.current = next
@@ -233,7 +240,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setState(next)
     }
     window.addEventListener("registration-required", handleRegistrationRequired)
-    window.addEventListener("telegram-auth-required", handleTelegramAuthRequired)
+    window.addEventListener("platform-auth-required", handlePlatformAuthRequired)
     // Не ждёт очередного таймера, когда сеть или окно снова доступны.
     function checkAfterReconnect() {
       if (document.visibilityState === "hidden") return
@@ -252,7 +259,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Снимает подписку и инвалидирует незавершённую проверку сессии.
     return function cleanAuthCheck() {
       unsubscribe()
-      window.removeEventListener("telegram-auth-required", handleTelegramAuthRequired)
+      window.removeEventListener("platform-auth-required", handlePlatformAuthRequired)
       window.removeEventListener("registration-required", handleRegistrationRequired)
       window.removeEventListener("online", checkAfterReconnect)
       document.removeEventListener("visibilitychange", checkAfterReconnect)

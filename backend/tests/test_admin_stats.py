@@ -1,0 +1,172 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from app.admin_stats import send_stats, send_users
+from app.auth.models import AuthSession, User
+from app.config import settings
+from app.database import AsyncSessionLocal
+from app.vk_bot import vk_bot_lifespan
+
+
+class FakeMessage:
+    def __init__(self, user_id: int):
+        self.from_user = SimpleNamespace(id=user_id)
+        self.answers: list[str] = []
+
+    async def answer(self, text: str):
+        self.answers.append(text)
+
+
+async def _add_account(
+    *,
+    platform: str,
+    external_id: int,
+    first_name: str,
+    last_name: str | None,
+    username: str | None,
+    created_at: datetime,
+    last_login: datetime | None,
+) -> None:
+    async with AsyncSessionLocal() as db:
+        user = User(
+            platform=platform,
+            external_id=external_id,
+            first_name=first_name,
+            last_name=last_name,
+            username=username,
+            created_at=created_at,
+        )
+        db.add(user)
+        await db.flush()
+        if last_login is not None:
+            db.add(
+                AuthSession(
+                    id=f"session-{platform}-{external_id}",
+                    user_id=user.id,
+                    device_id=f"device-{platform}-{external_id}",
+                    refresh_token_hash=f"hash-{platform}-{external_id}",
+                    created_at=last_login,
+                    expires_at=last_login
+                    + timedelta(days=settings.JWT_REFRESH_TTL_DAYS),
+                )
+            )
+        await db.commit()
+
+
+@pytest.fixture
+def stats_accounts(client):
+    now = datetime.now(timezone.utc)
+    created = now - timedelta(days=30)
+    client.portal.call(
+        lambda: _add_account(
+            platform="telegram",
+            external_id=101,
+            first_name="Алексей",
+            last_name="Петров",
+            username="alex",
+            created_at=created,
+            last_login=now - timedelta(minutes=10),
+        )
+    )
+    client.portal.call(
+        lambda: _add_account(
+            platform="telegram",
+            external_id=102,
+            first_name="Мария",
+            last_name=None,
+            username=None,
+            created_at=created,
+            last_login=now - timedelta(days=3),
+        )
+    )
+    client.portal.call(
+        lambda: _add_account(
+            platform="telegram",
+            external_id=103,
+            first_name="Давид",
+            last_name=None,
+            username="old_user",
+            created_at=created,
+            last_login=now - timedelta(days=8),
+        )
+    )
+    client.portal.call(
+        lambda: _add_account(
+            platform="vk",
+            external_id=201,
+            first_name="Ирина",
+            last_name="Сидорова",
+            username="irina_vk",
+            created_at=created,
+            last_login=now - timedelta(minutes=20),
+        )
+    )
+    client.portal.call(
+        lambda: _add_account(
+            platform="vk",
+            external_id=202,
+            first_name="Олег",
+            last_name=None,
+            username=None,
+            created_at=created,
+            last_login=now - timedelta(days=8),
+        )
+    )
+
+
+def test_users_lists_platform_sections_and_account_details(client, stats_accounts):
+    message = FakeMessage(1745772441)
+
+    client.portal.call(send_users, message)
+
+    text = "\n".join(message.answers)
+    assert text.index("Telegram:") < text.index("VK:")
+    assert "Алексей Петров\n@alex\nID: 101" in text
+    assert "Ирина Сидорова\n@irina_vk\nID: 201" in text
+    assert "Мария\nнет тега\nID: 102" in text
+    assert "Регистрация:" in text
+    assert "Последний вход:" in text
+    assert "Пользователей: 5" in text
+    assert "Обновляли вход сегодня: 2" in text
+    assert "Обновляли вход за 7 дней: 3" in text
+
+
+def test_stats_counts_platform_and_activity_without_names(client, stats_accounts):
+    message = FakeMessage(1745772441)
+
+    client.portal.call(send_stats, message)
+
+    result = "\n".join(message.answers)
+    assert "Пользователей: 5" in result
+    assert "Активны сегодня: 2" in result
+    assert "Активны за 7 дней: 3" in result
+    assert "Всего: Telegram 3, VK 2, 5" in result
+    assert "Сегодня: Telegram 1, VK 1, 2" in result
+    assert "За 7 дней: Telegram 2, VK 1, 3" in result
+    assert "Алексей" not in result
+    assert "irina_vk" not in result
+
+
+@pytest.mark.parametrize("handler", [send_users, send_stats])
+def test_admin_commands_ignore_non_admin(client, handler):
+    message = FakeMessage(123)
+
+    client.portal.call(handler, message)
+
+    assert message.answers == []
+
+
+def test_vk_lifespan_yields_none_without_credentials(monkeypatch):
+    monkeypatch.setattr(settings, "VK_BOT_TOKEN", "")
+    monkeypatch.setattr(settings, "VK_GROUP_ID", 0)
+    monkeypatch.setattr(settings, "VK_APP_ID", 0)
+
+    async def run():
+        async with vk_bot_lifespan() as api:
+            assert api is None
+
+    import asyncio
+
+    asyncio.run(run())

@@ -25,6 +25,7 @@ from app.auth.schemas import (
 from app.cities.models import City
 from app.cities.service import city_has_locations, default_city
 from app.auth.telegram import verify_telegram_init_data
+from app.auth.vk import verify_vk_init_data
 from app.auth.tokens import create_session_token_pair, security
 from app.config import settings
 from app.database import utc_now
@@ -35,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 
 MAX_AVATAR_BYTES = 4 * 1024 * 1024
+VK_API_VERSION = "5.199"
 AVATAR_SIGNATURES = {
     "image/jpeg": lambda data: data.startswith(b"\xff\xd8\xff"),
     "image/png": lambda data: data.startswith(b"\x89PNG\r\n\x1a\n"),
@@ -70,6 +72,57 @@ def _safe_telegram_photo_url(photo_url: str | None) -> bool:
             or re.fullmatch(r"cdn\d+\.cdn-telegram\.org", host)
         )
     )
+
+
+def _safe_vk_photo_url(photo_url: str | None) -> bool:
+    if not photo_url:
+        return False
+    try:
+        parsed = urlsplit(photo_url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        port = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and port in (None, 443)
+        and parsed.username is None
+        and parsed.password is None
+        and (host == "userapi.com" or host.endswith(".userapi.com") or host == "vk.com" or host.endswith(".vk.com"))
+    )
+
+
+async def _fetch_vk_avatar(
+    photo_url: str | None, transport: httpx.AsyncBaseTransport | None = None
+) -> tuple[bytes, str] | None:
+    """Загружает аватар VK только с CDN и без Telegram-прокси."""
+    if not photo_url:
+        return None
+    try:
+        async with asyncio.timeout(6), httpx.AsyncClient(timeout=5, transport=transport) as client:
+            for _ in range(3):
+                if not _safe_vk_photo_url(photo_url):
+                    return None
+                async with client.stream("GET", photo_url) as response:
+                    if response.is_redirect and (location := response.headers.get("location")):
+                        photo_url = urljoin(photo_url, location)
+                        continue
+                    if response.status_code != 200:
+                        return None
+                    content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                    validator = AVATAR_SIGNATURES.get(content_type)
+                    if validator is None:
+                        return None
+                    content = bytearray()
+                    async for chunk in response.aiter_bytes():
+                        content.extend(chunk)
+                        if len(content) > MAX_AVATAR_BYTES:
+                            return None
+                    image = bytes(content)
+                    return (image, content_type) if validator(image) else None
+    except (httpx.HTTPError, OSError, TimeoutError):
+        logger.info("Не удалось получить аватар VK")
+    return None
 
 
 def _is_svg_avatar(content: bytes) -> bool:
@@ -143,6 +196,46 @@ async def _fetch_telegram_avatar(
     return None
 
 
+async def _fetch_vk_profile(
+    external_id: int, transport: httpx.AsyncBaseTransport | None = None
+) -> dict[str, str | None] | None:
+    """Получает публичные поля профиля VK с серверным токеном."""
+    token = settings.VK_SERVICE_TOKEN or settings.VK_BOT_TOKEN
+    if not token:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=5, transport=transport) as client:
+            response = await client.get(
+                "https://api.vk.com/method/users.get",
+                params={
+                    "user_ids": external_id,
+                    "fields": "photo_200,domain",
+                    "access_token": token,
+                    "v": VK_API_VERSION,
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+        rows = body.get("response")
+        if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+            return None
+        profile = rows[0]
+        first_name = profile.get("first_name")
+        if not isinstance(first_name, str) or not first_name.strip():
+            return None
+        last_name = profile.get("last_name")
+        photo = profile.get("photo_200")
+        return {
+            "first_name": first_name,
+            "last_name": last_name if isinstance(last_name, str) else None,
+            "username": profile.get("domain") if isinstance(profile.get("domain"), str) else None,
+            "photo_url": photo if isinstance(photo, str) else None,
+        }
+    except (httpx.HTTPError, ValueError, TypeError):
+        logger.info("Не удалось получить профиль VK для %s", external_id)
+        return None
+
+
 async def get_active_session(
     payload: TokenPayload,
     db: AsyncSession,
@@ -185,7 +278,9 @@ async def login_with_telegram(
     user_fields = {key: value for key, value in identity.items() if key != "photo_url"}
 
     user = await db.scalar(
-        select(User).where(User.telegram_id == identity["telegram_id"])
+        select(User).where(
+            User.platform == "telegram", User.external_id == identity["telegram_id"]
+        )
     )
     if user is None or not user.onboarding_completed:
         city = user.city if user else None
@@ -217,6 +312,48 @@ async def login_with_telegram(
     return await create_or_update_session(user, device_id, db)
 
 
+async def login_with_vk(
+    init_data: str,
+    device_id: str,
+    db: AsyncSession,
+) -> AccessRefreshDTO | NeedsRegistrationDTO:
+    """Проверяет запуск VK и создаёт сессию существующего профиля."""
+    identity = verify_vk_init_data(init_data)
+    if identity is None:
+        raise HTTPException(status_code=401, detail="Данные VK недействительны")
+    user = await db.scalar(
+        select(User).where(
+            User.platform == "vk", User.external_id == identity["external_id"]
+        )
+    )
+    if user is None or not user.onboarding_completed:
+        return NeedsRegistrationDTO(
+            city=user.city if user else None,
+            limit=settings.FAVORITE_LOCATIONS_LIMIT_PER_STORE,
+        )
+    profile = await _fetch_vk_profile(identity["external_id"])
+    if profile is None:
+        return await create_or_update_session(user, device_id, db)
+    user.username = profile.get("username") or user.username
+    user.first_name = profile.get("first_name") or f"VK{user.external_id}"
+    user.last_name = profile.get("last_name")
+    photo_url = profile.get("photo_url")
+    source_hash = hashlib.sha256(photo_url.encode("utf-8")).hexdigest() if photo_url else None
+    has_avatar_bytes = bool(await db.scalar(
+        select(User.avatar_bytes.is_not(None)).where(User.id == user.id)
+    ))
+    if source_hash != user.avatar_source_hash or (source_hash and not has_avatar_bytes):
+        avatar = await _fetch_vk_avatar(photo_url)
+        if avatar is None:
+            user.avatar_bytes = None
+            user.avatar_content_type = None
+            user.avatar_source_hash = None
+        else:
+            user.avatar_bytes, user.avatar_content_type = avatar
+            user.avatar_source_hash = source_hash
+    return await create_or_update_session(user, device_id, db)
+
+
 # Telegram не выдаёт ID 0, поэтому тестовый пользователь не совпадёт с настоящим.
 TEST_USER_TELEGRAM_ID = 0
 
@@ -224,13 +361,14 @@ TEST_USER_TELEGRAM_ID = 0
 async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
     """Создаёт сессию общего тестового пользователя для входа без Telegram."""
     user = await db.scalar(
-        select(User).where(User.telegram_id == TEST_USER_TELEGRAM_ID)
+        select(User).where(User.platform == "telegram", User.external_id == TEST_USER_TELEGRAM_ID)
     )
     is_new_user = user is None
     if user is None:
         user = User(
             city=await default_city(db),
-            telegram_id=TEST_USER_TELEGRAM_ID,
+            platform="telegram",
+            external_id=TEST_USER_TELEGRAM_ID,
             first_name="Тестовый",
             last_name="пользователь",
             telegram_notifications_enabled=False,
@@ -243,7 +381,7 @@ async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
             await db.rollback()
             # Другой первый вход мог успеть создать эту запись.
             user = await db.scalar(
-                select(User).where(User.telegram_id == TEST_USER_TELEGRAM_ID)
+                select(User).where(User.platform == "telegram", User.external_id == TEST_USER_TELEGRAM_ID)
             )
             if user is None:
                 raise
@@ -261,9 +399,21 @@ async def complete_registration(
     db: AsyncSession,
 ) -> AccessRefreshDTO:
     """Создаёт или завершает профиль после повторной проверки Telegram."""
-    identity = verify_telegram_init_data(body.init_data)
+    if body.platform == "vk":
+        identity = verify_vk_init_data(body.init_data)
+        if identity is not None:
+            identity = {
+                **identity,
+                **(await _fetch_vk_profile(identity["external_id"]) or {}),
+                "platform": "vk",
+            }
+    else:
+        identity = verify_telegram_init_data(body.init_data)
+        if identity is not None:
+            identity = {**identity, "platform": "telegram", "external_id": identity["telegram_id"]}
     if identity is None:
-        raise HTTPException(status_code=401, detail="Данные Telegram недействительны")
+        provider = "VK" if body.platform == "vk" else "Telegram"
+        raise HTTPException(status_code=401, detail=f"Данные {provider} недействительны")
 
     city = await db.scalar(
         select(City).where(City.id == body.city_id, city_has_locations())
@@ -271,15 +421,17 @@ async def complete_registration(
     if city is None:
         raise HTTPException(status_code=404, detail="Город недоступен")
 
-    user = await db.scalar(
-        select(User).where(User.telegram_id == identity["telegram_id"])
-    )
+    user = await db.scalar(select(User).where(
+        User.platform == identity["platform"], User.external_id == identity["external_id"]
+    ))
     if user is not None and user.onboarding_completed:
         # Повтор запроса после потерянного ответа не меняет выбор пользователя.
         return await create_or_update_session(user, device_id, db)
 
     photo_url = identity.get("photo_url")
-    user_fields = {key: value for key, value in identity.items() if key != "photo_url"}
+    user_fields = {key: value for key, value in identity.items() if key not in {"photo_url", "telegram_id"}}
+    if body.platform == "vk":
+        user_fields["notifications_enabled"] = False
     source_hash = (
         hashlib.sha256(photo_url.encode("utf-8")).hexdigest() if photo_url else None
     )
@@ -292,7 +444,14 @@ async def complete_registration(
             select(User.avatar_bytes.is_not(None)).where(User.id == user.id)
         )
     )
-    avatar = None if avatar_is_unchanged else await _fetch_telegram_avatar(photo_url)
+    if not avatar_is_unchanged:
+        avatar = (
+            await _fetch_vk_avatar(photo_url)
+            if body.platform == "vk"
+            else await _fetch_telegram_avatar(photo_url)
+        )
+    else:
+        avatar = None
     previous_city_id = user.city_id if user else None
     if user is None:
         user = User(city=city, **user_fields)
@@ -302,7 +461,7 @@ async def complete_registration(
         except IntegrityError:
             await db.rollback()
             user = await db.scalar(
-                select(User).where(User.telegram_id == identity["telegram_id"])
+                select(User).where(User.platform == identity["platform"], User.external_id == identity["external_id"])
             )
             if user is None:
                 raise
