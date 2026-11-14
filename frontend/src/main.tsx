@@ -4,15 +4,17 @@ import RootRouter from "./RootRouter"
 import { ToastProvider } from "./contexts/ToastContext"
 import { AuthProvider } from "./contexts/AuthContext"
 import { NotificationsProvider } from "./contexts/NotificationsContext"
-import { telegramWebAppReady, vkWebAppReady, waitForTelegram } from "./services/helpers"
+import { telegramWebAppReady, waitForTelegram } from "./services/helpers"
+import { usePlatformViewport } from "./hooks/usePlatformViewport"
 import { getPlatform, normalizeLaunchRoute } from "./services/platform"
 import "./index.css"
 
 // Собирает провайдеры приложения и сообщает Telegram о готовности интерфейса.
 function Main() {
+  usePlatformViewport()
+
   // Ждёт загрузки Telegram SDK после первого рендера.
   useEffect(function notifyTelegramWhenReady() {
-    vkWebAppReady()
     // Сообщает Telegram о готовности после появления SDK или истечения ожидания.
     async function notifyReady() {
       if (getPlatform() === "telegram") await waitForTelegram()

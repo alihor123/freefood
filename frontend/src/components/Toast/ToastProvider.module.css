@@ -1,7 +1,7 @@
 .viewport {
   position: fixed;
   inset-inline: 0;
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(76px + var(--app-safe-area-bottom));
   z-index: 20;
   display: flex;
   justify-content: center;

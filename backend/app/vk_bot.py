@@ -9,6 +9,7 @@ from pathlib import Path
 from vkbottle import BotPolling, Keyboard, VKApps
 from vkbottle.bot import Bot, Message
 
+from app.admin_stats import authorized_vk_message, stats_report, users_report
 from app.config import BACKEND_DIR, settings
 
 logger = logging.getLogger(__name__)
@@ -47,6 +48,16 @@ def create_vk_bot() -> Bot:
             )
         )
         await message.answer(WELCOME, keyboard=keyboard.get_json())
+
+    @bot.on.message(text=["/users", "/stats"])
+    async def admin_report(message: Message):
+        if not authorized_vk_message(message):
+            return
+        if message.text == "/users":
+            for chunk in await users_report():
+                await message.answer(chunk)
+        else:
+            await message.answer(await stats_report())
 
     return bot
 

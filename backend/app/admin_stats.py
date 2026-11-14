@@ -1,4 +1,4 @@
-"""Обработчики административных команд Telegram."""
+"""Обработчики административных отчётов Telegram и VK."""
 
 from datetime import datetime, timedelta, timezone
 
@@ -9,8 +9,18 @@ from app.auth.models import AuthSession, User
 from app.config import settings
 from app.database import AsyncSessionLocal
 
-ADMIN_TELEGRAM_ID = 1745772441
 LOCAL_TIMEZONE = timezone(timedelta(hours=5))
+
+
+def _admin_ids(value: str) -> set[int]:
+    """Преобразует список ID из настройки в числа."""
+    result = set()
+    for item in value.split(","):
+        try:
+            result.add(int(item.strip()))
+        except ValueError:
+            continue
+    return result
 
 
 def _last_logins(sessions: list[AuthSession]) -> dict[int, datetime]:
@@ -29,8 +39,20 @@ def _time(value: datetime | None) -> str:
 
 
 def _authorized(message: Message) -> bool:
-    """Проверяет Telegram ID администратора."""
-    return message.from_user is not None and message.from_user.id == ADMIN_TELEGRAM_ID
+    """Проверяет ID администратора Telegram и ограничивает команды личным чатом."""
+    return (
+        message.from_user is not None
+        and message.chat.type == "private"
+        and message.from_user.id in _admin_ids(settings.TELEGRAM_ADMIN_IDS)
+    )
+
+
+def authorized_vk_message(message) -> bool:
+    """Проверяет администратора VK и личный диалог с ботом."""
+    return (
+        message.peer_id == message.from_id
+        and message.from_id in _admin_ids(settings.VK_ADMIN_IDS)
+    )
 
 
 def _activity_counts(
@@ -53,11 +75,8 @@ def _activity_counts(
     return active_today, active_week
 
 
-async def send_users(message: Message) -> None:
-    """Показывает пользователям Telegram список зарегистрированных аккаунтов."""
-    if not _authorized(message):
-        return
-
+async def users_report() -> list[str]:
+    """Собирает текстовый список пользователей для обеих платформ."""
     async with AsyncSessionLocal() as db:
         users = (await db.scalars(select(User).order_by(User.id))).all()
         sessions = (await db.scalars(select(AuthSession))).all()
@@ -88,15 +107,19 @@ async def send_users(message: Message) -> None:
             if len(chunks[-1]) + len(entry) > 3500:
                 chunks.append(f"{heading} (продолжение):\n")
             chunks[-1] += entry
-    for chunk in chunks:
+    return chunks
+
+
+async def send_users(message: Message) -> None:
+    """Отправляет список пользователей администратору Telegram."""
+    if not _authorized(message):
+        return
+    for chunk in await users_report():
         await message.answer(chunk)
 
 
-async def send_stats(message: Message) -> None:
-    """Показывает общие и активные регистрации по платформам."""
-    if not _authorized(message):
-        return
-
+async def stats_report() -> str:
+    """Собирает общую статистику по платформам."""
     async with AsyncSessionLocal() as db:
         users = (await db.scalars(select(User))).all()
         sessions = (await db.scalars(select(AuthSession))).all()
@@ -132,4 +155,11 @@ async def send_stats(message: Message) -> None:
         f"За 7 дней: Telegram {active_week_counts['telegram']}, "
         f"VK {active_week_counts['vk']}, {total_week}"
     )
-    await message.answer(message_text)
+    return message_text
+
+
+async def send_stats(message: Message) -> None:
+    """Отправляет статистику администратору Telegram."""
+    if not _authorized(message):
+        return
+    await message.answer(await stats_report())

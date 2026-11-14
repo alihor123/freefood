@@ -2,7 +2,7 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
-  height: 100dvh;
+  height: var(--app-viewport-height, 100dvh);
   overflow: hidden;
   background: var(--surface);
 }
@@ -27,8 +27,8 @@
   inset: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
-    0 max(16px, env(safe-area-inset-left, 0px));
+  padding: max(16px, var(--app-safe-area-top)) max(16px, var(--app-safe-area-right))
+    0 max(16px, var(--app-safe-area-left));
   overscroll-behavior-y: contain;
   background: var(--surface);
 }

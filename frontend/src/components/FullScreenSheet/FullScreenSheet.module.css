@@ -19,11 +19,11 @@
   display: flex;
   width: 100%;
   height: 100vh;
-  height: var(--visual-viewport-height, 100dvh);
+  height: var(--app-viewport-height, 100dvh);
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: var(--app-safe-area-top);
   background: var(--surface, #fff);
 }
 
@@ -41,7 +41,7 @@
   flex: 0 0 58px;
   align-items: center;
   gap: 8px;
-  padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px));
+  padding-inline: max(16px, var(--app-safe-area-left)) max(16px, var(--app-safe-area-right));
   background: var(--surface, #fff);
 }
 
@@ -73,5 +73,5 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 16px max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  padding: 16px max(16px, var(--app-safe-area-right)) max(16px, var(--app-safe-area-bottom)) max(16px, var(--app-safe-area-left));
 }

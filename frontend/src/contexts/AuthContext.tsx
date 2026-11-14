@@ -30,14 +30,22 @@ let authRequest: Promise<AuthState> | null = null
 // При переподключении проверяем текущую сессию, если запуск уже подтверждён.
 let launchValidated = false
 
+// Запрашивает разрешение VK и сохраняет его результат в настройке уведомлений.
+async function requestAndSaveVkNotifications(groupId: number | null | undefined): Promise<AuthUser> {
+  const enabled = await requestVkMessagesPermission(groupId)
+  const response = await Api.fetchPatch("/api/auth/me", { notifications_enabled: enabled })
+  return parseApiResponse(response, authUserSchema)
+}
+
 // Проверяет initData при каждом запуске, даже если браузер сохранил cookie.
 async function getSessionUser(): Promise<AuthUser> {
-  if (!launchValidated) {
+  const firstAuthentication = !launchValidated
+  if (firstAuthentication) {
     if (getPlatform() === "telegram" && !getTelegramInitData()) await waitForTelegram()
     await Api.loginWithPlatform()
   }
   const response = await Api.fetchGet("/api/auth/me")
-  const user = await parseApiResponse(response, authUserSchema)
+  let user = await parseApiResponse(response, authUserSchema)
   launchValidated = true
   if (!user.onboarding_completed) {
     const registration = {
@@ -46,6 +54,13 @@ async function getSessionUser(): Promise<AuthUser> {
       limit: user.favorite_locations_limit
     }
     throw new RegistrationRequiredError(registration)
+  }
+  if (firstAuthentication && user.platform === "vk") {
+    try {
+      user = await requestAndSaveVkNotifications(user.vk_group_id)
+    } catch {
+      // Сбой сохранения настройки не отменяет уже подтверждённый вход.
+    }
   }
   return user
 }
@@ -171,9 +186,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     updateUser({ ...user, notifications_enabled: enabled })
 
     try {
-      if (enabled && user.platform === "vk" && !await requestVkMessagesPermission(user.vk_group_id)) {
-        updateUser(user)
-        showToast({ type: "error", message: "Разрешите сообщения сообщества VK, чтобы включить уведомления" })
+      if (enabled && user.platform === "vk") {
+        const updatedUser = await requestAndSaveVkNotifications(user.vk_group_id)
+        if (stateRef.current.user?.id === user.id) updateUser(updatedUser)
         return
       }
       const response = await Api.fetchPatch("/api/auth/me", { notifications_enabled: enabled })

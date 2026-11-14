@@ -2,8 +2,8 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   flex: 0 0 auto;
-  padding: 8px max(8px, env(safe-area-inset-right, 0px))
-    max(8px, env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+  padding: 8px max(8px, var(--app-safe-area-right))
+    max(8px, var(--app-safe-area-bottom)) max(8px, var(--app-safe-area-left));
   background: var(--surface);
 }
 

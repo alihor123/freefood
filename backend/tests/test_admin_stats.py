@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.admin_stats import send_stats, send_users
+from app.admin_stats import _authorized, authorized_vk_message, send_stats, send_users
 from app.auth.models import AuthSession, User
 from app.config import settings
 from app.database import AsyncSessionLocal
@@ -11,8 +11,9 @@ from app.vk_bot import vk_bot_lifespan
 
 
 class FakeMessage:
-    def __init__(self, user_id: int):
+    def __init__(self, user_id: int, chat_type: str = "private"):
         self.from_user = SimpleNamespace(id=user_id)
+        self.chat = SimpleNamespace(type=chat_type)
         self.answers: list[str] = []
 
     async def answer(self, text: str):
@@ -156,6 +157,32 @@ def test_admin_commands_ignore_non_admin(client, handler):
     client.portal.call(handler, message)
 
     assert message.answers == []
+
+
+def test_admin_ids_are_separate_comma_separated_lists(monkeypatch):
+    monkeypatch.setattr(settings, "TELEGRAM_ADMIN_IDS", "11, 22")
+    monkeypatch.setattr(settings, "VK_ADMIN_IDS", "33")
+
+    assert _authorized(FakeMessage(22))
+    assert not _authorized(FakeMessage(33))
+    assert authorized_vk_message(SimpleNamespace(peer_id=33, from_id=33))
+    assert not authorized_vk_message(SimpleNamespace(peer_id=22, from_id=22))
+
+
+@pytest.mark.parametrize("handler", [send_users, send_stats])
+def test_telegram_admin_commands_ignore_group_chats(client, handler):
+    message = FakeMessage(1745772441, chat_type="group")
+
+    client.portal.call(handler, message)
+
+    assert message.answers == []
+
+
+def test_vk_admin_commands_require_private_chat(monkeypatch):
+    monkeypatch.setattr(settings, "VK_ADMIN_IDS", "33")
+
+    assert authorized_vk_message(SimpleNamespace(peer_id=33, from_id=33))
+    assert not authorized_vk_message(SimpleNamespace(peer_id=987, from_id=33))
 
 
 def test_vk_lifespan_yields_none_without_credentials(monkeypatch):

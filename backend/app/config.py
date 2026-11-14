@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     JWT_SECRET_KEY: str
     # Токен бота для проверки Telegram init data и отправки сообщений.
     TELEGRAM_BOT_TOKEN: str = ""
+    # Telegram ID администраторов через запятую.
+    TELEGRAM_ADMIN_IDS: str = "1745772441"
     # HTTPS-адрес кнопки Mini App. Пустое значение отключает polling бота.
     TELEGRAM_MINI_APP_URL: HttpUrl | None = None
     # Прокси для бота, отправки уведомлений и загрузки аватарок Telegram.
@@ -32,6 +34,8 @@ class Settings(BaseSettings):
     VK_SERVICE_TOKEN: str = ""
     # Отдельный токен сообщества для VK-бота и сообщений о скидках.
     VK_BOT_TOKEN: str = ""
+    # VK ID администраторов через запятую.
+    VK_ADMIN_IDS: str = ""
     # Положительный числовой ID сообщества, от имени которого пишет VK-бот.
     VK_GROUP_ID: int = Field(default=0, ge=0)
     # HTTPS-адрес общего фронтенда для запуска в VK и проверки Origin.

@@ -189,7 +189,7 @@ export async function vkWebAppReady() {
   if (getPlatform() === "vk") await sendVkBridgeCommand("VKWebAppInit")
 }
 
-// Спрашивает разрешение VK на сообщения только после явного включения уведомлений.
+// Спрашивает разрешение VK на сообщения при входе или включении уведомлений.
 export async function requestVkMessagesPermission(groupId: number | null | undefined): Promise<boolean> {
   if (getPlatform() !== "vk") return true
   if (!groupId) return false
