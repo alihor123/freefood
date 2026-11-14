@@ -26,8 +26,7 @@ export default function TrackingPage() {
     const tabRules = rules.filter((rule) => tab === "products" ? rule.product_id !== null : rule.product_id === null)
     const isActive = activeTab === tab
     return (
-      <motion.div className={isActive ? styles.activePane : styles.inactivePane} role="tabpanel" aria-hidden={!isActive} inert={!isActive} key={tab}
-        initial={false} animate={{ x: isActive ? "0%" : tab === "products" ? "-100%" : "100%" }} transition={{ duration: 0.22, ease: "easeOut" }}>
+      <div className={isActive ? styles.activePane : styles.inactivePane} role="tabpanel" aria-hidden={!isActive} inert={!isActive} key={tab}>
         {isLoading && rules.length === 0 ? showLoading ? (
           <div className={styles.list} role="region" aria-label="Загрузка отслеживаний" aria-busy="true">
             {Array.from({ length: 4 }, (_, index) => <div className={styles.skeleton} key={index} />)}
@@ -68,7 +67,7 @@ export default function TrackingPage() {
             })}
           </div>
         )}
-      </motion.div>
+      </div>
     )
   }
 
@@ -106,6 +105,9 @@ export default function TrackingPage() {
       <PageHeader title="Мои отслеживания" />
 
       <div className={styles.tabs} role="tablist" aria-label="Тип отслеживаний">
+        {/* Перемещается только белая подложка, списки сохраняют свою прокрутку. */}
+        <motion.span className={styles.tabIndicator} aria-hidden="true" initial={false}
+          animate={{ x: activeTab === "categories" ? "100%" : "0%" }} transition={{ duration: 0.22, ease: "easeOut" }} />
         <button className={activeTab === "products" ? styles.activeTab : styles.tab} role="tab" aria-selected={activeTab === "products"} type="button" onClick={() => selectTab("products")}>Товары</button>
         <button className={activeTab === "categories" ? styles.activeTab : styles.tab} role="tab" aria-selected={activeTab === "categories"} type="button" onClick={() => selectTab("categories")}>Категории</button>
       </div>
