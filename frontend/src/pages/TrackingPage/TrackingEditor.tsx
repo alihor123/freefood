@@ -19,6 +19,8 @@ export type TrackingTarget = {
   id: number
   name: string
   storeName?: string
+  storeCode?: string
+  storeLogoUrl?: string | null
   imageUrl?: string | null
 }
 
@@ -122,7 +124,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
     <BottomSheet open={open} onOpenChange={onOpenChange} title={title}>
       <div className={styles.editor}>
         {previewTarget && (
-          <button className={styles.editorTarget} type="button" disabled={isCategoryPreview || !previewTarget} onClick={() => {
+          <button className={`${styles.editorTarget} ${isCategoryPreview ? styles.editorCategoryTarget : ""}`} type="button" disabled={isCategoryPreview || !previewTarget} onClick={() => {
             if (previewTarget?.type === "product") openProduct(previewTarget.id)
           }}>
             {(previewImage || CategoryIcon) && (
@@ -133,8 +135,10 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
             <div>
               <div className={styles.targetName}>{previewTarget.name}</div>
               {!isCategoryPreview && <div className={styles.targetMeta}>
-                <MagnitLogo className={styles.storeLogo} aria-hidden="true" />
-                {previewTarget.storeName ?? "Магнит"}
+                {previewTarget.storeLogoUrl
+                  ? <img className={styles.storeLogo} src={previewTarget.storeLogoUrl} alt="" />
+                  : previewTarget.storeCode === "magnit" ? <MagnitLogo className={styles.storeLogo} aria-hidden="true" /> : null}
+                {previewTarget.storeName}
               </div>}
             </div>
             {!isCategoryPreview && <ChevronRightIcon className={styles.previewChevron} aria-hidden="true" />}

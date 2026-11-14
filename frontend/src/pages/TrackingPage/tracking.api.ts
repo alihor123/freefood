@@ -15,9 +15,18 @@ const categorySchema = z.object({
   store_id: z.number().nullable().optional()
 })
 
+const storeSchema = z.object({
+  id: z.number(),
+  code: z.string(),
+  name: z.string(),
+  logo_url: z.string().nullable().optional(),
+  is_active: z.boolean()
+})
+
 export const trackingRuleSchema = z.object({
   id: z.number(),
   store_id: z.number().nullable(),
+  store: storeSchema.nullable(),
   product_id: z.number().nullable(),
   category_id: z.number().nullable(),
   min_discount_percent: z.coerce.number(),

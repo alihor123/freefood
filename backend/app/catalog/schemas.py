@@ -50,6 +50,7 @@ class StoreRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int = Field(gt=0)
+    code: str = Field(min_length=1)
     name: str = Field(min_length=1)
     logo_url: str | None = None
     is_active: bool

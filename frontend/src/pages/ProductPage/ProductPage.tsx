@@ -11,14 +11,14 @@ import { useCity } from "../../contexts/CityContext"
 import { ApiError } from "../../services/api"
 import { formatRelativeTime } from "../../services/relativeTime"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
-import { fetchCategories, fetchStores, type Product } from "../CatalogPage/catalog.api"
+import { fetchCategories, fetchStores, type Product, type Store } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { fetchProduct, fetchProductOfferRefresh, type ProductDetail } from "./product.api"
 import styles from "./ProductPage.module.css"
 
 type LocationState = {
   returnTo?: string
-  preview?: { product: Product, storeName?: string, categoryName?: string }
+  preview?: { product: Product, storeName?: string, storeCode?: string, storeLogoUrl?: string | null, categoryName?: string }
 }
 
 // Форматирует цену товара для карточки.
@@ -41,7 +41,8 @@ export default function ProductPage() {
   const { showToast } = useToast()
   const { trackedProductIds, productRules, isLoading: trackingLoading } = useTrackingState()
   const [product, setProduct] = useState<ProductDetail | null>(null)
-  const [storeName, setStoreName] = useState("")
+// Хранит данные сети, к которой относится открытый товар.
+  const [store, setStore] = useState<Store | null>(null)
   const [categoryName, setCategoryName] = useState("")
   const [status, setStatus] = useState<"loading" | "ready" | "not-found" | "error">("loading")
   const showLoading = useDelayedLoading(status === "loading")
@@ -58,7 +59,11 @@ export default function ProductPage() {
   const displayedProduct = product ?? preview?.product
   const previewStore = !product || product.store_id === preview?.product.store_id ? preview?.storeName : undefined
   const previewCategory = !product || product.category_id === preview?.product.category_id ? preview?.categoryName : undefined
-  const displayedStore = previewStore ?? storeName
+  const displayedStore = previewStore ?? store?.name ?? ""
+  const previewStoreCode = !product || product.store_id === preview?.product.store_id ? preview?.storeCode : undefined
+  const previewStoreLogoUrl = !product || product.store_id === preview?.product.store_id ? preview?.storeLogoUrl : undefined
+  const displayedStoreCode = previewStoreCode ?? store?.code
+  const displayedStoreLogoUrl = previewStoreLogoUrl ?? store?.logo_url
   const displayedCategory = previewCategory ?? categoryName
   const isTracked = displayedProduct !== undefined && trackedProductIds.has(displayedProduct.id)
   const offers = product?.offers ?? []
@@ -89,7 +94,7 @@ export default function ProductPage() {
     refreshRun.current += 1
     setStatus("loading")
     setProduct(null)
-    setStoreName("")
+    setStore(null)
     setCategoryName("")
     setRefreshingOffers(false)
     setOffersRemaining(0)
@@ -98,14 +103,15 @@ export default function ProductPage() {
     // Дополняет карточку названиями магазина и категории.
     async function loadRelatedProductInfo(item: ProductDetail) {
       const [storesResult, categoriesResult] = await Promise.allSettled([
-        preview?.storeName && item.store_id === preview.product.store_id ? [] : fetchStores(),
+        preview?.storeCode && item.store_id === preview.product.store_id ? [] : fetchStores(),
         (preview?.categoryName && item.category_id === preview.product.category_id) || item.category_id === null
           ? [] : fetchCategories([item.store_id])
       ])
       if (!active) return
-      const stores = storesResult.status === "fulfilled" ? storesResult.value : []
+      const stores: Store[] = storesResult.status === "fulfilled" ? storesResult.value : []
       const categories = categoriesResult.status === "fulfilled" ? categoriesResult.value : []
-      setStoreName(stores.find((store) => store.id === item.store_id)?.name ?? "")
+      const store = stores.find((itemStore) => itemStore.id === item.store_id)
+      setStore(store ?? null)
       setCategoryName(categories.find((category) => category.id === item.category_id)?.name ?? "")
       setStatus("ready")
     }
@@ -177,7 +183,7 @@ export default function ProductPage() {
     }
   }
   const targets: TrackingTarget[] = displayedProduct
-    ? [{ type: "product", id: displayedProduct.id, name: displayedProduct.name, storeName: displayedStore ?? "", imageUrl: displayedProduct.image_url }]
+    ? [{ type: "product", id: displayedProduct.id, name: displayedProduct.name, storeName: displayedStore ?? "", storeCode: displayedStoreCode, storeLogoUrl: displayedStoreLogoUrl, imageUrl: displayedProduct.image_url }]
     : []
   if (displayedProduct?.category_id && displayedCategory) {
     targets.push({ type: "category", id: displayedProduct.category_id, name: displayedCategory })
@@ -228,7 +234,9 @@ export default function ProductPage() {
             </div>
 
             <div className={styles.storeLine}>
-              {displayedStore && /магнит/i.test(displayedStore) && <MagnitLogo className={styles.storeLogo} aria-hidden="true" />}
+              {displayedStoreLogoUrl
+                ? <img className={styles.storeLogo} src={displayedStoreLogoUrl} alt="" />
+                : displayedStoreCode === "magnit" && <MagnitLogo className={styles.storeLogo} aria-hidden="true" />}
               {status === "loading" && !displayedStore
                 ? <div className={styles.skeletonLineShort} aria-hidden="true" />
                 : <span>{displayedStore || "Магазин не указан"}</span>}

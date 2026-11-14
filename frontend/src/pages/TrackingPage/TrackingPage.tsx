@@ -1,6 +1,8 @@
 import { useState } from "react"
+import { motion } from "framer-motion"
 import { useLocation, useNavigate } from "react-router-dom"
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
+import MagnitLogo from "../../assets/magnit.svg?react"
 import PageHeader from "../../components/PageHeader/PageHeader"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
@@ -24,7 +26,8 @@ export default function TrackingPage() {
     const tabRules = rules.filter((rule) => tab === "products" ? rule.product_id !== null : rule.product_id === null)
     const isActive = activeTab === tab
     return (
-      <div className={isActive ? styles.activePane : styles.inactivePane} role="tabpanel" aria-hidden={!isActive} inert={!isActive} key={tab}>
+      <motion.div className={isActive ? styles.activePane : styles.inactivePane} role="tabpanel" aria-hidden={!isActive} inert={!isActive} key={tab}
+        initial={false} animate={{ x: isActive ? "0%" : tab === "products" ? "-100%" : "100%" }} transition={{ duration: 0.22, ease: "easeOut" }}>
         {isLoading && rules.length === 0 ? showLoading ? (
           <div className={styles.list} role="region" aria-label="Загрузка отслеживаний" aria-busy="true">
             {Array.from({ length: 4 }, (_, index) => <div className={styles.skeleton} key={index} />)}
@@ -46,12 +49,13 @@ export default function TrackingPage() {
               const CategoryIcon = !isProduct && category?.name ? categoryIcons[category.name] : undefined
               return (
                 <div className={`${styles.card} ${!isProduct ? styles.categoryCard : ""}`} key={rule.id}>
-                  {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : CategoryIcon && <CategoryIcon className={`${styles.image} ${styles.categoryImage}`} aria-hidden="true" />}
-                  <button className={styles.cardContent} type="button" disabled={updating} onClick={() => edit(rule)}>
-                    <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
-                    <span className={styles.targetMeta}>{isProduct ? "Товар" : "Категория"} · скидка от {rule.min_discount_percent}%</span>
-                  </button>
-                  <button className={styles.editButton} type="button" disabled={updating} aria-label={`Изменить отслеживание: ${product?.name ?? category?.name ?? "Категория"}`} onClick={() => edit(rule)}>
+                  <button className={styles.cardAction} type="button" disabled={updating} onClick={() => edit(rule)} aria-label={`Изменить отслеживание: ${product?.name ?? category?.name ?? "Категория"}`}>
+                    {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : CategoryIcon && <CategoryIcon className={`${styles.image} ${styles.categoryImage}`} aria-hidden="true" />}
+                    <span className={styles.cardContent}>
+                      <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
+                      {isProduct && rule.store && <span className={styles.storeMeta}>{rule.store.logo_url ? <img className={styles.storeLogo} src={rule.store.logo_url} alt="" /> : rule.store.code === "magnit" ? <MagnitLogo className={styles.storeLogo} aria-hidden="true" /> : null}{rule.store.name}</span>}
+                      <span className={styles.targetMeta}>Скидка от {rule.min_discount_percent}%</span>
+                    </span>
                     <ChevronRightIcon className={styles.chevron} aria-hidden="true" />
                   </button>
                   <label className={styles.switch}>
@@ -64,7 +68,7 @@ export default function TrackingPage() {
             })}
           </div>
         )}
-      </div>
+      </motion.div>
     )
   }
 
@@ -74,13 +78,21 @@ export default function TrackingPage() {
     setIsEditorOpen(true)
   }
 
+  // Переключает вкладку, сохраняя отдельную прокрутку каждой панели.
+  function selectTab(tab: "products" | "categories") {
+    setActiveTab(tab)
+  }
+
   const editorTarget: TrackingTarget[] = editingRule
     ? [editingRule.product_id !== null
       ? {
         type: "product",
         id: editingRule.product_id,
         name: editingRule.product?.name ?? "Товар",
-        imageUrl: editingRule.product?.image_url
+        imageUrl: editingRule.product?.image_url,
+        storeName: editingRule.store?.name,
+        storeCode: editingRule.store?.code,
+        storeLogoUrl: editingRule.store?.logo_url
       }
       : {
         type: "category",
@@ -94,8 +106,8 @@ export default function TrackingPage() {
       <PageHeader title="Мои отслеживания" />
 
       <div className={styles.tabs} role="tablist" aria-label="Тип отслеживаний">
-        <button className={activeTab === "products" ? styles.activeTab : styles.tab} role="tab" aria-selected={activeTab === "products"} type="button" onClick={() => setActiveTab("products")}>Товары</button>
-        <button className={activeTab === "categories" ? styles.activeTab : styles.tab} role="tab" aria-selected={activeTab === "categories"} type="button" onClick={() => setActiveTab("categories")}>Категории</button>
+        <button className={activeTab === "products" ? styles.activeTab : styles.tab} role="tab" aria-selected={activeTab === "products"} type="button" onClick={() => selectTab("products")}>Товары</button>
+        <button className={activeTab === "categories" ? styles.activeTab : styles.tab} role="tab" aria-selected={activeTab === "categories"} type="button" onClick={() => selectTab("categories")}>Категории</button>
       </div>
       <div className={styles.body}>{renderTab("products")}{renderTab("categories")}</div>
 

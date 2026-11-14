@@ -88,9 +88,11 @@ export default function CatalogPage() {
   }, [isLoading, isLoadingMore, page, pages, loadNextPage])
 
   const trackingCategory = categories.find(({ id }) => id === trackingProduct?.category_id)
+  const storeById = new Map(stores.map((store) => [store.id, store]))
   const storeNames = new Map(stores.map((store) => [store.id, store.name]))
+  const trackingStore = trackingProduct ? storeById.get(trackingProduct.store_id) : undefined
   const trackingTargets: TrackingTarget[] = trackingProduct
-    ? [{ type: "product", id: trackingProduct.id, name: trackingProduct.name, storeName: storeNames.get(trackingProduct.store_id), imageUrl: trackingProduct.image_url }]
+    ? [{ type: "product", id: trackingProduct.id, name: trackingProduct.name, storeName: trackingStore?.name, storeCode: trackingStore?.code, storeLogoUrl: trackingStore?.logo_url, imageUrl: trackingProduct.image_url }]
     : []
   if (trackingCategory) {
     trackingTargets.push({ type: "category", id: trackingCategory.id, name: trackingCategory.name })
@@ -247,6 +249,8 @@ export default function CatalogPage() {
                         preview: {
                           product,
                           storeName: storeNames.get(product.store_id),
+                          storeCode: storeById.get(product.store_id)?.code,
+                          storeLogoUrl: storeById.get(product.store_id)?.logo_url,
                           categoryName: categories.find(({ id }) => id === product.category_id)?.name
                         }
                       }
@@ -304,12 +308,21 @@ export default function CatalogPage() {
         </>}
       </div>
 
-      <FullScreenSheet open={isFilterOpen} onOpenChange={setIsFilterOpen} title="Фильтры">
+      <FullScreenSheet open={isFilterOpen} onOpenChange={setIsFilterOpen} title="Фильтры" footer={
+        <div className={styles.filterActions}>
+          <button type="button" className={styles.resetButton} onClick={resetFilters}>
+            Сбросить
+          </button>
+          <button type="button" className={styles.applyButton} onClick={applyDraftFilters}>
+            Показать товары
+          </button>
+        </div>
+      }>
         <div className={styles.filters}>
           <fieldset className={styles.filterGroup}>
             <legend>Магазины</legend>
             {stores.map((store) => (
-              <label className={styles.checkbox} key={store.id}>
+              <label className={`${styles.checkbox} ${styles.storeChoice}`} key={store.id}>
                 <input
                   type="checkbox"
                   checked={draftFilters.storeIds.includes(store.id)}
@@ -353,14 +366,6 @@ export default function CatalogPage() {
               </label>
             ))}
           </fieldset>
-          <div className={styles.filterActions}>
-            <button type="button" className={styles.resetButton} onClick={resetFilters}>
-              Сбросить
-            </button>
-            <button type="button" className={styles.applyButton} onClick={applyDraftFilters}>
-              Показать товары
-            </button>
-          </div>
         </div>
       </FullScreenSheet>
       <TrackingEditor

@@ -16,7 +16,7 @@ from app.catalog.models import (
     Store,
     StoreLocation,
 )
-from app.catalog.schemas import CategoryRead
+from app.catalog.schemas import CategoryRead, StoreRead
 from app.catalog.service import product_summary
 from app.config import settings
 from app.database import utc_now
@@ -33,12 +33,16 @@ from app.tracking.schemas import (
 
 
 def _tracking_read(
-    rule: TrackingRule, product: Product | None, category: AppCategory | None
+    rule: TrackingRule,
+    product: Product | None,
+    category: AppCategory | None,
+    store: Store | None,
 ) -> TrackingRead:
-    """Собирает цель правила. Общая категория не привязана к одной сети."""
+    """Собирает правило с фактическим магазином товара."""
     return TrackingRead(
         id=rule.id,
-        store_id=product.store_id if product is not None else None,
+        store_id=store.id if store is not None else None,
+        store=StoreRead.model_validate(store) if store is not None else None,
         product_id=rule.product_id,
         category_id=rule.category_id,
         min_discount_percent=rule.min_discount_percent,
@@ -56,16 +60,17 @@ def _tracking_read(
 def _rules_with_targets(user_id: int):
     """Правила пользователя вместе с целью одним запросом, без запроса на строку."""
     return (
-        select(TrackingRule, Product, AppCategory)
+        select(TrackingRule, Product, AppCategory, Store)
         .outerjoin(Product, Product.id == TrackingRule.product_id)
         .outerjoin(AppCategory, AppCategory.id == TrackingRule.category_id)
+        .outerjoin(Store, Store.id == Product.store_id)
         .where(TrackingRule.user_id == user_id)
     )
 
 
 async def _get_rule_with_target(
     tracking_id: int, user_id: int, db: AsyncSession
-) -> tuple[TrackingRule, Product | None, AppCategory | None]:
+) -> tuple[TrackingRule, Product | None, AppCategory | None, Store | None]:
     """Чужое и несуществующее правило неотличимы для клиента, обоим нужен 404."""
     row = (
         await db.execute(
@@ -74,8 +79,8 @@ async def _get_rule_with_target(
     ).one_or_none()
     if row is None:
         raise HTTPException(status_code=404, detail="Правило не найдено")
-    rule, product, category = row
-    return rule, product, category
+    rule, product, category, store = row
+    return rule, product, category, store
 
 
 async def list_rules(
@@ -116,11 +121,12 @@ async def create_rule(
     иначе пользователь узнал бы о ней только после следующего изменения.
     Правило категории при создании молчит, чтобы не прислать сотню сообщений.
     """
-    product = category = None
+    product = category = store = None
     if payload.product_id is not None:
         product = await db.get(Product, payload.product_id)
         if product is None:
             raise HTTPException(status_code=404, detail="Товар не найден")
+        store = await db.get(Store, product.store_id)
     else:
         category = await db.get(AppCategory, payload.category_id)
         if category is None:
@@ -173,23 +179,23 @@ async def create_rule(
     await db.commit()
     # Значения из БД, а не из запроса: порог возвращается в едином формате.
     await db.refresh(rule)
-    return _tracking_read(rule, product, category)
+    return _tracking_read(rule, product, category, store)
 
 
 async def update_rule(
     tracking_id: int, payload: TrackingPatch, user_id: int, db: AsyncSession
 ) -> TrackingRead:
     """Меняет порог или активность, цель правила не меняется."""
-    rule, product, category = await _get_rule_with_target(tracking_id, user_id, db)
+    rule, product, category, store = await _get_rule_with_target(tracking_id, user_id, db)
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(rule, field, value)
     await db.commit()
     await db.refresh(rule)
-    return _tracking_read(rule, product, category)
+    return _tracking_read(rule, product, category, store)
 
 
 async def delete_rule(tracking_id: int, user_id: int, db: AsyncSession) -> None:
     """Удаляет правило, сохраняя историю ранее созданных уведомлений."""
-    rule, _, _ = await _get_rule_with_target(tracking_id, user_id, db)
+    rule, _, _, _ = await _get_rule_with_target(tracking_id, user_id, db)
     await db.delete(rule)
     await db.commit()

@@ -11,6 +11,8 @@ def test_create_product_and_category_rules_with_target_details(
     assert product_rule.status_code == 201
     body = product_rule.json()
     assert body["store_id"] == catalog["store"]
+    assert body["store"]["id"] == catalog["store"]
+    assert body["store"]["code"] == "magnit"
     assert body["is_active"] is True
     assert body["product"]["name"] == "Тёмный ШОКОЛАД 70%"
     assert body["product"]["discount_percent"] == "35.00"
@@ -29,6 +31,8 @@ def test_create_product_and_category_rules_with_target_details(
     assert category_rule.json()["category"]["name"] == "Сладости и десерты"
     assert category_rule.json()["min_discount_percent"] == "15.50"
     assert category_rule.json()["product"] is None
+    assert category_rule.json()["store"] is None
+    assert category_rule.json()["store_id"] is None
 
     listing = client.get("/api/tracking", headers=headers).json()
     assert listing["total"] == 2

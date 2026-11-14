@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.catalog.schemas import CategoryRead, ProductSummary
+from app.catalog.schemas import CategoryRead, ProductSummary, StoreRead
 
 
 class TrackingFilters(BaseModel):
@@ -62,6 +62,7 @@ class TrackingRead(BaseModel):
 
     id: int = Field(gt=0)
     store_id: int | None = None
+    store: StoreRead | None = None
     product_id: int | None = Field(default=None, gt=0)
     category_id: int | None = Field(default=None, gt=0)
     min_discount_percent: Decimal = Field(ge=0, le=100)

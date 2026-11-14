@@ -37,6 +37,7 @@ const productsResponseSchema = z.object({
 
 const storeSchema = z.object({
   id: z.number(),
+  code: z.string(),
   name: z.string(),
   logo_url: z.string().nullable().optional(),
   is_active: z.boolean().optional()

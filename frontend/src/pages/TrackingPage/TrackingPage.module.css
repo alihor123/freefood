@@ -23,7 +23,7 @@
 
 .tab,
 .activeTab {
-  min-height: 35px;
+  min-height: 30px;
   border: 0;
   border-radius: 11px;
   background: transparent;
@@ -48,6 +48,7 @@
   min-height: 0;
   margin-top: 15px;
   padding-bottom: 12px;
+  overflow: hidden;
 }
 
 .activePane,
@@ -59,6 +60,7 @@
   overscroll-behavior-y: contain;
   scrollbar-width: none;
   transition: opacity 140ms ease;
+  width: 100%;
 }
 
 .activePane::-webkit-scrollbar,
@@ -83,24 +85,18 @@
 .card {
   display: grid;
   min-height: 86px;
-  grid-template-columns: 56px minmax(0, 1fr) 44px;
-  grid-template-rows: 1fr 1fr;
-  align-items: center;
-  column-gap: 12px;
-  padding: 12px;
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+  padding: 0;
   border: 1px solid var(--border);
   border-radius: 16px;
   background: var(--surface);
 }
 
-.categoryCard {
-  grid-template-columns: 55px minmax(0, 1fr) 44px;
-}
-
 .image {
   width: 56px;
   height: 56px;
-  grid-row: 1 / 3;
+  grid-row: 1;
   border-radius: 12px;
   object-fit: contain;
   background: #f2f4f5;
@@ -118,38 +114,34 @@
 .cardContent {
   display: grid;
   min-width: 0;
-  grid-column: 2;
-  grid-row: 1 / 3;
-  gap: 6px;
-  padding: 0;
+  gap: 3px;
+}
+
+.cardAction {
+  display: grid;
+  grid-area: 1 / 1;
+  min-width: 0;
+  grid-template-columns: 56px minmax(0, 1fr) 44px;
+  align-items: start;
+  gap: 12px;
+  padding: 12px;
   border: 0;
+  border-radius: inherit;
   background: transparent;
   color: inherit;
   text-align: left;
   cursor: pointer;
 }
 
-.cardContent:first-child {
-  grid-column: 1 / 3;
+.categoryCard .cardAction {
+  grid-template-columns: 55px minmax(0, 1fr) 44px;
 }
 
-.editButton {
-  display: flex;
-  width: 44px;
-  height: 44px;
-  grid-column: 3;
-  grid-row: 2;
-  align-self: end;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  cursor: pointer;
+.cardAction:disabled {
+  cursor: wait;
 }
 
-.editButton:focus-visible {
+.cardAction:focus-visible {
   outline: 3px solid #81cba4;
   outline-offset: 2px;
 }
@@ -158,15 +150,28 @@
   width: 20px;
   height: 20px;
   color: var(--text-muted);
+  align-self: end;
 }
 
-.targetName {
+.storeMeta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.cardAction .targetName {
+  display: -webkit-box;
   overflow: hidden;
   color: var(--text-main);
   font-size: 15px;
   font-weight: 600;
   line-height: 1.35;
   text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .targetMeta {
@@ -180,8 +185,10 @@
   display: inline-flex;
   width: 44px;
   height: 28px;
-  grid-column: 3;
-  grid-row: 1;
+  grid-area: 1 / 1;
+  z-index: 1;
+  justify-self: end;
+  margin: 14px;
   align-self: start;
   align-items: center;
   cursor: pointer;
@@ -301,7 +308,7 @@
 .editorTarget {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+  gap: 16px;
   padding: 12px;
   border-radius: 14px;
   background: #f5f7f8;
@@ -343,6 +350,19 @@
   flex-basis: 55px;
   background: transparent;
   border-radius: 0;
+}
+
+.editorCategoryTarget {
+  align-items: center;
+}
+
+.editorTarget .targetName {
+  display: block;
+  overflow: visible;
+  text-overflow: clip;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  font-size: 18px;
 }
 
 .previewImage img {
