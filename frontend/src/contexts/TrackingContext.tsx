@@ -10,6 +10,7 @@ type TrackingStateValue = {
   hasError: boolean
   trackedProductIds: Set<number>
   productRules: Map<number, TrackingRule>
+  categoryRules: Map<number, TrackingRule>
   updatingRuleIds: Set<number>
   toggleRule: (rule: TrackingRule) => Promise<void>
   applyRule: (rule: TrackingRule) => void
@@ -24,8 +25,9 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
   const { status, user } = useAuth()
   const userId = user?.id
   const { showToast } = useToast()
+  // Общий список загружается сразу после входа, до открытия редактора.
   const [rules, setRules] = useState<TrackingRule[]>([])
-  const [isLoading, setIsLoading] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
   const [hasError, setHasError] = useState(false)
   const [updatingRuleIds, setUpdatingRuleIds] = useState(() => new Set<number>())
   const pendingToggles = useRef(new Map<number, TrackingRule>())
@@ -121,20 +123,24 @@ export function TrackingStateProvider({ children }: { children: ReactNode }) {
     }
   }, [refreshTrackedProducts, status, userId, favoritesVersion])
 
-  // Строит быстрые индексы отслеживаемых товаров.
-  const { trackedProductIds, productRules } = useMemo(function indexTrackedProducts() {
+  // Индексы включают и выключенные правила: их редактируем вместо создания дубликата.
+  const { trackedProductIds, productRules, categoryRules } = useMemo(function indexTrackedProducts() {
     const productRules = new Map<number, TrackingRule>()
+    const categoryRules = new Map<number, TrackingRule>()
     const trackedProductIds = new Set<number>()
     for (const rule of rules) {
-      if (rule.product_id === null) continue
+      if (rule.product_id === null) {
+        if (rule.category_id !== null) categoryRules.set(rule.category_id, rule)
+        continue
+      }
       productRules.set(rule.product_id, rule)
       if (rule.is_active) trackedProductIds.add(rule.product_id)
     }
-    return { trackedProductIds, productRules }
+    return { trackedProductIds, productRules, categoryRules }
   }, [rules])
 
   return (
-    <TrackingStateContext.Provider value={{ rules, isLoading, hasError, trackedProductIds, productRules, updatingRuleIds, toggleRule, applyRule, removeRule }}>
+    <TrackingStateContext.Provider value={{ rules, isLoading, hasError, trackedProductIds, productRules, categoryRules, updatingRuleIds, toggleRule, applyRule, removeRule }}>
       {children}
     </TrackingStateContext.Provider>
   )

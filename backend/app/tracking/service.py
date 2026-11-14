@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.catalog.models import (
-    Category,
+    AppCategory,
     Product,
     ProductOffer,
     Store,
@@ -33,13 +33,12 @@ from app.tracking.schemas import (
 
 
 def _tracking_read(
-    rule: TrackingRule, product: Product | None, category: Category | None
+    rule: TrackingRule, product: Product | None, category: AppCategory | None
 ) -> TrackingRead:
-    """Собирает ответ из правила и его цели, магазин берётся из цели."""
-    target = product if product is not None else category
+    """Собирает цель правила. Общая категория не привязана к одной сети."""
     return TrackingRead(
         id=rule.id,
-        store_id=target.store_id,
+        store_id=product.store_id if product is not None else None,
         product_id=rule.product_id,
         category_id=rule.category_id,
         min_discount_percent=rule.min_discount_percent,
@@ -47,7 +46,7 @@ def _tracking_read(
         created_at=rule.created_at,
         product=product_summary(product) if product is not None else None,
         category=(
-            CategoryRead(id=category.id, store_id=category.store_id, name=category.name)
+            CategoryRead(id=category.id, code=category.code, name=category.name)
             if category is not None
             else None
         ),
@@ -57,16 +56,16 @@ def _tracking_read(
 def _rules_with_targets(user_id: int):
     """Правила пользователя вместе с целью одним запросом, без запроса на строку."""
     return (
-        select(TrackingRule, Product, Category)
+        select(TrackingRule, Product, AppCategory)
         .outerjoin(Product, Product.id == TrackingRule.product_id)
-        .outerjoin(Category, Category.id == TrackingRule.category_id)
+        .outerjoin(AppCategory, AppCategory.id == TrackingRule.category_id)
         .where(TrackingRule.user_id == user_id)
     )
 
 
 async def _get_rule_with_target(
     tracking_id: int, user_id: int, db: AsyncSession
-) -> tuple[TrackingRule, Product | None, Category | None]:
+) -> tuple[TrackingRule, Product | None, AppCategory | None]:
     """Чужое и несуществующее правило неотличимы для клиента, обоим нужен 404."""
     row = (
         await db.execute(
@@ -82,6 +81,7 @@ async def _get_rule_with_target(
 async def list_rules(
     filters: TrackingFilters, user_id: int, db: AsyncSession
 ) -> TrackingListResponse:
+    """Возвращает страницу правил с товарами и общими категориями."""
     total = await db.scalar(
         select(func.count(TrackingRule.id)).where(TrackingRule.user_id == user_id)
     )
@@ -103,6 +103,7 @@ async def list_rules(
 
 
 async def get_rule(tracking_id: int, user_id: int, db: AsyncSession) -> TrackingRead:
+    """Возвращает одно правило текущего пользователя."""
     return _tracking_read(*await _get_rule_with_target(tracking_id, user_id, db))
 
 
@@ -121,7 +122,7 @@ async def create_rule(
         if product is None:
             raise HTTPException(status_code=404, detail="Товар не найден")
     else:
-        category = await db.get(Category, payload.category_id)
+        category = await db.get(AppCategory, payload.category_id)
         if category is None:
             raise HTTPException(status_code=404, detail="Категория не найдена")
 
@@ -188,6 +189,7 @@ async def update_rule(
 
 
 async def delete_rule(tracking_id: int, user_id: int, db: AsyncSession) -> None:
+    """Удаляет правило, сохраняя историю ранее созданных уведомлений."""
     rule, _, _ = await _get_rule_with_target(tracking_id, user_id, db)
     await db.delete(rule)
     await db.commit()

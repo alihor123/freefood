@@ -21,6 +21,7 @@ class ProductFilters(BaseModel):
     store_id: int | None = Field(default=None, gt=0)
     store_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
     category_id: int | None = Field(default=None, gt=0)
+    category_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
     min_discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
     min_price: Decimal | None = Field(default=None, ge=0)
     max_price: Decimal | None = Field(default=None, ge=0)
@@ -65,7 +66,8 @@ class CategoryRead(BaseModel):
     """Категория товаров магазина."""
 
     id: int = Field(gt=0)
-    store_id: int = Field(gt=0)
+    store_id: int | None = None
+    code: str | None = None
     name: str = Field(min_length=1)
     product_count: int | None = Field(default=None, ge=0)
 

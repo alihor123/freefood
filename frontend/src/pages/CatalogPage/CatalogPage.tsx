@@ -1,20 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence } from "framer-motion"
 import { useLocation, useNavigate } from "react-router-dom"
-import {
-  Autocomplete, Button as AriaButton, Input as AriaInput, Label, ListBox,
-  ListBoxItem, Popover, SearchField, Select, SelectValue, useFilter
-} from "react-aria-components"
+import { useFilter } from "react-aria-components"
 import Logo from "../../assets/logo.svg?react"
 import MagnitLogo from "../../assets/magnit.svg?react"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import FilterIcon from "../../assets/icons/filter.svg?react"
 import SearchIcon from "../../assets/icons/search.svg?react"
-import ChevronDown from "../../assets/icons/chevron-down.svg?react"
 import BottomLoader from "../../components/Loading/BottomLoader"
 import TopLoader from "../../components/Loading/TopLoader"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
-import BottomSheet from "../../components/BottomSheet/BottomSheet"
+import FullScreenSheet from "../../components/FullScreenSheet/FullScreenSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
 import RadioIndicator from "../../components/RadioIndicator/RadioIndicator"
 import PageHeader from "../../components/PageHeader/PageHeader"
@@ -46,6 +42,7 @@ export default function CatalogPage() {
   const [draftFilters, setDraftFilters] = useState<CatalogFilters>(defaultCatalogFilters)
   const [searchValue, setSearchValue] = useState(filters.search)
   const [trackingProduct, setTrackingProduct] = useState<Product | null>(null)
+  const [categorySearch, setCategorySearch] = useState("")
   const scrollRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const canLoadAfterEndExitRef = useRef(true)
@@ -92,15 +89,13 @@ export default function CatalogPage() {
     return () => observer.disconnect()
   }, [isLoading, isLoadingMore, page, pages, loadNextPage])
 
-  const categoryList = categories.filter((category) =>
-    draftFilters.storeIds.length === 0 || draftFilters.storeIds.includes(category.store_id))
   const trackingCategory = categories.find(({ id }) => id === trackingProduct?.category_id)
   const storeNames = new Map(stores.map((store) => [store.id, store.name]))
   const trackingTargets: TrackingTarget[] = trackingProduct
     ? [{ type: "product", id: trackingProduct.id, name: trackingProduct.name, storeName: storeNames.get(trackingProduct.store_id), imageUrl: trackingProduct.image_url }]
     : []
   if (trackingCategory) {
-    trackingTargets.push({ type: "category", id: trackingCategory.id, name: trackingCategory.name, storeName: storeNames.get(trackingCategory.store_id) })
+    trackingTargets.push({ type: "category", id: trackingCategory.id, name: trackingCategory.name })
   }
 
   // Применяет поисковый запрос из формы сразу.
@@ -118,20 +113,19 @@ export default function CatalogPage() {
   // Открывает фильтры с последними применёнными значениями.
   function openFilters() {
     setDraftFilters(filters)
+    setCategorySearch("")
     setIsFilterOpen(true)
   }
 
-  // Переключает магазин и сбрасывает несовместимую категорию.
+  // Переключает магазин, сохраняя выбранные общие категории.
   function changeStore(storeId: number) {
     setDraftFilters((current) => {
       const storeIds = current.storeIds.includes(storeId)
         ? current.storeIds.filter((id) => id !== storeId)
         : [...current.storeIds, storeId]
-      const category = categories.find(({ id }) => id === current.categoryId)
       return {
         ...current,
-        storeIds,
-        categoryId: category && (storeIds.length === 0 || storeIds.includes(category.store_id)) ? category.id : null
+        storeIds
       }
     })
   }
@@ -313,7 +307,7 @@ export default function CatalogPage() {
         </>}
       </div>
 
-      <BottomSheet open={isFilterOpen} onOpenChange={setIsFilterOpen} title="Фильтры">
+      <FullScreenSheet open={isFilterOpen} onOpenChange={setIsFilterOpen} title="Фильтры">
         <div className={styles.filters}>
           <fieldset className={styles.filterGroup}>
             <legend>Магазины</legend>
@@ -331,42 +325,27 @@ export default function CatalogPage() {
               </label>
             ))}
           </fieldset>
-          <Select
-            className={styles.filterGroup}
-            value={draftFilters.categoryId ?? "all"}
-            onChange={(key) => setDraftFilters((current) => ({
-              ...current,
-              categoryId: typeof key === "number" ? key : null
-            }))}
-          >
-            <Label>Категория</Label>
-            <AriaButton className={styles.categoryControl}>
-              <SelectValue className={styles.categoryValue} />
-              <ChevronDown className={styles.categoryArrow} aria-hidden="true" />
-            </AriaButton>
-            <Popover placement="bottom" className={styles.categoryMenu}>
-              <Autocomplete filter={contains}>
-                <SearchField aria-label="Поиск по категориям" className={styles.categorySearchField}>
-                  <AriaInput className={styles.categorySearch} placeholder="Поиск по категориям" />
-                  <AriaButton slot="clear" className={styles.categorySearchClear} aria-label="Очистить поиск по категориям">
-                    <CloseIcon aria-hidden="true" />
-                  </AriaButton>
-                </SearchField>
-                <ListBox
-                  className={styles.categoryOptions}
-                  aria-label="Категории"
-                  renderEmptyState={() => <div className={styles.categoryEmpty}>Категории не найдены</div>}
-                >
-                  <ListBoxItem id="all">Все категории</ListBoxItem>
-                  {categoryList.map((category) => (
-                    <ListBoxItem key={category.id} id={category.id}>
-                      {category.name}
-                    </ListBoxItem>
-                  ))}
-                </ListBox>
-              </Autocomplete>
-            </Popover>
-          </Select>
+          <fieldset className={styles.filterGroup}>
+            <legend>Категории</legend>
+            <div className={styles.categorySearchField}>
+              <input className={styles.categorySearch} value={categorySearch} onChange={(event) => setCategorySearch(event.target.value)} placeholder="Поиск по категориям" aria-label="Поиск по категориям" />
+              {categorySearch && <button type="button" className={styles.categorySearchClear} onClick={() => setCategorySearch("")} aria-label="Очистить поиск по категориям"><CloseIcon aria-hidden="true" /></button>}
+            </div>
+            <div className={styles.categoryOptions} role="group" aria-label="Категории">
+              {categories.filter(({ name }) => contains(name, categorySearch)).map((category) => (
+                <label className={styles.checkbox} key={category.id}>
+                  <input type="checkbox" checked={draftFilters.categoryIds.includes(category.id)} onChange={() => setDraftFilters((current) => ({
+                    ...current,
+                    categoryIds: current.categoryIds.includes(category.id)
+                      ? current.categoryIds.filter((id) => id !== category.id)
+                      : [...current.categoryIds, category.id]
+                  }))} />
+                  {category.name}
+                </label>
+              ))}
+              {categories.filter(({ name }) => contains(name, categorySearch)).length === 0 && <div className={styles.categoryEmpty}>Категории не найдены</div>}
+            </div>
+          </fieldset>
           <div className={styles.filterGroup}>
             <DiscountSlider
               value={draftFilters.minDiscountPercent ?? 0}
@@ -402,7 +381,7 @@ export default function CatalogPage() {
             </button>
           </div>
         </div>
-      </BottomSheet>
+      </FullScreenSheet>
       <TrackingEditor
         open={trackingProduct !== null}
         onOpenChange={(open) => { if (!open) setTrackingProduct(null) }}

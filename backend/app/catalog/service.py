@@ -9,7 +9,7 @@ from sqlalchemy import Row, Select, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.models import (
-    Category,
+    AppCategory,
     Product,
     ProductOffer,
     Store,
@@ -50,7 +50,7 @@ def product_summary(product: Product) -> ProductSummary:
     return ProductSummary(
         id=product.id,
         store_id=product.store_id,
-        category_id=product.category_id,
+        category_id=product.app_category_id,
         name=product.name,
         image_url=product.image_url,
         current_price=kopecks_to_rubles(product.current_price_kopecks),
@@ -78,37 +78,26 @@ async def list_stores(city_id: int, db: AsyncSession) -> StoreListResponse:
 async def list_categories(
     filters: CategoryFilters, city_id: int, db: AsyncSession
 ) -> CategoryListResponse:
-    """Категории активных магазинов с числом товаров в каждой."""
+    """Общие категории с количеством товаров выбранных сетей в городе."""
     offers = _location_observations(utc_now(), city_id)
     counts = (
-        select(
-            Product.category_id, func.count(func.distinct(Product.id)).label("total")
-        )
+        select(Product.app_category_id.label("category_id"), func.count(func.distinct(Product.id)).label("total"))
         .join(offers, offers.c.product_id == Product.id)
-        .group_by(Product.category_id)
-        .subquery()
-    )
-    query = (
-        select(Category, counts.c.total)
-        .join(Store, Store.id == Category.store_id)
-        .join(counts, counts.c.category_id == Category.id)
+        .join(Store, Store.id == Product.store_id)
         .where(Store.is_active)
-        .order_by(Category.name, Category.id)
     )
     if filters.store_id is not None:
-        query = query.where(Category.store_id == filters.store_id)
+        counts = counts.where(Product.store_id == filters.store_id)
     if filters.store_ids:
-        query = query.where(Category.store_id.in_(filters.store_ids))
-    rows = (await db.execute(query)).all()
-    items = [
-        CategoryRead(
-            id=category.id,
-            store_id=category.store_id,
-            name=category.name,
-            product_count=count,
-        )
-        for category, count in rows
-    ]
+        counts = counts.where(Product.store_id.in_(filters.store_ids))
+    counts = counts.group_by(Product.app_category_id).subquery()
+    rows = (await db.execute(
+        select(AppCategory, counts.c.total)
+        .join(counts, counts.c.category_id == AppCategory.id)
+        .order_by(AppCategory.name, AppCategory.id)
+    )).all()
+    items = [CategoryRead(id=category.id, code=category.code, name=category.name, product_count=count)
+             for category, count in rows]
     return CategoryListResponse(items=items, total=len(items))
 
 
@@ -162,7 +151,7 @@ def _catalog_summary(product: Product, offer: Row | None) -> CatalogProductSumma
     return CatalogProductSummary(
         id=product.id,
         store_id=product.store_id,
-        category_id=product.category_id,
+        category_id=product.app_category_id,
         name=product.name,
         image_url=product.image_url,
         current_price=kopecks_to_rubles(offer.current_price_kopecks) if offer else None,
@@ -200,8 +189,11 @@ def _filtered_products(filters: ProductFilters, best_offer) -> Select:
         query = query.where(Product.store_id == filters.store_id)
     if filters.store_ids:
         query = query.where(Product.store_id.in_(filters.store_ids))
+    category_ids = set(filters.category_ids)
     if filters.category_id is not None:
-        query = query.where(Product.category_id == filters.category_id)
+        category_ids.add(filters.category_id)
+    if category_ids:
+        query = query.where(Product.app_category_id.in_(category_ids))
     return query
 
 

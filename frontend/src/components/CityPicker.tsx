@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import BottomSheet from "./BottomSheet/BottomSheet"
+import FullScreenSheet from "./FullScreenSheet/FullScreenSheet"
 import { useCity } from "../contexts/CityContext"
 import { useToast } from "../contexts/ToastContext"
 import { Api } from "../services/api"
@@ -136,7 +136,7 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
   }
 
   return (
-    <BottomSheet open={open} onOpenChange={changeOpen} title="Выберите город" size="tall">
+    <FullScreenSheet open={open} onOpenChange={changeOpen} title="Выберите город">
       <div className={styles.searchField}>
         <input className={styles.search} value={query} onChange={(event) => changeQuery(event.target.value)}
           placeholder="Город" aria-label="Поиск города" disabled={saving} />
@@ -160,6 +160,6 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
           {citiesError && <div className={styles.state} role="status">Не удалось загрузить ещё города</div>}
           <div ref={endRef} aria-hidden="true" />
         </div> : !loading && <div className={styles.state}>Город не найден</div>}
-    </BottomSheet>
+    </FullScreenSheet>
   )
 }

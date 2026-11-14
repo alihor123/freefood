@@ -180,7 +180,7 @@ export default function ProductPage() {
     ? [{ type: "product", id: displayedProduct.id, name: displayedProduct.name, storeName: displayedStore ?? "", imageUrl: displayedProduct.image_url }]
     : []
   if (displayedProduct?.category_id && displayedCategory) {
-    targets.push({ type: "category", id: displayedProduct.category_id, name: displayedCategory, storeName: displayedStore ?? "" })
+    targets.push({ type: "category", id: displayedProduct.category_id, name: displayedCategory })
   }
 
   return (

@@ -11,7 +11,15 @@ from sqlalchemy import create_engine, inspect
 
 from app.auth.models import AuthSession, Base, User
 from app.favorites.models import FavoriteLocation, UserCitySettings
-from app.catalog.models import Category, Product, ProductOffer, Store, StoreLocation
+from app.catalog.models import (
+    AppCategory,
+    Category,
+    Product,
+    ProductOffer,
+    Store,
+    StoreLocation,
+)
+from app.catalog.category_mapping import UNIVERSAL_CATEGORIES
 from app.cities.models import City, CityCatalogState
 from app.config import BACKEND_DIR, settings
 from app.notifications.models import Notification
@@ -22,7 +30,8 @@ APP_TABLES = {
     "users",
     "auth_sessions",
     "stores",
-    "categories",
+    "app_categories",
+    "store_categories",
     "products",
     "tracking_rules",
     "notifications",
@@ -38,6 +47,7 @@ MODEL_CLASSES = (
     User,
     AuthSession,
     Store,
+    AppCategory,
     Category,
     Product,
     TrackingRule,
@@ -93,7 +103,10 @@ def test_fresh_migration_creates_product_tables_and_only_magnit_seed(
         assert db.execute(
             "SELECT code, name, website_url, logo_url, is_active FROM stores"
         ).fetchall() == [("magnit", "Магнит", "https://magnit.ru", None, 1)]
-        assert db.execute("SELECT COUNT(*) FROM categories").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM store_categories").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM app_categories").fetchone() == (
+            len(UNIVERSAL_CATEGORIES),
+        )
         assert db.execute("SELECT COUNT(*) FROM products").fetchone() == (0,)
         assert db.execute(
             "SELECT COUNT(*) FROM store_locations WHERE is_active"
@@ -264,11 +277,11 @@ def test_database_constraints_protect_targets_scope_and_notification_history(
             ("other", "Другой магазин"),
         ).lastrowid
         category_id = db.execute(
-            "INSERT INTO categories (store_id, external_id, name) VALUES (?, ?, ?)",
+            "INSERT INTO store_categories (store_id, external_id, name) VALUES (?, ?, ?)",
             (store_id, "cat-1", "Категория"),
         ).lastrowid
         db.execute(
-            "INSERT INTO categories (store_id, external_id, name) VALUES (?, ?, ?)",
+            "INSERT INTO store_categories (store_id, external_id, name) VALUES (?, ?, ?)",
             (other_store_id, "cat-2", "Другая категория"),
         )
         db.execute(
@@ -402,17 +415,22 @@ def test_validation_migration_preserves_catalog_rules_and_notifications(
             "VALUES (1, 1, 1, 'Товар', 'Магнит', 1999, 30, 20, ?)",
             (timestamp,),
         )
+        legacy_tables = {
+                "categories" if name == "store_categories" else name
+                for name in APP_TABLES
+                - {
+                    "app_categories",
+                    "store_locations",
+                    "product_offers",
+                    "cities",
+                    "city_catalog_states",
+                    "favorite_locations",
+                    "user_city_settings",
+                }
+        }
         before = {
             table: db.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
-            for table in APP_TABLES
-            - {
-                "store_locations",
-                "product_offers",
-                "cities",
-                "city_catalog_states",
-                "favorite_locations",
-                "user_city_settings",
-            }
+            for table in legacy_tables
         }
 
     for revision in ("20261025_0004", "20261025_0003", "20261025_0004"):
@@ -531,6 +549,7 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                 if column
                 not in {
                     "search_name",
+                    "app_category_id",
                     "catalog_location_id",
                     "offers",
                     "claimed_at",
@@ -547,15 +566,17 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                 )
             )
             for name in APP_TABLES
-                - {
-                    "store_locations",
-                    "product_offers",
-                    "cities",
-                    "city_catalog_states",
-                    "favorite_locations",
-                    "user_city_settings",
-                }
+            - {
+                "app_categories",
+                "store_locations",
+                "product_offers",
+                "cities",
+                "city_catalog_states",
+                "favorite_locations",
+                "user_city_settings",
+            }
         }
+        remaining["categories"] = remaining.pop("store_categories")
         before = {
             name: db.execute(f"SELECT {columns} FROM {name} ORDER BY id").fetchall()
             for name, columns in remaining.items()

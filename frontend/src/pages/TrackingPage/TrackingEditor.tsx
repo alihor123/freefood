@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Radio, RadioGroup } from "react-aria-components"
+import { useLocation, useNavigate } from "react-router-dom"
 import { ApiError } from "../../services/api"
 import { categoryIcons } from "../../services/categoryIcons"
 import { useToast } from "../../contexts/ToastContext"
@@ -11,6 +12,7 @@ import { useTrackingState } from "../../contexts/TrackingContext"
 import { createTracking, deleteTracking, updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
 import MagnitLogo from "../../assets/magnit.svg?react"
+import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
 
 export type TrackingTarget = {
   type: "product" | "category"
@@ -26,17 +28,33 @@ type TrackingEditorProps = {
   targets: TrackingTarget[]
   rule?: TrackingRule
   reactivateOnSave?: boolean
+  onOpenProduct?: (productId: number) => void
 }
 
 // Настраивает, сохраняет или удаляет правило отслеживания.
-export default function TrackingEditor({ open, onOpenChange, targets, rule, reactivateOnSave = false }: TrackingEditorProps) {
+export default function TrackingEditor({ open, onOpenChange, targets, rule, reactivateOnSave = false, onOpenProduct }: TrackingEditorProps) {
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [threshold, setThreshold] = useState(rule?.min_discount_percent ?? 10)
   const [isSaving, setIsSaving] = useState(false)
   const { showToast } = useToast()
+  const location = useLocation()
+  const navigate = useNavigate()
   const { user } = useAuth()
-  const { applyRule, removeRule, updatingRuleIds } = useTrackingState()
+  const { applyRule, removeRule, updatingRuleIds, categoryRules, isLoading: trackingLoading, hasError: trackingError } = useTrackingState()
+  const availableTargets = targets.filter((target) => target.type !== "category" || !categoryRules.has(target.id) || rule?.category_id === target.id)
   const isUpdating = isSaving || (rule !== undefined && updatingRuleIds.has(rule.id))
+  const trackingUnavailable = trackingLoading || trackingError
+
+  // Открывает карточку товара поверх экрана, где запущен редактор.
+  function openProduct(productId: number) {
+    if (onOpenProduct) {
+      onOpenProduct(productId)
+      return
+    }
+    onOpenChange(false)
+    if (location.pathname === `/products/${productId}`) return
+    navigate(`/products/${productId}`, { state: { backgroundLocation: location, returnTo: location.pathname } })
+  }
 
   // Заполняет форму при открытии по текущему правилу или значениям по умолчанию.
   useEffect(function resetTrackingFormOnOpen() {
@@ -48,8 +66,8 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
 
   // Сохраняет новое правило или обновлённые настройки.
   async function save() {
-    const target = targets[selectedIndex]
-    if (!target || isUpdating) return
+    const target = availableTargets[selectedIndex]
+    if (!target || isUpdating || trackingUnavailable) return
     setIsSaving(true)
     try {
       const savedRule = rule
@@ -89,7 +107,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
     }
   }
 
-  const previewTarget = targets.find((target) => target.type === "product") ?? targets[0]
+  const previewTarget = availableTargets.find((target) => target.type === "product") ?? availableTargets[0]
   const isCategoryPreview = previewTarget?.type === "category"
   const CategoryIcon = isCategoryPreview ? categoryIcons[previewTarget.name] : undefined
   const previewImage = isCategoryPreview ? undefined : previewTarget?.imageUrl
@@ -104,7 +122,9 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
     <BottomSheet open={open} onOpenChange={onOpenChange} title={title}>
       <div className={styles.editor}>
         {previewTarget && (
-          <div className={styles.editorTarget}>
+          <button className={styles.editorTarget} type="button" disabled={isCategoryPreview || !previewTarget} onClick={() => {
+            if (previewTarget?.type === "product") openProduct(previewTarget.id)
+          }}>
             {(previewImage || CategoryIcon) && (
               <div className={styles.previewImage}>
                 {CategoryIcon ? <CategoryIcon className={styles.categoryImage} aria-hidden="true" /> : <img src={previewImage ?? undefined} alt="" />}
@@ -112,14 +132,17 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
             )}
             <div>
               <div className={styles.targetName}>{previewTarget.name}</div>
-              <div className={styles.targetMeta}>
+              {!isCategoryPreview && <div className={styles.targetMeta}>
                 <MagnitLogo className={styles.storeLogo} aria-hidden="true" />
                 {previewTarget.storeName ?? "Магнит"}
-              </div>
+              </div>}
             </div>
-          </div>
+            {!isCategoryPreview && <ChevronRightIcon className={styles.previewChevron} aria-hidden="true" />}
+          </button>
         )}
-        {!rule && targets.length > 1 && (
+        {!rule && targets.length > 0 && availableTargets.length === 0 && !trackingUnavailable && <div className={styles.telegramHint}>Все эти категории уже добавлены в отслеживания</div>}
+        {trackingUnavailable && <div className={styles.telegramHint}>Не удалось проверить список отслеживаний. Повторите попытку позже</div>}
+        {!rule && availableTargets.length > 1 && (
           <div className={styles.targetSection}>
             <div className={styles.targetChoicesTitle}>Что отслеживать?</div>
             <RadioGroup
@@ -128,7 +151,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
               value={String(selectedIndex)}
               onChange={(value) => setSelectedIndex(Number(value))}
             >
-              {targets.map((target, index) => (
+              {availableTargets.map((target, index) => (
                 <Radio className={styles.targetRadio} key={`${target.type}-${target.id}`} value={String(index)}>
                   <RadioIndicator checked={selectedIndex === index} className={styles.radioMark} />
                   <span className={styles.radioText}>
@@ -142,7 +165,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
         )}
         <DiscountSlider value={threshold} onChange={setThreshold} min={1} label="Скидка от" />
         <div className={styles.telegramHint}>Уведомления о скидках придут в Telegram</div>
-        <button className={styles.primaryButton} type="button" disabled={isUpdating || targets.length === 0} onClick={() => void save()}>
+        <button className={styles.primaryButton} type="button" disabled={isUpdating || availableTargets.length === 0 || trackingUnavailable} onClick={() => void save()}>
           {isSaving ? "Сохраняем…" : "Сохранить"}
         </button>
         {rule && <button className={styles.deleteButton} type="button" disabled={isUpdating} onClick={() => void remove()}>Удалить отслеживание</button>}

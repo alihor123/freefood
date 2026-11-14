@@ -9,7 +9,7 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
-from app.catalog.models import Category, Product
+from app.catalog.models import AppCategory as Category, Product
 from app.database import get_db, utc_now
 from app.notifications.models import Notification
 from app.notifications.schemas import NotificationRead, NotificationReadAt
@@ -50,7 +50,7 @@ async def list_notifications(
     rows = await db.execute(
         select(Notification, Product.image_url, Category.name, TrackingRule.category_id)
         .outerjoin(Product, Product.id == Notification.product_id)
-        .outerjoin(Category, Category.id == Product.category_id)
+        .outerjoin(Category, Category.id == Product.app_category_id)
         .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
         .where(*filters)
         .order_by(Notification.created_at.desc(), Notification.id.desc())

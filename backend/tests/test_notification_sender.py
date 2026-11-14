@@ -321,7 +321,7 @@ def test_category_events_are_sent_as_one_message(
 
     assert len(requests) == 1
     assert requests[0]["text"] == (
-        "🔥 Скидки в категории <b>Сладости</b>\n\n"
+        "🔥 Скидки в категории <b>Сладости и десерты</b>\n\n"
         "Откройте приложение, чтобы посмотреть подробности"
     )
     assert _statuses(client) == ["sent", "sent"]
@@ -349,7 +349,7 @@ def test_single_category_match_uses_category_message(
     requests = run_sender()
 
     assert len(requests) == 1
-    assert requests[0]["text"] == sender.format_category_message("Сладости")
+    assert requests[0]["text"] == sender.format_category_message("Сладости и десерты")
 
 
 def test_category_message_escapes_category_name():

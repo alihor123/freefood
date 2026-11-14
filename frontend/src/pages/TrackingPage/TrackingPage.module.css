@@ -4,22 +4,74 @@
   min-height: 0;
   flex-direction: column;
   gap: 20px;
+  animation: pageEnter 180ms ease-out both;
+}
+
+@keyframes pageEnter {
+  from { opacity: .82; }
+  to { opacity: 1; }
+}
+
+.tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: #f1f3f4;
+}
+
+.tab,
+.activeTab {
+  min-height: 40px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
+}
+
+.activeTab {
+  background: var(--surface);
+  color: var(--text-main);
+  box-shadow: 0 1px 4px #17212b1a;
 }
 
 /* Прокручивается только список, заголовок остаётся на месте. */
 .body {
-  display: flex;
+  position: relative;
+  display: grid;
   flex: 1 1 auto;
   min-height: 0;
-  flex-direction: column;
   padding-bottom: 12px;
+}
+
+.activePane,
+.inactivePane {
+  grid-area: 1 / 1;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: none;
+  transition: opacity 140ms ease;
 }
 
-.body::-webkit-scrollbar {
+.activePane::-webkit-scrollbar,
+.inactivePane::-webkit-scrollbar {
   display: none;
+}
+
+.activePane {
+  opacity: 1;
+}
+
+.inactivePane {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .list {
@@ -245,6 +297,24 @@
   padding: 12px;
   border-radius: 14px;
   background: #f5f7f8;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.editorTarget:disabled {
+  cursor: default;
+}
+
+.previewChevron {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  align-self: center;
+  margin-left: auto;
+  color: var(--text-muted);
 }
 
 .previewImage {

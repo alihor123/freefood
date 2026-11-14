@@ -25,6 +25,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
+UNIVERSAL_CATEGORIES = importlib.import_module(
+    "app.catalog.category_mapping"
+).UNIVERSAL_CATEGORIES
+
 TEST_BOT_TOKEN = f"test-bot-{secrets.token_urlsafe(48)}"
 TEST_DATABASE_PATH = Path(tempfile.gettempdir()) / f"freefood-auth-{uuid4().hex}.db"
 
@@ -62,6 +66,7 @@ AsyncSessionLocal = database_module.AsyncSessionLocal
 AuthSession = models_module.AuthSession
 User = models_module.User
 Category = catalog_models_module.Category
+AppCategory = catalog_models_module.AppCategory
 Product = catalog_models_module.Product
 TrackingRule = tracking_models_module.TrackingRule
 Notification = notification_models_module.Notification
@@ -126,9 +131,14 @@ async def _clear_database() -> None:
         await db.execute(delete(TrackingRule))
         await db.execute(delete(Product))
         await db.execute(delete(Category))
+        await db.execute(delete(AppCategory))
         await db.execute(delete(AuthSession))
         await db.execute(delete(User))
         await db.execute(delete(city_models_module.CityCatalogState))
+        for category_id, (code, name) in enumerate(
+            UNIVERSAL_CATEGORIES, start=1
+        ):
+            db.add(AppCategory(id=category_id, code=code, name=name))
         await db.commit()
 
 
@@ -222,14 +232,31 @@ async def _create_catalog() -> dict[str, int]:
             )
         )
         now = database_module.utc_now()
-        sweets = Category(store_id=store_id, external_id="cat-sweets", name="Сладости")
-        dairy = Category(store_id=store_id, external_id="cat-dairy", name="Молочное")
+        app_sweets = await db.scalar(
+            select(AppCategory).where(AppCategory.code == "sweets")
+        )
+        app_dairy = await db.scalar(
+            select(AppCategory).where(AppCategory.code == "dairy")
+        )
+        sweets = Category(
+            store_id=store_id,
+            external_id="cat-sweets",
+            name="Сладости",
+            app_category_id=app_sweets.id,
+        )
+        dairy = Category(
+            store_id=store_id,
+            external_id="cat-dairy",
+            name="Молочное",
+            app_category_id=app_dairy.id,
+        )
         db.add_all([sweets, dairy])
         await db.flush()
         products = {
             "chocolate": Product(
                 store_id=store_id,
                 category_id=sweets.id,
+                app_category_id=app_sweets.id,
                 external_id="p-1",
                 name="Тёмный ШОКОЛАД 70%",
                 current_price_kopecks=12999,
@@ -242,6 +269,7 @@ async def _create_catalog() -> dict[str, int]:
             "candy": Product(
                 store_id=store_id,
                 category_id=sweets.id,
+                app_category_id=app_sweets.id,
                 external_id="p-2",
                 name="Конфеты_ассорти",
                 current_price_kopecks=35000,
@@ -253,6 +281,7 @@ async def _create_catalog() -> dict[str, int]:
             "milk": Product(
                 store_id=store_id,
                 category_id=dairy.id,
+                app_category_id=app_dairy.id,
                 external_id="p-3",
                 name="Молоко 3,2%",
                 current_price_kopecks=8950,
@@ -265,6 +294,7 @@ async def _create_catalog() -> dict[str, int]:
             "unknown": Product(
                 store_id=store_id,
                 category_id=dairy.id,
+                app_category_id=app_dairy.id,
                 external_id="p-4",
                 name="Кефир",
             ),
@@ -287,8 +317,10 @@ async def _create_catalog() -> dict[str, int]:
         await db.commit()
         return {
             "store": store_id,
-            "sweets": sweets.id,
-            "dairy": dairy.id,
+            "sweets": app_sweets.id,
+            "dairy": app_dairy.id,
+            "source_sweets": sweets.id,
+            "source_dairy": dairy.id,
             **{name: product.id for name, product in products.items()},
         }
 

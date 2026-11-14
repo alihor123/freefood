@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.catalog.adapters import magnit
 from app.catalog.adapters.schemas import ProductData
-from app.catalog.models import Category, Product, ProductOffer, Store, StoreLocation
+from app.catalog.category_mapping import product_category_code, source_category_code
+from app.catalog.models import AppCategory, Category, Product, ProductOffer, Store, StoreLocation
 from app.cities.models import CityCatalogState
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
@@ -182,6 +183,9 @@ async def _save_products(
     update_category: bool,
 ) -> dict[str, Product]:
     """Обновляет общие карточки товаров сети."""
+    # ID справочника загружаем одним запросом на пачку, а не на каждый товар.
+    app_ids = {category.code: category.id for category in await db.scalars(select(AppCategory))}
+    store = await db.get(Store, store_id)
     names = {
         item.external_category_id: item.category_name
         for item in items.values()
@@ -204,6 +208,8 @@ async def _save_products(
             categories[external_id] = category
         elif name:
             categories[external_id].name = name
+    for category in categories.values():
+        category.app_category_id = app_ids[source_category_code(store.code, category.name)]
     await db.flush()
 
     products = {
@@ -228,6 +234,9 @@ async def _save_products(
         if is_new or update_category:
             category = categories.get(item.external_category_id)
             product.category_id = category.id if category is not None else None
+            product.app_category_id = app_ids[product_category_code(
+                store.code, category.name if category else "", item.name
+            )]
     await db.flush()
     return products
 
@@ -372,36 +381,45 @@ async def update_catalog(*, city_id: int | None = None, preview: bool = False) -
 async def _tracking_targets(
     store_id: int, city_id: int, location_id: int
 ) -> tuple[list[str], list[str]]:
+    """Возвращает внешние ID целей только для пользователей, выбравших эту точку."""
+    users_at_location = select(User.id).join(
+        FavoriteLocation, FavoriteLocation.user_id == User.id
+    ).where(
+        User.city_id == city_id,
+        User.onboarding_completed.is_(True),
+        FavoriteLocation.location_id == location_id,
+    )
+    active_rules = (
+        TrackingRule.is_active,
+        TrackingRule.user_id.in_(users_at_location),
+    )
     async with AsyncSessionLocal() as db:
         products = await db.scalars(
             select(Product.external_id)
             .join(TrackingRule, TrackingRule.product_id == Product.id)
-            .join(User, User.id == TrackingRule.user_id)
             .where(
                 Product.store_id == store_id,
-                TrackingRule.is_active,
-                User.city_id == city_id,
-                TrackingRule.user_id.in_(
-                    select(FavoriteLocation.user_id)
-                    .where(FavoriteLocation.location_id == location_id)
-                ),
-                User.onboarding_completed.is_(True),
+                *active_rules,
             )
             .distinct()
         )
+        # Одна категория приложения включает несколько исходных категорий сети.
+        app_categories = select(TrackingRule.category_id).where(
+            *active_rules, TrackingRule.category_id.is_not(None)
+        )
+        # Смешанные подборки тоже проверяем, если в них есть товары нужного типа.
+        mixed_sources = select(Product.category_id).where(
+            Product.store_id == store_id,
+            Product.app_category_id.in_(app_categories),
+        )
         categories = await db.scalars(
             select(Category.external_id)
-            .join(TrackingRule, TrackingRule.category_id == Category.id)
-            .join(User, User.id == TrackingRule.user_id)
             .where(
                 Category.store_id == store_id,
-                TrackingRule.is_active,
-                User.city_id == city_id,
-                TrackingRule.user_id.in_(
-                    select(FavoriteLocation.user_id)
-                    .where(FavoriteLocation.location_id == location_id)
+                or_(
+                    Category.app_category_id.in_(app_categories),
+                    Category.id.in_(mixed_sources),
                 ),
-                User.onboarding_completed.is_(True),
             )
             .distinct()
         )

@@ -26,7 +26,7 @@ def test_create_product_and_category_rules_with_target_details(
         headers=headers,
     )
     assert category_rule.status_code == 201
-    assert category_rule.json()["category"]["name"] == "Сладости"
+    assert category_rule.json()["category"]["name"] == "Сладости и десерты"
     assert category_rule.json()["min_discount_percent"] == "15.50"
     assert category_rule.json()["product"] is None
 
@@ -94,7 +94,7 @@ def test_patch_and_delete_only_own_rules(client, catalog, login):
     assert patched.status_code == 200
     assert patched.json()["min_discount_percent"] == "40.00"
     assert patched.json()["is_active"] is True
-    assert patched.json()["category"]["name"] == "Молочное"
+    assert patched.json()["category"]["name"] == "Молочные продукты и яйца"
 
     assert client.patch(url, json={}, headers=owner).status_code == 422
     assert (

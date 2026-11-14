@@ -45,7 +45,8 @@ const storeSchema = z.object({
 const storesResponseSchema = z.object({ items: z.array(storeSchema) })
 const categorySchema = z.object({
   id: z.number(),
-  store_id: z.number(),
+  store_id: z.number().nullable().optional(),
+  code: z.string().optional(),
   name: z.string(),
   product_count: z.number().nullable().optional()
 })
@@ -57,7 +58,7 @@ export type Category = z.infer<typeof categorySchema>
 export type CatalogFilters = {
   search: string
   storeIds: number[]
-  categoryId: number | null
+  categoryIds: number[]
   minDiscountPercent: number | null
   minPrice: number | null
   maxPrice: number | null
@@ -81,7 +82,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number) {
   const params = queryString({
     search: filters.search.trim() || null,
     store_ids: filters.storeIds,
-    category_id: filters.categoryId,
+    category_ids: filters.categoryIds,
     min_discount_percent: filters.minDiscountPercent,
     min_price: filters.minPrice,
     max_price: filters.maxPrice,

@@ -2,7 +2,7 @@ import { AnimatePresence, motion, useIsPresent } from 'framer-motion'
 import type { ReactNode } from 'react'
 import { useLocation, useOutlet } from 'react-router-dom'
 import CityPicker from '../../components/CityPicker'
-import BottomSheet from '../../components/BottomSheet/BottomSheet'
+import FullScreenSheet from '../../components/FullScreenSheet/FullScreenSheet'
 import FavoriteLocationsPicker from '../../components/FavoriteLocations/FavoriteLocationsPicker'
 import { useCity } from '../../contexts/CityContext'
 import Footer from './Footer/Footer'
@@ -26,9 +26,9 @@ export default function AppLayout() {
       </main>
       <Footer />
       <CityPicker open={pickerOpen} onOpenChange={setPickerOpen} />
-      <BottomSheet open={favoritesOpen} onOpenChange={setFavoritesOpen} title="Мои магазины" size="tall">
+      <FullScreenSheet open={favoritesOpen} onOpenChange={setFavoritesOpen} title="Мои магазины">
         {city && <FavoriteLocationsPicker cityId={city.id} onPersistedChange={refreshFavorites} />}
-      </BottomSheet>
+      </FullScreenSheet>
     </div>
   )
 }

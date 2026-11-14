@@ -7,7 +7,7 @@ import { useAuth } from "../../contexts/AuthContext"
 import { useNotifications } from "../../contexts/NotificationsContext"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import { formatRelativeTime } from "../../services/relativeTime"
-import BottomSheet from "../BottomSheet/BottomSheet"
+import FullScreenSheet from "../FullScreenSheet/FullScreenSheet"
 import BottomLoader from "../Loading/BottomLoader"
 import type { Notification } from "./notifications.api"
 import styles from "./NotificationsButton.module.css"
@@ -107,17 +107,16 @@ export function NotificationsSheet({ open, covered, overlay }: { open: boolean, 
     if (!open || !sentinel || !hasMore || loading || loadingMore || loadMoreFailed) return
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) void loadNextPage()
-    }, { root: sentinel.parentElement?.parentElement ?? null, rootMargin: "160px" })
+    }, { root: sentinel.parentElement, rootMargin: "160px" })
     observer.observe(sentinel)
     return () => observer.disconnect()
   }, [hasMore, loadMoreFailed, loadNextPage, loading, loadingMore, open, items.length])
 
   return (
-      <BottomSheet
+      <FullScreenSheet
         open={open}
         onOpenChange={changeOpen}
         title="Уведомления"
-        size="tall"
         covered={covered}
         overlay={overlay}
         footer={
@@ -177,6 +176,6 @@ export function NotificationsSheet({ open, covered, overlay }: { open: boolean, 
                 {loadMoreFailed && <span role="status">Не удалось загрузить следующие уведомления</span>}
               </div>}
             </div>)}
-      </BottomSheet>
+      </FullScreenSheet>
   )
 }

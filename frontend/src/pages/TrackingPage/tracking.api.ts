@@ -12,12 +12,12 @@ const productSchema = z.object({
 const categorySchema = z.object({
   id: z.number(),
   name: z.string(),
-  store_id: z.number()
+  store_id: z.number().nullable().optional()
 })
 
 export const trackingRuleSchema = z.object({
   id: z.number(),
-  store_id: z.number(),
+  store_id: z.number().nullable(),
   product_id: z.number().nullable(),
   category_id: z.number().nullable(),
   min_discount_percent: z.coerce.number(),

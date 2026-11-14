@@ -61,7 +61,7 @@ class TrackingRead(BaseModel):
     """
 
     id: int = Field(gt=0)
-    store_id: int = Field(gt=0)
+    store_id: int | None = None
     product_id: int | None = Field(default=None, gt=0)
     category_id: int | None = Field(default=None, gt=0)
     min_discount_percent: Decimal = Field(ge=0, le=100)

@@ -10,8 +10,8 @@ from app.cities.models import CityCatalogState
 from app.database import AsyncSessionLocal
 from app.notifications.models import Notification
 
-SWEETS = {"id": 22, "name": "Сладости"}
-DAIRY = {"id": 33, "name": "Молочное"}
+SWEETS = {"id": 22, "name": "Шоколад и конфеты"}
+DAIRY = {"id": 33, "name": "Молоко, масло, яйца"}
 
 
 def _raw(product_id: str, discount: int | None, category=SWEETS, **fields) -> dict:
@@ -116,8 +116,8 @@ def test_first_import_creates_categories_and_products(client, run_sync):
 
     categories = _query(client, select(Category).order_by(Category.external_id))
     assert [(c.external_id, c.name) for c in categories] == [
-        ("22", "Сладости"),
-        ("33", "Молочное"),
+        ("22", "Шоколад и конфеты"),
+        ("33", "Молоко, масло, яйца"),
     ]
     chocolate = _product(client, "1")
     assert chocolate.search_name == "товар 1"
@@ -154,7 +154,7 @@ def test_product_and_category_rules_give_one_message_per_user(client, run_sync, 
     run_sync([_raw("1", 10), _raw("2", 0)])
     first = login()
     second = login(987654321)
-    sweets_id = _product(client, "1").category_id
+    sweets_id = _product(client, "1").app_category_id
     product_id = _product(client, "1").id
     _track(client, first, product_id=product_id, min_discount_percent=20)
     _track(client, first, category_id=sweets_id, min_discount_percent=5)
@@ -178,7 +178,7 @@ def test_new_product_in_tracked_category_notifies(client, run_sync, login):
     _track(
         client,
         headers,
-        category_id=_product(client, "1").category_id,
+        category_id=_product(client, "1").app_category_id,
         min_discount_percent=10,
     )
 
@@ -195,7 +195,7 @@ def test_tracked_product_reuses_valid_category_item(
     headers = login()
     first = _product(client, "1")
     second = _product(client, "2")
-    _track(client, headers, category_id=first.category_id, min_discount_percent=10)
+    _track(client, headers, category_id=first.app_category_id, min_discount_percent=10)
     for product in (first, second):
         _track(client, headers, product_id=product.id, min_discount_percent=10)
 
@@ -402,7 +402,7 @@ def test_tracked_category_is_scanned_to_end_even_without_page_count(
 ):
     run_sync([_raw("1", 0), _raw("2", 0)])
     first = _product(client, "1")
-    _track(client, login(), category_id=first.category_id, min_discount_percent=20)
+    _track(client, login(), category_id=first.app_category_id, min_discount_percent=20)
     _track(client, login(), product_id=first.id, min_discount_percent=20)
     monkeypatch.setattr(sync.magnit, "category_page_count", lambda *_: None)
     requested_pages = []

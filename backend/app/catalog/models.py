@@ -100,10 +100,20 @@ class ProductOffer(Base):
     )
 
 
+class AppCategory(Base):
+    """Общая категория приложения, не привязанная к торговой сети."""
+
+    __tablename__ = "app_categories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+
+
 class Category(Base):
     """Категория товаров конкретного магазина."""
 
-    __tablename__ = "categories"
+    __tablename__ = "store_categories"
     __table_args__ = (
         UniqueConstraint(
             "store_id", "external_id", name="uq_categories_store_external"
@@ -117,6 +127,9 @@ class Category(Base):
     )
     external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    app_category_id: Mapped[int | None] = mapped_column(
+        ForeignKey("app_categories.id", ondelete="RESTRICT", name="fk_store_categories_app_category"), index=True
+    )
 
 
 class Product(Base):
@@ -127,7 +140,7 @@ class Product(Base):
         UniqueConstraint("store_id", "external_id", name="uq_products_store_external"),
         ForeignKeyConstraint(
             ["category_id", "store_id"],
-            ["categories.id", "categories.store_id"],
+            ["store_categories.id", "store_categories.store_id"],
             ondelete="RESTRICT",
             name="fk_products_category_store",
         ),
@@ -139,6 +152,10 @@ class Product(Base):
         ForeignKey("stores.id", ondelete="RESTRICT"), nullable=False
     )
     category_id: Mapped[int | None] = mapped_column(Integer)
+    # Подборки магазина могут смешивать разные типы товаров.
+    app_category_id: Mapped[int | None] = mapped_column(
+        ForeignKey("app_categories.id", ondelete="RESTRICT", name="fk_products_app_category"), index=True
+    )
     external_id: Mapped[str] = mapped_column(String(128), nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     search_name: Mapped[str] = mapped_column(String(255), nullable=False)

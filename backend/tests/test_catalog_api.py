@@ -53,7 +53,7 @@ def test_stores_and_categories_with_product_counts(client, catalog):
     counts = {
         item["name"]: item["product_count"] for item in categories.json()["items"]
     }
-    assert counts == {"Молочное": 2, "Сладости": 2}
+    assert counts == {"Молочные продукты и яйца": 2, "Сладости и десерты": 2}
 
     other_store = client.get("/api/categories", params={"store_id": 999})
     assert other_store.json() == {"items": [], "total": 0}
@@ -100,6 +100,24 @@ def test_filters_accept_multiple_store_ids(client, catalog):
     assert len(_names(client.get("/api/products", params=params))) == 4
     assert len(_names(client.get("/api/categories", params=params))) == 2
     assert client.get("/api/products", params={"store_ids": 0}).status_code == 422
+
+
+def test_category_selection_uses_union_and_empty_selection_means_all(client, catalog):
+    """Несколько категорий объединяются, без выбора выдаётся весь каталог."""
+    all_items = client.get("/api/products").json()["items"]
+    sweets = client.get("/api/products", params={"category_ids": catalog["sweets"]})
+    assert {item["category_id"] for item in sweets.json()["items"]} == {catalog["sweets"]}
+    selected = client.get("/api/products", params=[
+        ("category_ids", catalog["sweets"]), ("category_ids", catalog["dairy"]),
+        ("category_ids", catalog["sweets"]),
+    ])
+    assert selected.status_code == 200
+    assert {item["id"] for item in selected.json()["items"]} == {item["id"] for item in all_items}
+    assert selected.json()["total"] == len(all_items)
+    assert client.get("/api/products", params={"category_ids": -1}).status_code == 422
+    assert client.get("/api/products", params={"category_ids": 999999}).json()["items"] == []
+    categories = client.get("/api/categories").json()["items"]
+    assert all(item["store_id"] is None and item["code"] for item in categories)
 
 
 def test_sorting_keeps_unknown_values_last_and_paginates(client, catalog):

@@ -60,7 +60,11 @@
 
 .list {
   display: grid;
+  align-content: start;
+  min-height: 0;
+  flex: 1;
   gap: 8px;
+  overflow-y: auto;
   padding-block: 4px;
 }
 

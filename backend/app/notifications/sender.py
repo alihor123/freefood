@@ -36,7 +36,7 @@ from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 from sqlalchemy import and_, or_, select, update
 
 from app.auth.models import User
-from app.catalog.models import Category, Product, ProductOffer, StoreLocation
+from app.catalog.models import AppCategory as Category, Product, ProductOffer, StoreLocation
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
 from app.favorites.models import FavoriteLocation

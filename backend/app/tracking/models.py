@@ -38,13 +38,13 @@ class TrackingRule(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_tracking_rules_user_id_users"), nullable=False
     )
     product_id: Mapped[int | None] = mapped_column(
-        ForeignKey("products.id", ondelete="RESTRICT")
+        ForeignKey("products.id", ondelete="RESTRICT", name="fk_tracking_rules_product_id_products")
     )
     category_id: Mapped[int | None] = mapped_column(
-        ForeignKey("categories.id", ondelete="RESTRICT")
+        ForeignKey("app_categories.id", ondelete="RESTRICT", name="fk_tracking_app_category")
     )
     min_discount_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
     is_active: Mapped[bool] = mapped_column(

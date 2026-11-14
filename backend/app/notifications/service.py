@@ -90,7 +90,7 @@ async def create_offer_notifications(
                 or_(
                     TrackingRule.product_id.in_(products),
                     TrackingRule.category_id.in_(
-                        {product.category_id for product in products.values()}
+                        {product.app_category_id for product in products.values()}
                     ),
                 ),
             )
@@ -145,7 +145,7 @@ async def create_offer_notifications(
         notified = set()
         matching_rules = (
             by_target["product", product_id]
-            + by_target["category", product.category_id]
+            + by_target["category", product.app_category_id]
         )
         for rule in matching_rules:
             if rule.user_id in notified:
