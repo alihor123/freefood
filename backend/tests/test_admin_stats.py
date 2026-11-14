@@ -3,7 +3,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.admin_stats import _authorized, authorized_vk_message, send_stats, send_users
+from app.admin_stats import (
+    _authorized,
+    authorized_vk_message,
+    send_stats,
+    send_users,
+    stats_report,
+)
 from app.auth.models import AuthSession, User
 from app.config import settings
 from app.database import AsyncSessionLocal
@@ -15,9 +21,11 @@ class FakeMessage:
         self.from_user = SimpleNamespace(id=user_id)
         self.chat = SimpleNamespace(type=chat_type)
         self.answers: list[str] = []
+        self.answer_options: list[dict] = []
 
-    async def answer(self, text: str):
+    async def answer(self, text: str, **kwargs):
         self.answers.append(text)
+        self.answer_options.append(kwargs)
 
 
 async def _add_account(
@@ -140,14 +148,25 @@ def test_stats_counts_platform_and_activity_without_names(client, stats_accounts
     client.portal.call(send_stats, message)
 
     result = "\n".join(message.answers)
-    assert "Пользователей: 5" in result
-    assert "Активны сегодня: 2" in result
-    assert "Активны за 7 дней: 3" in result
-    assert "Всего: Telegram 3, VK 2, 5" in result
-    assert "Сегодня: Telegram 1, VK 1, 2" in result
-    assert "За 7 дней: Telegram 2, VK 1, 3" in result
+    assert result == (
+        "👥 <b>Пользователей</b>\n"
+        "Telegram: 3\nVK: 2\nВсего: 5\n\n"
+        "📅 <b>Активных сегодня</b>\n"
+        "Telegram: 1\nVK: 1\nВсего: 2\n\n"
+        "📊 <b>Активных за 7 дней</b>\n"
+        "Telegram: 2\nVK: 1\nВсего: 3"
+    )
+    assert message.answer_options == [{"parse_mode": "HTML"}]
     assert "Алексей" not in result
     assert "irina_vk" not in result
+
+
+def test_vk_stats_report_is_plain_text(client, stats_accounts):
+    result = client.portal.call(stats_report)
+
+    assert result.startswith("👥 Пользователей\n")
+    assert "<b>" not in result
+    assert "</b>" not in result
 
 
 @pytest.mark.parametrize("handler", [send_users, send_stats])

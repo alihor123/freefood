@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
+from aiogram.enums import ParseMode
 from aiogram.types import Message
 from sqlalchemy import select
 
@@ -118,8 +119,8 @@ async def send_users(message: Message) -> None:
         await message.answer(chunk)
 
 
-async def stats_report() -> str:
-    """Собирает общую статистику по платформам."""
+async def stats_report(html: bool = False) -> str:
+    """Собирает общую статистику в plain text или HTML для Telegram."""
     async with AsyncSessionLocal() as db:
         users = (await db.scalars(select(User))).all()
         sessions = (await db.scalars(select(AuthSession))).all()
@@ -144,16 +145,23 @@ async def stats_report() -> str:
             active_week_counts[user.platform] += 1
     total_today = sum(active_today_counts.values())
     total_week = sum(active_week_counts.values())
+    # В Telegram выделяются только слова заголовка, а эмодзи остаются обычным текстом.
+    def title(text: str) -> str:
+        return f"<b>{text}</b>" if html else text
+
     message_text = (
-        f"Пользователей: {len(users)}\n"
-        f"Активны сегодня: {total_today}\n"
-        f"Активны за 7 дней: {total_week}\n\n"
-        f"Всего: Telegram {platform_totals['telegram']}, VK {platform_totals['vk']}, "
-        f"{sum(platform_totals.values())}\n"
-        f"Сегодня: Telegram {active_today_counts['telegram']}, "
-        f"VK {active_today_counts['vk']}, {total_today}\n"
-        f"За 7 дней: Telegram {active_week_counts['telegram']}, "
-        f"VK {active_week_counts['vk']}, {total_week}"
+        f"👥 {title('Пользователей')}\n"
+        f"Telegram: {platform_totals['telegram']}\n"
+        f"VK: {platform_totals['vk']}\n"
+        f"Всего: {sum(platform_totals.values())}\n\n"
+        f"📅 {title('Активных сегодня')}\n"
+        f"Telegram: {active_today_counts['telegram']}\n"
+        f"VK: {active_today_counts['vk']}\n"
+        f"Всего: {total_today}\n\n"
+        f"📊 {title('Активных за 7 дней')}\n"
+        f"Telegram: {active_week_counts['telegram']}\n"
+        f"VK: {active_week_counts['vk']}\n"
+        f"Всего: {total_week}"
     )
     return message_text
 
@@ -162,4 +170,4 @@ async def send_stats(message: Message) -> None:
     """Отправляет статистику администратору Telegram."""
     if not _authorized(message):
         return
-    await message.answer(await stats_report())
+    await message.answer(await stats_report(html=True), parse_mode=ParseMode.HTML)
