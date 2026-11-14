@@ -4,6 +4,7 @@ import { Api } from "../services/api"
 import { citySchema } from "../services/authSchema"
 import { parseApiResponse } from "../services/response"
 import { useAuth } from "./AuthContext"
+import { useRouteSheet } from "../hooks/useRouteSheet"
 
 const statusSchema = z.object({ city: citySchema, status: z.enum(["loading", "ready", "failed"]) })
 type City = z.infer<typeof citySchema>
@@ -13,8 +14,10 @@ type CityContextValue = {
   status: CityStatus["status"]
   pickerOpen: boolean
   setPickerOpen: (open: boolean) => void
+  closePicker: () => void
   favoritesOpen: boolean
   setFavoritesOpen: (open: boolean) => void
+  closeFavorites: () => void
   favoritesVersion: number
   refreshFavorites: () => void
   selectCity: (id: number) => Promise<void>
@@ -27,8 +30,8 @@ export function CityProvider({ children }: PropsWithChildren) {
   const { status: authStatus, user } = useAuth()
   const [current, setCurrent] = useState<CityStatus | null>(null)
   const [statusFailed, setStatusFailed] = useState(false)
-  const [pickerOpen, setPickerOpen] = useState(false)
-  const [favoritesOpen, setFavoritesOpen] = useState(false)
+  const citySheet = useRouteSheet("city")
+  const favoritesSheet = useRouteSheet("favorites")
   const [favoritesVersion, setFavoritesVersion] = useState(0)
   // Не позволяет старой проверке статуса перезаписать новый город.
   const nextStatusRequestId = useRef(0)
@@ -88,7 +91,7 @@ export function CityProvider({ children }: PropsWithChildren) {
       const result = await parseApiResponse(response, statusSchema)
       setStatusFailed(false)
       setCurrent(result)
-      setPickerOpen(false)
+      citySheet.close()
     }
     finally {
       selectionPending.current = false
@@ -103,7 +106,14 @@ export function CityProvider({ children }: PropsWithChildren) {
   return (
     <CityContext.Provider value={{
       city: current?.city ?? user?.city ?? null,
-      status, pickerOpen, setPickerOpen, favoritesOpen, setFavoritesOpen, favoritesVersion, refreshFavorites, selectCity
+      status,
+      pickerOpen: citySheet.open,
+      setPickerOpen: (open) => open ? citySheet.setOpen(true) : citySheet.close(),
+      closePicker: citySheet.close,
+      favoritesOpen: favoritesSheet.open,
+      setFavoritesOpen: (open) => open ? favoritesSheet.setOpen(true) : favoritesSheet.close(),
+      closeFavorites: favoritesSheet.close,
+      favoritesVersion, refreshFavorites, selectCity
     }}>
       {children}
     </CityContext.Provider>

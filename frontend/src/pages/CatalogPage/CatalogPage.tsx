@@ -9,6 +9,7 @@ import SearchIcon from "../../assets/icons/search.svg?react"
 import BottomLoader from "../../components/Loading/BottomLoader"
 import TopLoader from "../../components/Loading/TopLoader"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
+import { stripRouteSheet, useRouteSheet } from "../../hooks/useRouteSheet"
 import FullScreenSheet from "../../components/FullScreenSheet/FullScreenSheet"
 import DiscountSlider from "../../components/DiscountSlider/DiscountSlider"
 import RadioIndicator from "../../components/RadioIndicator/RadioIndicator"
@@ -37,10 +38,12 @@ export default function CatalogPage() {
   const catalogLoading = isLoading || cityStatus === "loading"
   const showLoading = useDelayedLoading(catalogLoading)
   const showMoreLoading = useDelayedLoading(isLoadingMore)
-  const [isFilterOpen, setIsFilterOpen] = useState(false)
+  const { open: isFilterOpen, setOpen: setFilterOpen } = useRouteSheet("filters")
   const [draftFilters, setDraftFilters] = useState<CatalogFilters>(defaultCatalogFilters)
+  const wasFilterOpen = useRef(false)
   const [searchValue, setSearchValue] = useState(filters.search)
   const [trackingProduct, setTrackingProduct] = useState<Product | null>(null)
+  const { open: isTrackingOpen, setOpen: setTrackingOpen } = useRouteSheet("tracking")
   const scrollRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const canLoadAfterEndExitRef = useRef(true)
@@ -98,6 +101,34 @@ export default function CatalogPage() {
     trackingTargets.push({ type: "category", id: trackingCategory.id, name: trackingCategory.name })
   }
 
+  // Начинает черновик с применённых фильтров при любом способе открытия.
+  useEffect(function initializeFilterDraftOnOpen() {
+    if (isFilterOpen && !wasFilterOpen.current) setDraftFilters(filters)
+    wasFilterOpen.current = isFilterOpen
+  }, [filters, isFilterOpen])
+
+  // Закрывает прямую ссылку на редактор, если товар не выбран.
+  useEffect(function closeUnknownTrackingSheet() {
+    if (isTrackingOpen && !trackingProduct) setTrackingOpen(false)
+  }, [isTrackingOpen, setTrackingOpen, trackingProduct])
+
+  // Открывает выбранный товар, заменяя шаг редактора в истории.
+  function openTrackedProduct(productId: number) {
+    navigate(`/products/${productId}`, {
+      replace: true,
+      state: {
+        backgroundLocation: stripRouteSheet(location, "tracking"),
+        returnTo: location.pathname
+      }
+    })
+  }
+
+  // Сохраняет выбранный товар для редактора и добавляет его шаг в историю.
+  function openTrackingForProduct(product: Product) {
+    setTrackingProduct(product)
+    setTrackingOpen(true)
+  }
+
   // Применяет поисковый запрос из формы сразу.
   function submitSearch(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -113,7 +144,7 @@ export default function CatalogPage() {
   // Открывает фильтры с последними применёнными значениями.
   function openFilters() {
     setDraftFilters(filters)
-    setIsFilterOpen(true)
+    setFilterOpen(true)
   }
 
   // Переключает магазин, сохраняя выбранные общие категории.
@@ -140,7 +171,7 @@ export default function CatalogPage() {
   function applyDraftFilters() {
     resetCatalogScroll()
     void applyFilters({ ...draftFilters, search: searchValue.trim() })
-    setIsFilterOpen(false)
+    setFilterOpen(false)
   }
 
   // Сбрасывает фильтры и поиск к значениям по умолчанию.
@@ -149,7 +180,7 @@ export default function CatalogPage() {
     setSearchValue("")
     resetCatalogScroll()
     void applyFilters(defaultCatalogFilters)
-    setIsFilterOpen(false)
+    setFilterOpen(false)
   }
 
   // Очищает поисковый запрос и обновляет каталог.
@@ -294,7 +325,7 @@ export default function CatalogPage() {
                     className={`${styles.trackButton} ${trackedProductIds.has(product.id) ? styles.trackedButton : ""}`}
                     type="button"
                     disabled={isTrackingLoading}
-                    onClick={() => setTrackingProduct(product)}
+                    onClick={() => openTrackingForProduct(product)}
                   >
                     {trackedProductIds.has(product.id) ? "Отслеживается" : "Отслеживать"}
                   </button>
@@ -308,7 +339,7 @@ export default function CatalogPage() {
         </>}
       </div>
 
-      <FullScreenSheet open={isFilterOpen} onOpenChange={setIsFilterOpen} title="Фильтры" footer={
+      <FullScreenSheet open={isFilterOpen} onOpenChange={setFilterOpen} title="Фильтры" footer={
         <div className={styles.filterActions}>
           <button type="button" className={styles.resetButton} onClick={resetFilters}>
             Сбросить
@@ -369,11 +400,15 @@ export default function CatalogPage() {
         </div>
       </FullScreenSheet>
       <TrackingEditor
-        open={trackingProduct !== null}
-        onOpenChange={(open) => { if (!open) setTrackingProduct(null) }}
+        open={isTrackingOpen}
+        onOpenChange={(open) => {
+          setTrackingOpen(open)
+          if (!open) setTrackingProduct(null)
+        }}
         targets={trackingTargets}
         rule={trackingProduct ? productRules.get(trackingProduct.id) : undefined}
         reactivateOnSave
+        onOpenProduct={openTrackedProduct}
       />
     </div>
   )

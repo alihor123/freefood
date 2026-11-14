@@ -1,4 +1,3 @@
-import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
@@ -14,7 +13,6 @@ from app.auth.schemas import (
     VKAuthRequest,
     UserSettingsUpdate,
     UserDTO,
-    VKLayoutDiagnostics,
 )
 from app.auth.service import (
     complete_registration,
@@ -29,7 +27,6 @@ from app.database import get_db
 
 
 auth_router = APIRouter(prefix="/auth", tags=["Auth"])
-logger = logging.getLogger(__name__)
 
 
 def _set_auth_cookies(tokens: AccessRefreshDTO, response: Response) -> None:
@@ -127,18 +124,6 @@ async def refresh(
 async def me(user: User = Depends(get_current_user)) -> User:
     """Возвращает профиль текущей сессии."""
     return user
-
-
-@auth_router.post("/vk-layout-diagnostics", status_code=204)
-async def vk_layout_diagnostics(
-    body: VKLayoutDiagnostics,
-    user: User = Depends(get_current_user),
-) -> Response:
-    """Принимает временные числовые замеры нижнего края интерфейса VK."""
-    if user.platform != "vk" or user.external_id != 479080588:
-        raise HTTPException(status_code=403, detail="Недоступно")
-    logger.info("VK_LAYOUT %s", body.model_dump_json())
-    return Response(status_code=204)
 
 
 @auth_router.get("/avatar")

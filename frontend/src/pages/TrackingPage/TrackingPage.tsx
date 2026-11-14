@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { motion } from "framer-motion"
 import { useLocation, useNavigate } from "react-router-dom"
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
@@ -10,17 +10,23 @@ import type { TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
 import { categoryIcons } from "../../services/categoryIcons"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
+import { stripRouteSheet, useRouteSheet } from "../../hooks/useRouteSheet"
 
 // Показывает список правил отслеживания и позволяет менять их состояние.
 export default function TrackingPage() {
   const { rules, isLoading, hasError, updatingRuleIds, toggleRule } = useTrackingState()
   const showLoading = useDelayedLoading(isLoading)
   const [editingRule, setEditingRule] = useState<TrackingRule | undefined>()
-  const [isEditorOpen, setIsEditorOpen] = useState(false)
+  const { open: isEditorOpen, setOpen: setEditorOpen } = useRouteSheet("tracking")
   // Сохраняет выбранную вкладку при открытии карточки товара.
   const [activeTab, setActiveTab] = useState<"products" | "categories">("products")
   const location = useLocation()
   const navigate = useNavigate()
+
+  // Закрывает прямую ссылку, если выбранное правило неизвестно.
+  useEffect(function closeUnknownTrackingSheet() {
+    if (isEditorOpen && !isLoading && !editingRule) setEditorOpen(false)
+  }, [editingRule, isEditorOpen, isLoading, setEditorOpen])
   // Рендерит одну вкладку со своим независимым состоянием прокрутки.
   function renderTab(tab: "products" | "categories") {
     const tabRules = rules.filter((rule) => tab === "products" ? rule.product_id !== null : rule.product_id === null)
@@ -74,7 +80,7 @@ export default function TrackingPage() {
   // Открывает редактор выбранного правила.
   function edit(rule: TrackingRule) {
     setEditingRule(rule)
-    setIsEditorOpen(true)
+    setEditorOpen(true)
   }
 
   // Переключает вкладку, сохраняя отдельную прокрутку каждой панели.
@@ -116,15 +122,20 @@ export default function TrackingPage() {
       <TrackingEditor
         open={isEditorOpen}
         onOpenChange={(open) => {
-          setIsEditorOpen(open)
+          setEditorOpen(open)
           if (!open) setEditingRule(undefined)
         }}
         targets={editorTarget}
         rule={editingRule}
         onOpenProduct={(productId) => {
-          setIsEditorOpen(false)
           setEditingRule(undefined)
-          navigate(`/products/${productId}`, { state: { backgroundLocation: location, returnTo: "/tracking" } })
+          navigate(`/products/${productId}`, {
+            replace: true,
+            state: {
+              backgroundLocation: stripRouteSheet(location, "tracking"),
+              returnTo: "/tracking"
+            }
+          })
         }}
       />
     </div>

@@ -5,6 +5,7 @@ import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
 import MagnitLogo from "../../assets/magnit.svg?react"
 import TopLoader from "../../components/Loading/TopLoader"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
+import { useRouteSheet } from "../../hooks/useRouteSheet"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { useToast } from "../../contexts/ToastContext"
 import { useCity } from "../../contexts/CityContext"
@@ -46,7 +47,7 @@ export default function ProductPage() {
   const [categoryName, setCategoryName] = useState("")
   const [status, setStatus] = useState<"loading" | "ready" | "not-found" | "error">("loading")
   const showLoading = useDelayedLoading(status === "loading")
-  const [trackOpen, setTrackOpen] = useState(false)
+  const { open: trackOpen, setOpen: setTrackOpen } = useRouteSheet("tracking")
   // Состояние ручной проверки адресов и действия после ошибки.
   const [refreshingOffers, setRefreshingOffers] = useState(false)
   const [offersRemaining, setOffersRemaining] = useState(0)
@@ -87,6 +88,11 @@ export default function ProductPage() {
       setRefreshingOffers(false)
     }
   }, [isPresent, trackOpen])
+
+  // Закрывает прямую ссылку на редактор, если товар не найден.
+  useEffect(function closeTrackingSheetWithoutProduct() {
+    if (trackOpen && status !== "loading" && !product && !preview) setTrackOpen(false)
+  }, [preview, product, setTrackOpen, status, trackOpen])
 
   // Загружает данные товара, пока открыта карточка.
   useEffect(function loadProduct() {

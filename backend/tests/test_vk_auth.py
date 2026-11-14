@@ -150,62 +150,6 @@ def test_vk_onboarding_can_load_city_store_and_locations_before_signup(
     assert registered.json()["user"]["platform"] == "vk"
 
 
-def test_vk_layout_diagnostics_is_limited_to_one_vk_profile(
-    client, init_data_factory
-):
-    payload = {
-        "inner_height": 800,
-        "client_height": 800,
-        "visual_height": 800,
-        "screen_height": 900,
-        "dpr": 2,
-        "app_height": 800,
-        "footer_top": 700,
-        "footer_bottom": 780,
-        "footer_padding_bottom": 16,
-        "vk_bottom": 20,
-        "safe_bottom": 10,
-    }
-    headers = {"X-Device-Id": "b7c66071-5a31-4bfa-a705-002a467fe8f2"}
-    vk_data = _signed_vk_data(user_id=479080588)
-    pending = client.post("/api/auth/vk", json={"init_data": vk_data}, headers=headers)
-    assert pending.status_code == 202
-    vk_tokens = client.post(
-        "/api/auth/register",
-        json={"platform": "vk", "init_data": vk_data, "city_id": 1, "skip": True},
-        headers=headers,
-    )
-    assert vk_tokens.status_code == 200
-    vk_response = client.post(
-        "/api/auth/vk-layout-diagnostics",
-        json=payload,
-        headers={"Authorization": f"Bearer {vk_tokens.json()['access_token']}"},
-    )
-    assert vk_response.status_code == 204
-
-    tg_data = init_data_factory(telegram_id=479080588)
-    tg_tokens = client.post(
-        "/api/auth/register",
-        json={"init_data": tg_data, "city_id": 1, "skip": True},
-        headers=headers,
-    )
-    assert tg_tokens.status_code == 200
-    tg_response = client.post(
-        "/api/auth/vk-layout-diagnostics",
-        json=payload,
-        headers={"Authorization": f"Bearer {tg_tokens.json()['access_token']}"},
-    )
-    assert tg_response.status_code == 403
-
-    invalid = {**payload, "dpr": "NaN"}
-    rejected = client.post(
-        "/api/auth/vk-layout-diagnostics",
-        json=invalid,
-        headers={"Authorization": f"Bearer {vk_tokens.json()['access_token']}"},
-    )
-    assert rejected.status_code == 422
-
-
 @pytest.mark.parametrize("offset", [-settings.VK_LAUNCH_PARAMS_TTL_SECONDS - 1, settings.VK_CLOCK_SKEW_SECONDS + 1])
 def test_vk_launch_rejects_expired_and_future_timestamps(offset, monkeypatch):
     monkeypatch.setattr(settings, "VK_APP_ID", 123456)

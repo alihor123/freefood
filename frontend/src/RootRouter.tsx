@@ -14,6 +14,7 @@ import ProductPage from "./pages/ProductPage/ProductPage"
 import ProfilePage from "./pages/ProfilePage/ProfilePage"
 import TrackingPage from "./pages/TrackingPage/TrackingPage"
 import RegisterPage from "./pages/RegisterPage/RegisterPage"
+import { useVkDeepLinks } from "./hooks/useVkDeepLinks"
 import styles from "./RootRouter.module.css"
 
 type ProductBackgroundState = { backgroundLocation?: ReturnType<typeof useLocation> }
@@ -29,8 +30,12 @@ function pageUnderNotifications(location: ReturnType<typeof useLocation>) {
 // Показывает состояние входа или открывает доступ к маршрутам.
 function AuthGate() {
   const { status, error } = useAuth()
+  const location = useLocation()
 
-  if (status === "registration") return <Navigate to="/register" replace />
+  if (status === "registration") {
+    const returnTo = `${location.pathname}${location.search}${location.hash}`
+    return <Navigate to="/register" replace state={{ returnTo }} />
+  }
   if (status !== "authenticated") {
     const message = status === "reconnecting"
       ? "Ждём восстановления соединения…"
@@ -54,6 +59,7 @@ function AuthGate() {
 export default function RootRouter() {
   return (
     <BrowserRouter>
+      <VkDeepLinkSync />
       <Routes>
         <Route path="/register" element={<RegistrationGate />} />
         <Route path="*" element={<AuthenticatedApp />} />
@@ -62,11 +68,22 @@ export default function RootRouter() {
   )
 }
 
+// Подключает передачу VK deeplink-событий в React Router.
+function VkDeepLinkSync() {
+  useVkDeepLinks()
+  return null
+}
+
 // Открывает форму только с подтверждённым состоянием регистрации.
 function RegistrationGate() {
   const { status } = useAuth()
-  if (status === "registration") return <RegisterPage />
-  if (status === "authenticated") return <Navigate to="/" replace />
+  const location = useLocation()
+  const returnTo = (location.state as { returnTo?: string } | null)?.returnTo
+  const safeReturnTo = returnTo?.startsWith("/") && !returnTo.startsWith("//")
+    ? returnTo
+    : "/"
+  if (status === "registration") return <RegisterPage returnTo={safeReturnTo} />
+  if (status === "authenticated") return <Navigate to={safeReturnTo} replace />
   return <AuthGate />
 }
 

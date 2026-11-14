@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { useNavigate } from "react-router-dom"
 import { AnimatePresence, motion, useIsPresent } from "framer-motion"
 import type { ReactNode } from "react"
 import { z } from "zod"
@@ -28,8 +29,9 @@ function StepPane({ children }: { children: ReactNode }) {
 }
 
 // Собирает обязательный выбор города и необязательный список любимых адресов.
-export default function RegisterPage() {
+export default function RegisterPage({ returnTo = "/" }: { returnTo?: string }) {
   const { registration, completeRegistration } = useAuth()
+  const navigate = useNavigate()
   const { showToast } = useToast()
   // Экран и черновик выбора сохраняются при переходе между шагами.
   const [step, setStep] = useState<1 | 2>(1)
@@ -137,6 +139,7 @@ export default function RegisterPage() {
       const response = await Api.fetchGet("/api/auth/me")
       const user = await parseApiResponse(response, authUserSchema)
       completeRegistration(user)
+      navigate(returnTo, { replace: true })
     } catch {
       showToast({ message: "Не удалось завершить регистрацию. Попробуйте ещё раз.", type: "error" })
     } finally {

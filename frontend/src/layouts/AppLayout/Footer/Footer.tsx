@@ -17,10 +17,12 @@ export default function Footer() {
   const isCatalogActive = isCatalogPage || isProductPage
 
   return (
-    <nav className={styles.footer} aria-label="Основная навигация" data-layout-footer>
+    <nav className={styles.footer} aria-label="Основная навигация">
       <button
         type="button"
-        onClick={() => navigate('/')}
+        onClick={() => {
+          if (!isCatalogActive) navigate('/', { replace: true })
+        }}
         className={isCatalogActive ? `${styles.link} ${styles.active}` : styles.link}
         aria-current={isCatalogActive ? (isCatalogPage ? 'page' : 'location') : undefined}
       >
@@ -29,7 +31,9 @@ export default function Footer() {
       </button>
       <button
         type="button"
-        onClick={() => navigate('/tracking')}
+        onClick={() => {
+          if (!isTrackingActive) navigate('/tracking', { replace: true })
+        }}
         className={isTrackingActive ? `${styles.link} ${styles.active}` : styles.link}
         aria-current={isTrackingActive ? 'page' : undefined}
       >
@@ -38,7 +42,9 @@ export default function Footer() {
       </button>
       <button
         type="button"
-        onClick={() => navigate('/profile')}
+        onClick={() => {
+          if (!isProfileActive) navigate('/profile', { replace: true })
+        }}
         className={isProfileActive ? `${styles.link} ${styles.active}` : styles.link}
         aria-current={isProfileActive ? 'page' : undefined}
       >

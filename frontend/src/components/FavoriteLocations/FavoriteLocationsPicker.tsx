@@ -5,6 +5,8 @@ import { getTelegramInitData } from "../../services/helpers"
 import { getPlatform, getVkLaunchParams } from "../../services/platform"
 import { parseApiResponse } from "../../services/response"
 import { useToast } from "../../contexts/ToastContext"
+import { useRouteSheet } from "../../hooks/useRouteSheet"
+import TelegramBackButtonController from "../TelegramBackButton/TelegramBackButtonController"
 import BottomLoader from "../Loading/BottomLoader"
 import { z } from "zod"
 import MagnitLogo from "../../assets/magnit.svg?react"
@@ -37,6 +39,7 @@ type FavoriteLocationsPickerProps = {
 // Показывает магазины города и позволяет отметить избранные адреса.
 export default function FavoriteLocationsPicker({ cityId, registration = false, value, onChange, onReady, onPersistedChange }: FavoriteLocationsPickerProps) {
   const { showToast } = useToast()
+  const addressSheet = useRouteSheet("addresses")
   // Хранит магазины и город, для которого они получены.
   const [stores, setStores] = useState<Store[]>([])
   // Хранит выбор независимо от текущей страницы и поиска.
@@ -76,6 +79,10 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
   const queryKeyRef = useRef("")
   selectedRef.current = selectedByStore
   queryKeyRef.current = `${cityId}:${activeStore?.id ?? ""}:${search.trim()}`
+
+  useEffect(function clearClosedAddressSheet() {
+    if (!addressSheet.open) setActiveStore(null)
+  }, [addressSheet.open])
 
 
 
@@ -256,18 +263,20 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
 
   return (
     <div className={styles.picker}>
+      {addressSheet.open && activeStore && (
+        <TelegramBackButtonController onBack={addressSheet.close} />
+      )}
       {isLoadingStores && <div className={styles.message}>Загружаем магазины…</div>}
       {storeError && <div className={styles.message}>Не удалось загрузить магазины</div>}
       {!isLoadingStores && !storeError && loadedCityId === cityId && stores.map((store) => {
         const count = selectedByStore[store.id]?.length ?? 0
         return (
-          <DialogTrigger key={store.id} isOpen={activeStore?.id === store.id} onOpenChange={(open) => {
+          <DialogTrigger key={store.id} isOpen={addressSheet.open && activeStore?.id === store.id} onOpenChange={(open) => {
             if (open) {
               setActiveStore(store)
               setSearch("")
-            } else if (activeStore?.id === store.id) {
-              setActiveStore(null)
-            }
+              addressSheet.setOpen(true)
+            } else addressSheet.setOpen(false)
           }}>
             <Button className={styles.storeButton}>
               {store.logo_url ? <img className={styles.logo} src={store.logo_url} alt="" /> : <MagnitLogo className={styles.logo} aria-hidden="true" />}

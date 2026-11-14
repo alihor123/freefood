@@ -5,8 +5,6 @@ import CityPicker from '../../components/CityPicker'
 import FullScreenSheet from '../../components/FullScreenSheet/FullScreenSheet'
 import FavoriteLocationsPicker from '../../components/FavoriteLocations/FavoriteLocationsPicker'
 import { useCity } from '../../contexts/CityContext'
-import { useAuth } from '../../contexts/AuthContext'
-import { useVkLayoutDiagnostics } from '../../hooks/useVkLayoutDiagnostics'
 import Footer from './Footer/Footer'
 import styles from './AppLayout.module.css'
 
@@ -16,11 +14,9 @@ export default function AppLayout() {
   const outlet = useOutlet()
   const routeKey = location.pathname
   const { pickerOpen, setPickerOpen, favoritesOpen, setFavoritesOpen, city, refreshFavorites } = useCity()
-  const { user } = useAuth()
-  useVkLayoutDiagnostics(user)
 
   return (
-    <div className={styles.app} data-layout-app>
+    <div className={styles.app}>
       <main className={styles.main}>
         <div className={styles.content}>
           <AnimatePresence initial={false} mode="sync">
