@@ -140,7 +140,7 @@ export function NotificationsSheet({ open, covered, overlay }: { open: boolean, 
         {userId === undefined && <div className={styles.state}>Откройте приложение через Telegram, чтобы увидеть уведомления</div>}
         {userId !== undefined && loading && showLoading && items.length === 0 && (
           <div className={styles.list} aria-label="Загружаем уведомления">
-            {Array.from({ length: 3 }, (_, index) => (
+            {Array.from({ length: 9 }, (_, index) => (
               <div className={`${styles.item} ${styles.notificationSkeleton}`} key={index} aria-hidden="true">
                 <span className={styles.skeletonThumbnail} />
                 <span className={styles.skeletonDetails}>
