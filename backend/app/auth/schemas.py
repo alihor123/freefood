@@ -1,7 +1,14 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    computed_field,
+    model_validator,
+)
 
 from app.cities.schemas import CityDTO
 from app.config import settings
@@ -73,6 +80,22 @@ class UserSettingsUpdate(BaseModel):
         if isinstance(value, dict) and "notifications_enabled" not in value:
             value = {**value, "notifications_enabled": value.get("telegram_notifications_enabled")}
         return value
+
+
+class VKLayoutDiagnostics(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    inner_height: FiniteFloat = Field(ge=0, le=10000)
+    client_height: FiniteFloat = Field(ge=0, le=10000)
+    visual_height: FiniteFloat = Field(ge=0, le=10000)
+    screen_height: FiniteFloat = Field(ge=0, le=10000)
+    dpr: FiniteFloat = Field(gt=0, le=10)
+    app_height: FiniteFloat = Field(ge=0, le=10000)
+    footer_top: FiniteFloat = Field(ge=0, le=10000)
+    footer_bottom: FiniteFloat = Field(ge=0, le=10000)
+    footer_padding_bottom: FiniteFloat = Field(ge=0, le=1000)
+    vk_bottom: FiniteFloat = Field(ge=0, le=1000)
+    safe_bottom: FiniteFloat = Field(ge=0, le=1000)
 
 
 class AccessRefreshDTO(BaseModel):

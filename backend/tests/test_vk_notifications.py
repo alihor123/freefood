@@ -25,10 +25,12 @@ def test_vk_product_message_uses_open_app_hash(monkeypatch):
 
     params = api.messages.send.await_args.kwargs
     keyboard = json.loads(params["keyboard"])
-    action = keyboard["buttons"][0][0]["action"]
+    button = keyboard["buttons"][0][0]
+    action = button["action"]
     assert params["user_id"] == 987
     assert params["random_id"] == 33
     assert params["message"] == "Скидка 20%"
+    assert "color" not in button
     assert action == {
         "type": "open_app",
         "label": "Подробнее",

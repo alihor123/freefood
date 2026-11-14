@@ -190,7 +190,6 @@ async def send_vk_message(api, user_id: int, text: str, product_id: int | None =
             "owner_id": -settings.VK_GROUP_ID,
             "hash": app_hash,
         },
-        "color": "primary",
     }]]}, ensure_ascii=False)
     try:
         await api.messages.send(user_id=user_id, random_id=notification_id or 0, message=text, keyboard=keyboard)

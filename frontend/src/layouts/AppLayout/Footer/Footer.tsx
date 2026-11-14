@@ -17,7 +17,7 @@ export default function Footer() {
   const isCatalogActive = isCatalogPage || isProductPage
 
   return (
-    <nav className={styles.footer} aria-label="Основная навигация">
+    <nav className={styles.footer} aria-label="Основная навигация" data-layout-footer>
       <button
         type="button"
         onClick={() => navigate('/')}
