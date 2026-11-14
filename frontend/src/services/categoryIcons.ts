@@ -26,6 +26,7 @@ import PaperGoodsIcon from "../assets/categories/custom/paper_goods.svg?react"
 import HomeIcon from "../assets/categories/custom/home.svg?react"
 import ElectronicsIcon from "../assets/categories/custom/electronics.svg?react"
 import HealthIcon from "../assets/categories/custom/health.svg?react"
+import OtherIcon from "../assets/categories/custom/other.svg?react"
 
 // Универсальные названия категорий из backend/app/catalog/category_mapping.py.
 export const categoryIcons: Partial<Record<string, ComponentType<SVGProps<SVGSVGElement>>>> = {
@@ -55,4 +56,5 @@ export const categoryIcons: Partial<Record<string, ComponentType<SVGProps<SVGSVG
   "Товары для дома": HomeIcon,
   "Техника и электроника": ElectronicsIcon,
   "Аптечка": HealthIcon,
+  "Другое": OtherIcon,
 }

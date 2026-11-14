@@ -94,7 +94,7 @@
 }
 
 .categoryCard {
-  grid-template-columns: 70px minmax(0, 1fr) 44px;
+  grid-template-columns: 60px minmax(0, 1fr) 44px;
 }
 
 .image {
@@ -107,8 +107,8 @@
 }
 
 .categoryImage {
-  width: 70px;
-  height: 70px;
+  width: 60px;
+  height: 60px;
   padding: 0;
   color: #000;
 }
@@ -336,9 +336,9 @@
 }
 
 .previewCategory {
-  width: 70px;
-  height: 70px;
-  flex-basis: 70px;
+  width: 60px;
+  height: 60px;
+  flex-basis: 60px;
 }
 
 .previewImage img {
