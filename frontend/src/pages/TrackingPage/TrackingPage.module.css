@@ -3,7 +3,6 @@
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  gap: 20px;
   animation: pageEnter 180ms ease-out both;
 }
 
@@ -16,6 +15,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 4px;
+  margin-top: 20px;
   padding: 4px;
   border-radius: 14px;
   background: #f1f3f4;
@@ -23,7 +23,7 @@
 
 .tab,
 .activeTab {
-  min-height: 40px;
+  min-height: 35px;
   border: 0;
   border-radius: 11px;
   background: transparent;
@@ -46,6 +46,7 @@
   display: grid;
   flex: 1 1 auto;
   min-height: 0;
+  margin-top: 15px;
   padding-bottom: 12px;
 }
 

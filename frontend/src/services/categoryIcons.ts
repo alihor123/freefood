@@ -1,105 +1,58 @@
 import type { ComponentType, SVGProps } from "react"
 
-import drinkIcon from "../assets/categories/drink.svg?react"
-import dairyIcon from "../assets/categories/dairy.svg?react"
-import produceIcon from "../assets/categories/produce.svg?react"
-import meatIcon from "../assets/categories/meat.svg?react"
-import fishIcon from "../assets/categories/fish.svg?react"
-import bakeryIcon from "../assets/categories/bakery.svg?react"
-import pantryIcon from "../assets/categories/pantry.svg?react"
-import snackIcon from "../assets/categories/snack.svg?react"
-import frozenIcon from "../assets/categories/frozen.svg?react"
-import petIcon from "../assets/categories/pet.svg?react"
-import careIcon from "../assets/categories/care.svg?react"
-import homeIcon from "../assets/categories/home.svg?react"
-import organizerIcon from "../assets/categories/organizer.svg?react"
-import babyIcon from "../assets/categories/baby.svg?react"
+import AlcoholIcon from "../assets/categories/custom/alcohol.svg?react"
+import ReadyMealsIcon from "../assets/categories/custom/ready_meals.svg?react"
+import DairyIcon from "../assets/categories/custom/dairy.svg?react"
+import BabyFoodIcon from "../assets/categories/custom/baby_food.svg?react"
+import ProduceIcon from "../assets/categories/custom/produce.svg?react"
+import BakeryIcon from "../assets/categories/custom/bakery.svg?react"
+import PantryIcon from "../assets/categories/custom/pantry.svg?react"
+import CondimentsIcon from "../assets/categories/custom/condiments.svg?react"
+import FishIcon from "../assets/categories/custom/fish.svg?react"
+import MeatIcon from "../assets/categories/custom/meat.svg?react"
+import SausageIcon from "../assets/categories/custom/sausage.svg?react"
+import FrozenIcon from "../assets/categories/custom/frozen.svg?react"
+import SweetsIcon from "../assets/categories/custom/sweets.svg?react"
+import SnacksIcon from "../assets/categories/custom/snacks.svg?react"
+import HotDrinksIcon from "../assets/categories/custom/hot_drinks.svg?react"
+import DrinksIcon from "../assets/categories/custom/drinks.svg?react"
+import EnergyDrinksIcon from "../assets/categories/custom/energy_drinks.svg?react"
+import ToysIcon from "../assets/categories/custom/toys.svg?react"
+import BabyCareIcon from "../assets/categories/custom/baby_care.svg?react"
+import PersonalCareIcon from "../assets/categories/custom/personal_care.svg?react"
+import CleaningIcon from "../assets/categories/custom/cleaning.svg?react"
+import PetSuppliesIcon from "../assets/categories/custom/pet_supplies.svg?react"
+import PaperGoodsIcon from "../assets/categories/custom/paper_goods.svg?react"
+import HomeIcon from "../assets/categories/custom/home.svg?react"
+import ElectronicsIcon from "../assets/categories/custom/electronics.svg?react"
+import HealthIcon from "../assets/categories/custom/health.svg?react"
 
+// Универсальные названия категорий из backend/app/catalog/category_mapping.py.
 export const categoryIcons: Partial<Record<string, ComponentType<SVGProps<SVGSVGElement>>>> = {
-  "Алкоголь": drinkIcon,
-  "Готовая еда": pantryIcon,
-  "Молочные продукты и яйца": dairyIcon,
-  "Детское питание": babyIcon,
-  "Овощи, фрукты и зелень": produceIcon,
-  "Хлеб и выпечка": bakeryIcon,
-  "Бакалея": pantryIcon,
-  "Рыба и морепродукты": fishIcon,
-  "Замороженные продукты": frozenIcon,
-  "Сладости и десерты": snackIcon,
-  "Снеки, орехи и сухофрукты": snackIcon,
-  "Кофе, чай и какао": drinkIcon,
-  "Вода и прохладительные напитки": drinkIcon,
-  "Энергетики": drinkIcon,
-  "Подгузники и детский уход": babyIcon,
-  "Игрушки": babyIcon,
-  "Техника и электроника": organizerIcon,
-  "Другое": organizerIcon,
-  "Соусы, масла и приправы": pantryIcon,
-  "Уход и гигиена": careIcon,
-  "Товары для животных": petIcon,
-  "Товары для дома": organizerIcon,
-  "Вода": drinkIcon,
-  "Вода и напитки": drinkIcon,
-  "Газировка": drinkIcon,
-  "Кофе": drinkIcon,
-  "Какао и цикорий": drinkIcon,
-  "Соки и морсы": drinkIcon,
-  "Холодный чай и квас": drinkIcon,
-  "Вино": drinkIcon,
-  "Крепкий алкоголь": drinkIcon,
-  "Пиво, коктейли": drinkIcon,
-  "Энергетики и пиво": drinkIcon,
-  "Чай": drinkIcon,
-  "Молоко, масло, яйца": dairyIcon,
-  "Йогурты и десерты": dairyIcon,
-  "Кефир, сметана, творог": dairyIcon,
-  "Сыры": dairyIcon,
-  "Овощи и грибы": produceIcon,
-  "Овощи и ягоды": produceIcon,
-  "Овощи, грибы, зелень": produceIcon,
-  "Фрукты и ягоды": produceIcon,
-  "Мясо": meatIcon,
-  "Мясо и птица": meatIcon,
-  "Птица": meatIcon,
-  "Колбасы и сосиски": meatIcon,
-  "Рыба": fishIcon,
-  "Крабовые палочки": fishIcon,
-  "Хлеб": bakeryIcon,
-  "Выпечка": bakeryIcon,
-  "Всё для выпечки": bakeryIcon,
-  "Торты и десерты": bakeryIcon,
-  "Торты и пирожные": bakeryIcon,
-  "Завтраки": pantryIcon,
-  "Варенье, мёд, пасты": pantryIcon,
-  "Растительные масла": pantryIcon,
-  "Соусы": pantryIcon,
-  "Сухофрукты и орехи": pantryIcon,
-  "Макароны": pantryIcon,
-  "Крупы и сухие завтраки": pantryIcon,
-  "Сахар, соль и специи": pantryIcon,
-  "Шоколад и конфеты": snackIcon,
-  "Печенье, вафли, пряники": snackIcon,
-  "Чипсы, сухарики": snackIcon,
-  "Икра, пасты, закуски": snackIcon,
-  "Мармелад, леденцы, жвачка": snackIcon,
-  "Снеки и семечки": snackIcon,
-  "Сладости с пользой": snackIcon,
-  "Мороженое": frozenIcon,
-  "Пельмени и вареники": frozenIcon,
-  "Для кошек": petIcon,
-  "Для собак": petIcon,
-  "Аксессуары для животных": petIcon,
-  "Личная гигиена": careIcon,
-  "Гигиена и уход": careIcon,
-  "Аптечка": careIcon,
-  "Для лица и тела": careIcon,
-  "Уход для волос": careIcon,
-  "Для уборки и стирки": homeIcon,
-  "Полезные мелочи": organizerIcon,
-  "Стирка и уборка": homeIcon,
-  "Бумага и салфетки": homeIcon,
-  "Посуда и текстиль": homeIcon,
-  "Молочное питание": babyIcon,
-  "Детские молочные продукты": babyIcon,
-  "Подгузники и салфетки": babyIcon
+  "Алкоголь": AlcoholIcon,
+  "Готовая еда": ReadyMealsIcon,
+  "Молочные продукты и яйца": DairyIcon,
+  "Детское питание": BabyFoodIcon,
+  "Овощи, фрукты и зелень": ProduceIcon,
+  "Хлеб и выпечка": BakeryIcon,
+  "Бакалея": PantryIcon,
+  "Соусы, масла и приправы": CondimentsIcon,
+  "Рыба и морепродукты": FishIcon,
+  "Мясо и птица": MeatIcon,
+  "Колбасы и сосиски": SausageIcon,
+  "Замороженные продукты": FrozenIcon,
+  "Сладости и десерты": SweetsIcon,
+  "Снеки, орехи и сухофрукты": SnacksIcon,
+  "Кофе, чай и какао": HotDrinksIcon,
+  "Вода и прохладительные напитки": DrinksIcon,
+  "Энергетики": EnergyDrinksIcon,
+  "Игрушки": ToysIcon,
+  "Подгузники и детский уход": BabyCareIcon,
+  "Уход и гигиена": PersonalCareIcon,
+  "Стирка и уборка": CleaningIcon,
+  "Товары для животных": PetSuppliesIcon,
+  "Бумага и салфетки": PaperGoodsIcon,
+  "Товары для дома": HomeIcon,
+  "Техника и электроника": ElectronicsIcon,
+  "Аптечка": HealthIcon,
 }
