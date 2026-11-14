@@ -253,15 +253,25 @@ async def set_favorite(
     await db.commit()
 
 
-async def registration_user(init_data: str, db: AsyncSession) -> User | None:
-    """Проверяет подпись Telegram и ищет пользователя без создания записи."""
-    from app.auth.telegram import verify_telegram_init_data
+async def registration_user(
+    init_data: str, db: AsyncSession, platform: str = "telegram"
+) -> User | None:
+    """Проверяет данные платформы и ищет существующий профиль."""
+    if platform == "vk":
+        from app.auth.vk import verify_vk_init_data
 
-    payload = verify_telegram_init_data(init_data)
+        payload = verify_vk_init_data(init_data)
+        external_id = payload["external_id"] if payload else None
+    else:
+        from app.auth.telegram import verify_telegram_init_data
+
+        payload = verify_telegram_init_data(init_data)
+        external_id = payload["telegram_id"] if payload else None
     if payload is None:
-        raise HTTPException(status_code=401, detail="Некорректные данные Telegram")
+        provider = "VK" if platform == "vk" else "Telegram"
+        raise HTTPException(status_code=401, detail=f"Некорректные данные {provider}")
     return await db.scalar(
-        select(User).where(User.telegram_id == payload["telegram_id"])
+        select(User).where(User.platform == platform, User.external_id == external_id)
     )
 
 

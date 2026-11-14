@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { Button, Dialog, DialogTrigger, Input, ListBox, ListBoxItem, Popover, SearchField } from "react-aria-components"
 import { Api } from "../../services/api"
 import { getTelegramInitData } from "../../services/helpers"
+import { getPlatform, getVkLaunchParams } from "../../services/platform"
 import { parseApiResponse } from "../../services/response"
 import { useToast } from "../../contexts/ToastContext"
 import BottomLoader from "../Loading/BottomLoader"
@@ -89,7 +90,10 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
     setSelectedByStore(value ?? {})
     selectedRef.current = value ?? {}
     const request = registration
-      ? Api.fetchPost("/api/registration/stores", { init_data: getTelegramInitData(), city_id: cityId }, {}, false, false)
+      ? Api.fetchPost("/api/registration/stores", {
+          platform: getPlatform() === "vk" ? "vk" : "telegram",
+          init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(), city_id: cityId
+        }, {}, false, false)
       : Api.fetchGet(`/api/favorite-locations/stores?city_id=${cityId}`)
     async function requestStores() {
       try {
@@ -152,7 +156,11 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
       if (search.trim()) params.set("search", search.trim())
       const registrationSearch = search.trim() || null
       const request = registration
-        ? Api.fetchPost("/api/registration/locations", { init_data: getTelegramInitData(), city_id: cityId, store_id: activeStore.id, selected_location_ids: selectedRef.current[activeStore.id] ?? [], search: registrationSearch, page: 1, page_size: 30 }, {}, false, false)
+        ? Api.fetchPost("/api/registration/locations", {
+            platform: getPlatform() === "vk" ? "vk" : "telegram",
+            init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
+            city_id: cityId, store_id: activeStore.id, selected_location_ids: selectedRef.current[activeStore.id] ?? [], search: registrationSearch, page: 1, page_size: 30
+          }, {}, false, false)
         : Api.fetchGet(`/api/favorite-locations?${params}`)
       async function requestLocations() {
         try {
@@ -196,7 +204,11 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
     if (search.trim()) params.set("search", search.trim())
     const registrationSearch = search.trim() || null
     const request = registration
-      ? Api.fetchPost("/api/registration/locations", { init_data: getTelegramInitData(), city_id: cityId, store_id: activeStore.id, selected_location_ids: selectedRef.current[activeStore.id] ?? [], search: registrationSearch, page: nextPage, page_size: 30 }, {}, false, false)
+        ? Api.fetchPost("/api/registration/locations", {
+            platform: getPlatform() === "vk" ? "vk" : "telegram",
+            init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
+            city_id: cityId, store_id: activeStore.id, selected_location_ids: selectedRef.current[activeStore.id] ?? [], search: registrationSearch, page: nextPage, page_size: 30
+          }, {}, false, false)
       : Api.fetchGet(`/api/favorite-locations?${params}`)
     try {
       const response = await request

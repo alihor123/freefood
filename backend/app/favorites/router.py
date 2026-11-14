@@ -93,7 +93,7 @@ async def registration_cities(
     payload: RegistrationCityRequest, db: AsyncSession = Depends(get_db)
 ):
     """Возвращает страницу городов после проверки Telegram initData."""
-    await service.registration_user(payload.init_data, db)
+    await service.registration_user(payload.init_data, db, payload.platform)
     return await service.city_directory(
         payload.search, payload.page, payload.page_size, db
     )
@@ -104,7 +104,7 @@ async def registration_stores(
     payload: RegistrationStoresRequest, db: AsyncSession = Depends(get_db)
 ):
     """Возвращает сети без предварительно выбранных точек."""
-    await service.registration_user(payload.init_data, db)
+    await service.registration_user(payload.init_data, db, payload.platform)
     return await service.list_stores(payload.city_id, db)
 
 
@@ -113,7 +113,7 @@ async def registration_locations(
     payload: RegistrationLocationsRequest, db: AsyncSession = Depends(get_db)
 ):
     """Возвращает страницу точек для выбранного города и сети."""
-    await service.registration_user(payload.init_data, db)
+    await service.registration_user(payload.init_data, db, payload.platform)
     return await service.location_page(
         payload.city_id,
         payload.store_id,

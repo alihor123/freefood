@@ -113,6 +113,43 @@ def test_vk_registration_and_telegram_user_can_share_external_id(
     assert sorted(client.portal.call(load_platforms)) == ["telegram", "vk"]
 
 
+def test_vk_onboarding_can_load_city_store_and_locations_before_signup(
+    client, catalog
+):
+    launch_data = _signed_vk_data(user_id=700002)
+    headers = {"X-Device-Id": "53c7a49f-8c60-4c47-a8e6-8e4ac238f73e"}
+    pending = client.post(
+        "/api/auth/vk", json={"init_data": launch_data}, headers=headers
+    )
+    assert pending.status_code == 202
+
+    common_body = {"platform": "vk", "init_data": launch_data}
+    cities = client.post("/api/registration/cities", json=common_body)
+    assert cities.status_code == 200
+    assert cities.json()["items"]
+
+    stores = client.post(
+        "/api/registration/stores",
+        json={**common_body, "city_id": 1},
+    )
+    assert stores.status_code == 200
+    assert stores.json()["items"]
+
+    locations = client.post(
+        "/api/registration/locations",
+        json={**common_body, "city_id": 1, "store_id": catalog["store"]},
+    )
+    assert locations.status_code == 200
+
+    registered = client.post(
+        "/api/auth/register",
+        json={**common_body, "city_id": 1, "skip": True},
+        headers=headers,
+    )
+    assert registered.status_code == 200
+    assert registered.json()["user"]["platform"] == "vk"
+
+
 @pytest.mark.parametrize("offset", [-settings.VK_LAUNCH_PARAMS_TTL_SECONDS - 1, settings.VK_CLOCK_SKEW_SECONDS + 1])
 def test_vk_launch_rejects_expired_and_future_timestamps(offset, monkeypatch):
     monkeypatch.setattr(settings, "VK_APP_ID", 123456)
