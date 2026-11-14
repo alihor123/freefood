@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PositiveInt
 
 
 class StoreDirectoryItem(BaseModel):
@@ -8,6 +8,8 @@ class StoreDirectoryItem(BaseModel):
     name: str
     logo_url: str | None = None
     selected_location_ids: list[int] = Field(default_factory=list)
+    total_locations: int
+    selection_limit: int
 
 
 class StoreDirectoryResponse(BaseModel):
@@ -28,6 +30,7 @@ class LocationListResponse(BaseModel):
     page_size: int
     pages: int
     limit: int
+    selection_limit: int
     selected_count: int
 
 
@@ -53,7 +56,7 @@ class RegistrationStoresRequest(RegistrationRequest):
 class RegistrationLocationsRequest(RegistrationRequest):
     city_id: int = Field(gt=0)
     store_id: int = Field(gt=0)
-    selected_location_ids: list[int] = Field(default_factory=list, max_length=500)
+    selected_location_ids: list[PositiveInt] = Field(default_factory=list)
     search: str | None = Field(default=None, min_length=1, max_length=100)
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)

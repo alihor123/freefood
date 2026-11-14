@@ -310,7 +310,6 @@ async def _create_catalog() -> dict[str, int]:
                 discount_percent=product.discount_percent,
                 in_stock=product.in_stock,
                 last_checked=product.last_checked,
-                is_catalog=True,
             )
             for product in products.values()
         )

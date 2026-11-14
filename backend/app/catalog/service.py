@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import Row, Select, case, func, or_, select
+from sqlalchemy import Row, Select, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.models import (
@@ -21,6 +21,8 @@ from app.catalog.schemas import (
     CategoryListResponse,
     CategoryRead,
     CatalogProductSummary,
+    LocationListResponse,
+    LocationRead,
     ProductDetail,
     ProductFilters,
     ProductListResponse,
@@ -75,11 +77,30 @@ async def list_stores(city_id: int, db: AsyncSession) -> StoreListResponse:
     return StoreListResponse(items=items, total=len(items))
 
 
+async def list_locations(
+    city_id: int, db: AsyncSession, store_ids: list[int] | None = None
+) -> LocationListResponse:
+    """Возвращает активные точки выбранного города для фильтра каталога."""
+    query = (
+        select(StoreLocation)
+        .join(Store, Store.id == StoreLocation.store_id)
+        .where(StoreLocation.city_id == city_id, StoreLocation.is_active, Store.is_active)
+    )
+    if store_ids:
+        query = query.where(StoreLocation.store_id.in_(store_ids))
+    locations = (await db.scalars(query.order_by(Store.name, StoreLocation.address, StoreLocation.id))).all()
+    items = [
+        LocationRead(id=location.id, address=location.address, store_id=location.store_id)
+        for location in locations
+    ]
+    return LocationListResponse(items=items, total=len(items))
+
+
 async def list_categories(
     filters: CategoryFilters, city_id: int, db: AsyncSession
 ) -> CategoryListResponse:
     """Общие категории с количеством товаров выбранных сетей в городе."""
-    offers = _location_observations(utc_now(), city_id)
+    offers = _location_observations(utc_now(), city_id, include_stale=True)
     counts = (
         select(Product.app_category_id.label("category_id"), func.count(func.distinct(Product.id)).label("total"))
         .join(offers, offers.c.product_id == Product.id)
@@ -109,8 +130,9 @@ def _location_observations(
     *,
     offer_since: datetime | None = None,
     location_ids: set[int] | None = None,
+    include_stale: bool = False,
 ):
-    """Берёт последний снимок города и свежие адресные предложения."""
+    """Берёт свежие адресные предложения или все известные снимки города."""
     if offer_since is None:
         offer_since = now - timedelta(hours=settings.tracked_offer_max_age_hours)
     offers = (
@@ -123,15 +145,12 @@ def _location_observations(
             ProductOffer.discount_percent,
             ProductOffer.in_stock,
             ProductOffer.last_checked,
-            ProductOffer.is_catalog,
         )
         .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
-        .where(
-            StoreLocation.is_active,
-            StoreLocation.city_id == city_id,
-            or_(ProductOffer.is_catalog, ProductOffer.last_checked >= offer_since),
-        )
+        .where(StoreLocation.is_active, StoreLocation.city_id == city_id)
     )
+    if not include_stale:
+        offers = offers.where(ProductOffer.last_checked >= offer_since)
     if product_id is not None:
         offers = offers.where(ProductOffer.product_id == product_id)
     if location_ids is not None:
@@ -141,8 +160,13 @@ def _location_observations(
 
 def _offer_order(offers):
     return (
-        offers.in_stock.desc().nulls_last(),
-        offers.discount_percent.desc().nulls_last(),
+        case(
+            (offers.in_stock.is_(True) & offers.current_price_kopecks.is_not(None), 0),
+            (offers.in_stock.is_(False) & offers.current_price_kopecks.is_not(None), 1),
+            (offers.in_stock.is_(True), 2),
+            (offers.in_stock.is_(False), 3),
+            else_=4,
+        ),
         offers.current_price_kopecks.asc().nulls_last(),
         offers.location_id,
     )
@@ -201,27 +225,14 @@ def _filtered_products(filters: ProductFilters, best_offer) -> Select:
 async def list_products(
     filters: ProductFilters, city_id: int, db: AsyncSession
 ) -> ProductListResponse:
-    observations = _location_observations(utc_now(), city_id).c
-    conditions = []
-    if filters.min_discount_percent is not None:
-        conditions.extend(
-            (
-                observations.in_stock.is_(True),
-                observations.discount_percent >= filters.min_discount_percent,
-            )
-        )
-    if filters.min_price is not None:
-        conditions.append(
-            observations.current_price_kopecks
-            >= rubles_to_kopecks(filters.min_price, round_up=True)
-        )
-    if filters.max_price is not None:
-        conditions.append(
-            observations.current_price_kopecks
-            <= rubles_to_kopecks(filters.max_price, round_up=False)
-        )
-    if filters.in_stock is not None:
-        conditions.append(observations.in_stock.is_(filters.in_stock))
+    location_ids = (
+        set(filters.location_ids)
+        if filters.location_ids and settings.CATALOG_SCAN_ALL_LOCATIONS
+        else None
+    )
+    observations = _location_observations(
+        utc_now(), city_id, location_ids=location_ids, include_stale=True
+    ).c
     best_offer = (
         select(
             *observations,
@@ -232,13 +243,29 @@ async def list_products(
             )
             .label("position"),
         )
-        .where(*conditions)
         .subquery()
     )
 
     query = _filtered_products(filters, best_offer)
-    total = await db.scalar(select(func.count()).select_from(query.subquery()))
     offer = best_offer.c
+    if filters.min_discount_percent is not None:
+        query = query.where(
+            offer.in_stock.is_(True),
+            offer.discount_percent >= filters.min_discount_percent,
+        )
+    if filters.min_price is not None:
+        query = query.where(
+            offer.current_price_kopecks
+            >= rubles_to_kopecks(filters.min_price, round_up=True)
+        )
+    if filters.max_price is not None:
+        query = query.where(
+            offer.current_price_kopecks
+            <= rubles_to_kopecks(filters.max_price, round_up=False)
+        )
+    if filters.in_stock is not None:
+        query = query.where(offer.in_stock.is_(filters.in_stock))
+    total = await db.scalar(select(func.count()).select_from(query.subquery()))
     sort_order = {
         "discount_desc": case((offer.in_stock.is_(True), offer.discount_percent))
         .desc()
@@ -328,30 +355,25 @@ async def get_product(
         if offer.last_checked is not None and offer.last_checked >= cutoff
     ]
     offers = [read_offer(offer) for offer in fresh_rows]
-    # Цена каталога доступна и тогда, когда его точка не входит в избранное.
-    catalog_observations = _location_observations(now, city_id, product.id).c
-    catalog_offer = (
+    # Сводка берёт свежую точку избранного города, затем лучший известный снимок.
+    all_observations = _location_observations(
+        now, city_id, product.id, include_stale=True
+    ).c
+    best_city_offer = (
         await db.execute(
-            select(*catalog_observations)
-            .where(
-                catalog_observations.is_catalog,
-                catalog_observations.last_checked.is_not(None),
-            )
-            .order_by(catalog_observations.last_checked.desc())
-            .limit(1)
+            select(*all_observations).order_by(*_offer_order(all_observations)).limit(1)
         )
     ).first()
-    summary_offer = (
-        fresh_rows[0]
-        if fresh_rows and fresh_rows[0].current_price_kopecks is not None
-        else catalog_offer
+    summary_offer = next(
+        (offer for offer in fresh_rows if offer.current_price_kopecks is not None),
+        best_city_offer,
     )
     return ProductDetail(
         **_catalog_summary(product, summary_offer).model_dump(),
         description=product.description,
-        catalog_location_id=catalog_offer.location_id if catalog_offer else None,
-        catalog_location_address=catalog_offer.address if catalog_offer else None,
-        catalog_offer=read_offer(catalog_offer) if catalog_offer else None,
+        catalog_location_id=best_city_offer.location_id if best_city_offer else None,
+        catalog_location_address=best_city_offer.address if best_city_offer else None,
+        catalog_offer=read_offer(best_city_offer) if best_city_offer else None,
         offers=offers,
         checked_locations=len(offers),
         total_locations=total_locations,

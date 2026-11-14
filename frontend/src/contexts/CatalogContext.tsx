@@ -23,6 +23,7 @@ type CatalogContextValue = {
 export const defaultCatalogFilters: CatalogFilters = {
   search: "",
   storeIds: [],
+  locationIds: [],
   categoryIds: [],
   minDiscountPercent: null,
   minPrice: null,

@@ -48,7 +48,6 @@ def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, logi
                     location_id=moscow_location,
                     current_price_kopecks=9500,
                     in_stock=True,
-                    is_catalog=True,
                     last_checked=utc_now(),
                 )
             )

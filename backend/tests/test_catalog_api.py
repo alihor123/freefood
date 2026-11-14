@@ -168,19 +168,23 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert client.get("/api/products/999999").status_code == 404
 
 
-def test_card_uses_catalog_price_without_adding_its_address_to_favorites(client, catalog):
-    catalog_location_id = client.get(
+def test_card_uses_best_city_price_without_adding_its_address_to_favorites(
+    client, catalog
+):
+    card_before = client.get(
         f"/api/products/{catalog['chocolate']}"
-    ).json()["catalog_location_id"]
+    ).json()
+    location_id = card_before["price_location_id"]
     response = client.put(
-        f"/api/favorite-locations/{catalog_location_id}",
+        f"/api/favorite-locations/{location_id}",
         json={"selected": False},
     )
     assert response.status_code == 200
 
     card = client.get(f"/api/products/{catalog['chocolate']}").json()
     assert card["current_price"] == "129.99"
-    assert card["catalog_offer"]["current_price"] == "129.99"
+    assert card["price_location_id"] == location_id
+    assert card["price_location_address"] == "ул. Энгельса, 1"
     assert card["offers"] == []
     assert card["checked_locations"] == 0
 
@@ -213,7 +217,7 @@ def _save_offers(client, product_id, offers):
     client.portal.call(add_offers)
 
 
-def test_catalog_uses_best_available_discount_and_counts_known_addresses(
+def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
     client, catalog
 ):
     product_id = catalog["chocolate"]
@@ -252,33 +256,32 @@ def test_catalog_uses_best_available_discount_and_counts_known_addresses(
     )
     card = client.get(f"/api/products/{product_id}").json()
 
-    assert card["catalog_location_address"] == "ул. Энгельса, 1"
-    assert card["price_location_address"] == "ул. Уральская, 7"
-    assert card["discount_percent"] == "40.00"
-    assert card["current_price"] == "119.5"
-    assert card["previous_price"] == "209.5"
+    assert card["price_location_address"] == "ул. Пионерская, 70"
+    assert card["discount_percent"] == "10.00"
+    assert card["current_price"] == "109.5"
+    assert card["previous_price"] is None
     assert card["checked_locations"] == 5
     assert card["total_locations"] == 10
-    # Цена до скидки принадлежит конкретной точке, а не общей карточке товара.
-    assert card["offers"][0]["previous_price"] == "209.5"
-    assert card["offers"][2]["previous_price"] is None
+    # Fresh offers stay address-specific and sort before out-of-stock or unknown rows.
+    assert card["offers"][1]["previous_price"] == "209.5"
+    assert card["offers"][4]["previous_price"] is None
     assert [(row["address"], row["in_stock"]) for row in card["offers"][:4]] == [
+        ("ул. Пионерская, 70", True),
         ("ул. Уральская, 7", True),
         ("ул. Энгельса, 1", True),
-        ("ул. Пионерская, 70", True),
         ("ул. Светлая, 67", False),
     ]
 
     products = client.get("/api/products", params={"min_discount_percent": 40}).json()
     assert products["total"] == 1
-    assert products["items"][0]["price_location_address"] == "ул. Уральская, 7"
-    assert products["items"][0]["current_price"] == "119.5"
+    assert products["items"][0]["price_location_address"] == "ул. Доронина, 19"
+    assert products["items"][0]["current_price"] == "10"
 
     mismatched = client.get(
         "/api/products",
         params={
             "search": "шоколад",
-            "min_discount_percent": 40,
+            "min_discount_percent": 100,
             "max_price": 110,
         },
     ).json()
@@ -301,7 +304,7 @@ def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catal
     )
 
 
-def test_stale_snapshot_is_available_separately_from_fresh_offers(client, catalog):
+def test_stale_snapshot_remains_summary_but_is_not_a_fresh_offer(client, catalog):
     product_id = catalog["chocolate"]
     checked_at = (utc_now() - timedelta(days=2)).replace(microsecond=0)
     _save_offers(
@@ -319,12 +322,12 @@ def test_stale_snapshot_is_available_separately_from_fresh_offers(client, catalo
 
     assert summary["discount_percent"] == "35.00"
     assert summary["current_price"] == "129.99"
+    assert summary["price_location_address"] == "ул. Энгельса, 1"
     assert card["checked_locations"] == 0
     assert card["offers"] == []
-    assert card["catalog_offer"]["location_id"] == card["catalog_location_id"]
-    assert card["catalog_offer"]["address"] == "ул. Энгельса, 1"
-    assert card["catalog_offer"]["current_price"] == "129.99"
-    assert card["catalog_offer"]["last_checked"] == checked_at.isoformat().replace(
+    assert card["price_location_address"] == "ул. Энгельса, 1"
+    assert card["current_price"] == "129.99"
+    assert card["last_checked"] == checked_at.isoformat().replace(
         "+00:00", "Z"
     )
 

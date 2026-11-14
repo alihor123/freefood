@@ -2,7 +2,8 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from pydantic import PositiveInt
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -12,6 +13,7 @@ from app.catalog import offer_refresh, service
 from app.catalog.schemas import (
     CategoryFilters,
     CategoryListResponse,
+    LocationListResponse,
     ProductDetail,
     ProductFilters,
     ProductListResponse,
@@ -21,9 +23,28 @@ from app.catalog.schemas import (
 )
 from app.database import get_db
 from app.favorites.models import FavoriteLocation
+from app.cities.service import city_is_enabled
 
 
-catalog_router = APIRouter(tags=["Каталог"])
+async def require_catalog_city(user: User = Depends(get_current_user)) -> None:
+    """Проверяет уже загруженный город профиля без дополнительного SQL-запроса."""
+    if not city_is_enabled(user.city.code):
+        raise HTTPException(status_code=403, detail="Город недоступен")
+
+
+catalog_router = APIRouter(
+    tags=["Каталог"], dependencies=[Depends(require_catalog_city)]
+)
+
+
+@catalog_router.get("/locations", response_model=LocationListResponse)
+async def get_locations(
+    store_ids: Annotated[list[PositiveInt] | None, Query()] = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> LocationListResponse:
+    """Активные точки города для фильтра по адресу."""
+    return await service.list_locations(user.city_id, db, store_ids)
 
 
 @catalog_router.get("/stores", response_model=StoreListResponse)

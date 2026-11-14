@@ -52,13 +52,24 @@ const categorySchema = z.object({
   product_count: z.number().nullable().optional()
 })
 const categoriesResponseSchema = z.object({ items: z.array(categorySchema) })
+const locationSchema = z.object({
+  id: z.number(),
+  address: z.string(),
+  store_id: z.number()
+})
+const locationsResponseSchema = z.object({
+  items: z.array(locationSchema),
+  total: z.number()
+})
 
 export type Product = z.infer<typeof productSchema>
 export type Store = z.infer<typeof storeSchema>
 export type Category = z.infer<typeof categorySchema>
+export type CatalogLocation = z.infer<typeof locationSchema>
 export type CatalogFilters = {
   search: string
   storeIds: number[]
+  locationIds: number[]
   categoryIds: number[]
   minDiscountPercent: number | null
   minPrice: number | null
@@ -83,6 +94,7 @@ export async function fetchProducts(filters: CatalogFilters, page: number) {
   const params = queryString({
     search: filters.search.trim() || null,
     store_ids: filters.storeIds,
+    location_ids: filters.locationIds,
     category_ids: filters.categoryIds,
     min_discount_percent: filters.minDiscountPercent,
     min_price: filters.minPrice,
@@ -118,6 +130,18 @@ export async function fetchCategories(storeIds: number[]) {
   try {
     const response = await Api.fetchGet(`/api/categories${params}`, {}, false, true, false)
     return (await parseApiResponse(response, categoriesResponseSchema)).items
+  }
+  catch (error) {
+    throwApiResponseError(error)
+  }
+}
+
+// Загружает адреса активного города, при необходимости ограничивая сети.
+export async function fetchLocations(storeIds: number[]) {
+  const params = queryString({ store_ids: storeIds })
+  try {
+    const response = await Api.fetchGet("/api/locations" + params, {}, false, true, false)
+    return (await parseApiResponse(response, locationsResponseSchema)).items
   }
   catch (error) {
     throwApiResponseError(error)

@@ -94,7 +94,6 @@ class ProductOffer(Base):
     discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     in_stock: Mapped[bool | None] = mapped_column(Boolean)
     last_checked: Mapped[datetime | None] = mapped_column(UTCDateTime())
-    is_catalog: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     needs_tracking_check: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false()
     )

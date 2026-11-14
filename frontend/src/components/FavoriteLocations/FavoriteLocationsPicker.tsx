@@ -17,12 +17,12 @@ import SelectedStar from "../../assets/icons/star-selected.svg?react"
 import UnselectedStar from "../../assets/icons/star-unselected.svg?react"
 import styles from "./FavoriteLocationsPicker.module.css"
 
-const storeSchema = z.object({ id: z.number(), name: z.string(), logo_url: z.string().nullable().optional(), selected_location_ids: z.array(z.number()) })
+const storeSchema = z.object({ id: z.number(), name: z.string(), logo_url: z.string().nullable().optional(), selected_location_ids: z.array(z.number()), total_locations: z.number(), selection_limit: z.number() })
 const storesSchema = z.object({ items: z.array(storeSchema), limit: z.number() })
 const locationSchema = z.object({ id: z.number(), address: z.string(), is_selected: z.boolean() })
 const locationsSchema = z.object({
   items: z.array(locationSchema), total: z.number(), page: z.number(), page_size: z.number(),
-  pages: z.number(), limit: z.number(), selected_count: z.number()
+  pages: z.number(), limit: z.number(), selection_limit: z.number(), selected_count: z.number()
 })
 type Store = z.infer<typeof storeSchema>
 type Location = z.infer<typeof locationSchema>
@@ -60,8 +60,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
   // Хранит состояние загрузки списка и следующих страниц.
   const [loadingLocations, setLoadingLocations] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  // Хранит лимит выбора и адреса с ожидающим сохранением.
-  const [limit, setLimit] = useState(0)
+  // Хранит адреса с ожидающим сохранением.
   const [pendingIds, setPendingIds] = useState<number[]>([])
   // Хранит ошибку загрузки адресов.
   const [error, setError] = useState(false)
@@ -109,7 +108,6 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
         if (cancelled) return
         setStores(data.items)
         setLoadedCityId(cityId)
-        setLimit(data.limit)
         if (!value || Object.keys(value).length === 0) {
           const initial = Object.fromEntries(data.items.map((store) => [store.id, registration ? [] : store.selected_location_ids]))
           setSelectedByStore(initial)
@@ -176,7 +174,6 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
           if (requestId.current !== id || queryKeyRef.current !== queryKey) return
           setLocations(data.items)
           setPageInfo(data)
-          setLimit(data.limit)
         } catch {
           if (requestId.current === id && queryKeyRef.current === queryKey) setError(true)
         } finally {
@@ -235,7 +232,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
     if (!activeStore || pendingIds.includes(location.id)) return
     const currentIds = selectedRef.current[activeStore.id] ?? []
     const selected = !currentIds.includes(location.id)
-    if (selected && currentIds.length >= limit) return
+    if (selected && currentIds.length >= activeStore.selection_limit) return
     updateSelection(activeStore.id, location.id, selected)
     setLocations((current) => current.map((item) => item.id === location.id ? { ...item, is_selected: selected } : item))
     if (registration) return
@@ -281,7 +278,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
             <Button className={styles.storeButton}>
               {store.logo_url ? <img className={styles.logo} src={store.logo_url} alt="" /> : <MagnitLogo className={styles.logo} aria-hidden="true" />}
               <span className={styles.storeName}>{store.name}</span>
-              <span className={styles.storeCount}>{count} из {limit}</span>
+              <span className={styles.storeCount}>{count} из {store.selection_limit}</span>
               <ChevronDownIcon className={styles.chevron} aria-hidden="true" />
             </Button>
             <Popover className={styles.popover} placement="bottom" containerPadding={16} shouldFlip scrollRef={listRef} shouldCloseOnInteractOutside={() => true}>
@@ -297,7 +294,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
                   <ListBox aria-label="Адреса магазинов" selectionMode="none" className={styles.locationOptions}>
                   {locations.map((location) => {
                     const selected = (selectedByStore[store.id] ?? []).includes(location.id)
-                    const disabled = !selected && (selectedByStore[store.id]?.length ?? 0) >= limit
+                    const disabled = !selected && (selectedByStore[store.id]?.length ?? 0) >= store.selection_limit
                     return <ListBoxItem key={location.id} id={location.id} textValue={location.address} isDisabled={disabled || pendingIds.includes(location.id)} className={`${styles.location} ${selected ? styles.selected : ""} ${disabled ? styles.limitReached : ""}`} onPointerDown={() => { searchWasFocusedRef.current = document.activeElement === searchInputRef.current }}
                       onAction={() => {
                         void toggleLocation(location)

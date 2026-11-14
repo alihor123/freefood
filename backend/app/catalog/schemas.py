@@ -20,6 +20,7 @@ class ProductFilters(BaseModel):
     search: str | None = Field(default=None, min_length=1, max_length=200)
     store_id: int | None = Field(default=None, gt=0)
     store_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
+    location_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
     category_id: int | None = Field(default=None, gt=0)
     category_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list)
     min_discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
@@ -60,6 +61,21 @@ class StoreListResponse(BaseModel):
     """Список магазинов каталога."""
 
     items: list[StoreRead]
+    total: int = Field(ge=0)
+
+
+class LocationRead(BaseModel):
+    """Точка сети, доступная в выбранном городе."""
+
+    id: int = Field(gt=0)
+    address: str = Field(min_length=1)
+    store_id: int = Field(gt=0)
+
+
+class LocationListResponse(BaseModel):
+    """Точки города для фильтра каталога."""
+
+    items: list[LocationRead]
     total: int = Field(ge=0)
 
 

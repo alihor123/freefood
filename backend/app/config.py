@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     CATALOG_SCHEDULE_ENABLED: bool = True
     # Включает фоновую предзагрузку каталога для городов без данных.
     CATALOG_PRELOAD_ENABLED: bool = False
+    # Каталог: true — все активные точки города, false — первая успешно проверенная.
+    CATALOG_SCAN_ALL_LOCATIONS: bool = False
     # Необязательный список кодов пилотных городов через запятую.
     CITY_PILOT_CODES: str = ""
     # Час ежедневного обновления каталога по московскому времени.
@@ -103,6 +105,15 @@ class Settings(BaseSettings):
     NOTIFICATIONS_SEND_ENABLED: bool = True
     # Интервал проверки очереди уведомлений в секундах.
     NOTIFICATIONS_SEND_INTERVAL_SECONDS: int = 60
+
+    @field_validator("CITY_PILOT_CODES")
+    @classmethod
+    def normalize_city_pilot_codes(cls, value: str) -> str:
+        """Убирает пустые элементы и пробелы в списке кодов пилотных городов."""
+        codes = list(dict.fromkeys(code.strip() for code in value.split(",") if code.strip()))
+        if value.strip() and not codes:
+            raise ValueError("CITY_PILOT_CODES должен содержать хотя бы один код")
+        return ",".join(codes)
 
     @field_validator("TELEGRAM_MINI_APP_URL", "VK_MINI_APP_URL", mode="before")
     @classmethod
@@ -129,6 +140,17 @@ class Settings(BaseSettings):
         if self.TRACKED_OFFER_MAX_AGE_HOURS is not None:
             return self.TRACKED_OFFER_MAX_AGE_HOURS
         return 2 * self.TRACKED_UPDATE_INTERVAL_HOURS
+
+    @property
+    def city_pilot_codes(self) -> tuple[str, ...]:
+        """Возвращает очищенные коды городов или пустой кортеж без фильтра."""
+        return tuple(
+            dict.fromkeys(
+                code.strip()
+                for code in self.CITY_PILOT_CODES.split(",")
+                if code.strip()
+            )
+        )
 
 
 settings = Settings()

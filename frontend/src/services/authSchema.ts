@@ -12,6 +12,7 @@ export const authUserSchema = z.object({
   id: z.number(),
   platform: z.enum(["telegram", "vk"]).default("telegram"),
   vk_group_id: z.number().nullish(),
+  catalog_scan_all_locations: z.boolean().default(false),
   external_id: z.number().optional(),
   telegram_id: z.number().nullish(),
   username: z.string().nullable(),

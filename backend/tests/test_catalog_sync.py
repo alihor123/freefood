@@ -244,12 +244,17 @@ def test_only_full_crawl_marks_missing_products_out_of_stock(client, run_sync):
     assert _offer(client, "2").discount_percent is None
 
 
-def test_invalid_card_preserves_previous_snapshot(client, run_sync):
+def test_partial_catalog_updates_valid_items_and_preserves_missing_offer(
+    client, run_sync
+):
     run_sync([_raw("1", 10), _raw("2", 20)])
+    previous_check = _offer(client, "2").last_checked
     run_sync([_raw("1", 40), _raw("2", 10, price=-5)])
 
-    assert _offer(client, "1").discount_percent == Decimal("10.00")
+    assert _offer(client, "1").discount_percent == Decimal("40.00")
     assert _offer(client, "2").in_stock is True
+    assert _offer(client, "2").discount_percent == Decimal("20.00")
+    assert _offer(client, "2").last_checked == previous_check
 
 
 def test_valid_duplicate_repairs_invalid_card(client, run_sync):
@@ -286,7 +291,9 @@ def test_first_load_keeps_existing_catalog(client, run_sync):
     assert _offer(client, "1").last_checked == last_checked
 
 
-def test_preload_saves_preview_and_full_refresh_replaces_it(client, monkeypatch):
+def test_preload_keeps_missing_offers_until_full_refresh_confirms_absence(
+    client, monkeypatch
+):
     location = _query(
         client, select(StoreLocation).where(StoreLocation.external_id == "860497")
     )[0]
@@ -305,13 +312,19 @@ def test_preload_saves_preview_and_full_refresh_replaces_it(client, monkeypatch)
     client.portal.call(partial(sync.update_catalog, preview=True))
     assert calls == [3]
     assert _query(client, select(CityCatalogState))[0].status == "partial"
-    assert _offer(client, "1").is_catalog
+    preview_offer = _offer(client, "1")
+    assert preview_offer.in_stock is True
+    assert preview_offer.current_price_kopecks == 10000
 
     client.portal.call(partial(sync.update_catalog, city_id=location.city_id))
     assert calls == [3, None]
     assert _query(client, select(CityCatalogState))[0].last_success_at is not None
-    assert _offer(client, "2").is_catalog
-    assert not _offer(client, "1").is_catalog
+    full_offer = _offer(client, "2")
+    assert full_offer.in_stock is True
+    assert full_offer.current_price_kopecks == 10000
+    missing_offer = _offer(client, "1")
+    assert missing_offer.in_stock is False
+    assert missing_offer.current_price_kopecks is None
 
 
 def test_rate_limit_stops_fallback_and_pauses_tracked_job(client, monkeypatch):
@@ -375,7 +388,8 @@ def test_unknown_category_size_uses_direct_product_request(
 ):
     run_sync([_raw("1", 0)])
     product = _product(client, "1")
-    _track(client, login(), product_id=product.id, min_discount_percent=20)
+    headers = login()
+    _track(client, headers, product_id=product.id, min_discount_percent=20)
     monkeypatch.setattr(sync.magnit, "category_page_count", lambda *_: None)
     category_requests = []
     product_requests = []
@@ -428,7 +442,8 @@ def test_manual_observation_is_not_lost_before_scheduled_notification(
 ):
     run_sync([_raw("1", 0)])
     product = _product(client, "1")
-    _track(client, login(), product_id=product.id, min_discount_percent=20)
+    headers = login()
+    _track(client, headers, product_id=product.id, min_discount_percent=20)
     location = _query(client, select(StoreLocation))[0]
 
     async def save_observation():
@@ -456,6 +471,33 @@ def test_manual_observation_is_not_lost_before_scheduled_notification(
     assert _offer(client, "1").needs_tracking_check is False
     client.portal.call(sync.update_tracked_offers)
     assert len(_notifications(client)) == 1
+
+
+def test_catalog_scan_defers_notification_until_tracked_offer_check(
+    client, run_sync, login, monkeypatch
+):
+    run_sync([_raw("1", 0)])
+    product = _product(client, "1")
+    headers = login()
+    user_id = _user_id(client, headers)
+    _track(client, headers, product_id=product.id, min_discount_percent=20)
+    location = _query(client, select(StoreLocation))[0]
+
+    async def read_catalog(_location, **_):
+        item = sync.magnit.parse_product(
+            _raw("1", 30, storeCode=location.external_id)
+        )
+        return {item.external_id: item}, True
+
+    monkeypatch.setattr(sync, "_read_catalog", read_catalog)
+    client.portal.call(sync._refresh_city_catalog, [location])
+
+    assert _notifications(client) == []
+    assert _offer(client, "1").needs_tracking_check is True
+
+    client.portal.call(sync.update_tracked_offers)
+
+    assert _notifications(client) == [(user_id, "Товар 1", Decimal("30.00"))]
 
 
 def test_individual_rules_share_cheaper_category_and_stop_early(

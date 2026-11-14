@@ -61,6 +61,12 @@ class UserDTO(BaseModel):
 
     @computed_field
     @property
+    def catalog_scan_all_locations(self) -> bool:
+        """Сообщает клиенту, включён ли обход каталога всех точек города."""
+        return settings.CATALOG_SCAN_ALL_LOCATIONS
+
+    @computed_field
+    @property
     def telegram_id(self) -> int | None:
         return self.external_id if self.platform == "telegram" else None
 

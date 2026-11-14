@@ -10,7 +10,7 @@ from app.auth.models import User
 from app.catalog.sync import update_catalog
 from app.cities.models import City, CityCatalogState
 from app.cities.schemas import CitySelection, CityStatus
-from app.cities.service import city_has_locations
+from app.cities.service import city_has_locations, city_is_enabled
 from app.config import settings
 from app.database import get_db
 from app.notifications.models import Notification
@@ -36,6 +36,8 @@ async def _city_status(
     city: City, request: Request, db: AsyncSession, *, retry: bool = False
 ) -> CityStatus:
     """Первый визит запускает одну общую загрузку для всех пользователей города."""
+    if not city_is_enabled(city.code):
+        return CityStatus(city=city, status="failed")
     states = list(
         await db.scalars(
             select(CityCatalogState).where(CityCatalogState.city_id == city.id)

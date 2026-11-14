@@ -1,4 +1,5 @@
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.models import Store, StoreLocation
@@ -7,16 +8,29 @@ from app.config import settings
 
 
 async def default_city(db: AsyncSession) -> City:
-    """Выбирает Москву после первой успешной загрузки её каталога."""
+    """Выбирает доступный город, предпочитая готовую Москву и Ханты-Мансийск."""
+    available = list(
+        await db.scalars(
+            select(City)
+            .where(city_has_locations())
+            .order_by(City.id)
+        )
+    )
+    if not available:
+        raise HTTPException(status_code=503, detail="Нет доступных городов")
+
+    available_by_id = {city.id: city for city in available}
     moscow_ready = await db.scalar(
-        select(CityCatalogState.city_id)
-        .where(
+        select(CityCatalogState.city_id).where(
             CityCatalogState.city_id == MOSCOW_CITY_ID,
             CityCatalogState.last_success_at.is_not(None),
         )
-        .limit(1)
     )
-    return await db.get_one(City, moscow_ready or KHANTY_CITY_ID)
+    if moscow_ready in available_by_id:
+        return available_by_id[moscow_ready]
+    if KHANTY_CITY_ID in available_by_id:
+        return available_by_id[KHANTY_CITY_ID]
+    return available[0]
 
 
 def city_has_locations():
@@ -29,6 +43,16 @@ def city_has_locations():
         )
         .exists()
     )
-    if settings.CITY_PILOT_CODES:
-        return locations & City.code.in_(settings.CITY_PILOT_CODES.split(","))
-    return locations
+    return locations & city_is_enabled_query()
+
+
+def city_is_enabled(code: str | None) -> bool:
+    """Проверяет, разрешён ли город текущим списком пилотных кодов."""
+    allowed_codes = settings.city_pilot_codes
+    return not allowed_codes or (code is not None and code in allowed_codes)
+
+
+def city_is_enabled_query(code_column=City.code):
+    """Возвращает SQL-условие для общего фильтра пилотных городов."""
+    allowed_codes = settings.city_pilot_codes
+    return code_column.in_(allowed_codes) if allowed_codes else true()

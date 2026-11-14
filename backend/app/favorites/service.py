@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.catalog.models import Store, StoreLocation, normalize_search_text
 from app.cities.models import City
+from app.cities.service import city_is_enabled_query
 from app.config import settings
 from app.favorites.models import FavoriteLocation, UserCitySettings
 
@@ -16,20 +17,32 @@ def _limit() -> int:
     return settings.FAVORITE_LOCATIONS_LIMIT_PER_STORE
 
 
+def _selection_limit(location_count: int) -> int:
+    """Ограничивает выбор числом активных точек сети в городе."""
+    return min(_limit(), location_count)
+
+
 async def list_stores(
     city_id: int, db: AsyncSession, selected_ids: list[int] | None = None
 ) -> dict:
     """Возвращает сети, доступные в городе, и выбранные точки."""
     rows = (
         await db.execute(
-            select(Store.id, Store.name, Store.logo_url)
+            select(
+                Store.id,
+                Store.name,
+                Store.logo_url,
+                func.count(StoreLocation.id).label("total_locations"),
+            )
             .join(StoreLocation, StoreLocation.store_id == Store.id)
+            .join(City, City.id == StoreLocation.city_id)
             .where(
                 StoreLocation.city_id == city_id,
                 StoreLocation.is_active,
                 Store.is_active,
+                city_is_enabled_query(),
             )
-            .group_by(Store.id)
+            .group_by(Store.id, Store.name, Store.logo_url)
             .order_by(Store.name)
         )
     ).all()
@@ -41,7 +54,11 @@ async def list_stores(
                 select(StoreLocation.store_id, StoreLocation.id).where(
                     StoreLocation.id.in_(selected_ids),
                     StoreLocation.city_id == city_id,
+                    StoreLocation.is_active,
+                    Store.is_active,
                 )
+                .join(Store, Store.id == StoreLocation.store_id)
+                .join(City, City.id == StoreLocation.city_id)
             )
         ).all()
         for store_id, location_id in selected_rows:
@@ -53,6 +70,8 @@ async def list_stores(
                 "name": row.name,
                 "logo_url": row.logo_url,
                 "selected_location_ids": selected_by_store.get(row.id, []),
+                "total_locations": row.total_locations,
+                "selection_limit": _selection_limit(row.total_locations),
             }
             for row in rows
         ],
@@ -76,12 +95,21 @@ async def location_page(
         StoreLocation.store_id == store_id,
         StoreLocation.is_active,
         Store.is_active,
+        city_is_enabled_query(),
     ]
+    base_conditions = conditions.copy()
+    total_locations = await db.scalar(
+        select(func.count(StoreLocation.id))
+        .join(Store)
+        .join(City, City.id == StoreLocation.city_id)
+        .where(*conditions)
+    ) or 0
     if search:
         # SQLite не меняет регистр кириллицы, поэтому сравниваем нормализованные адреса.
         candidates = await db.execute(
             select(StoreLocation.id, StoreLocation.address)
             .join(Store)
+            .join(City, City.id == StoreLocation.city_id)
             .where(*conditions)
         )
         needle = normalize_search_text(search.strip())
@@ -93,9 +121,22 @@ async def location_page(
         conditions.append(StoreLocation.id.in_(matching_ids))
 
     selected_ids = set(selected_ids or [])
+    if selected_ids:
+        valid_selected_ids = set(
+            (await db.scalars(
+                select(StoreLocation.id)
+                .join(Store)
+                .join(City, City.id == StoreLocation.city_id)
+                .where(*base_conditions, StoreLocation.id.in_(selected_ids))
+            )).all()
+        )
+        selected_ids = valid_selected_ids
     total = (
         await db.scalar(
-            select(func.count(StoreLocation.id)).join(Store).where(*conditions)
+            select(func.count(StoreLocation.id))
+            .join(Store)
+            .join(City, City.id == StoreLocation.city_id)
+            .where(*conditions)
         )
         or 0
     )
@@ -103,6 +144,7 @@ async def location_page(
         await db.execute(
             select(StoreLocation.id, StoreLocation.address)
             .join(Store)
+            .join(City, City.id == StoreLocation.city_id)
             .where(*conditions)
             .order_by(
                 case((StoreLocation.id.in_(selected_ids), 0), else_=1),
@@ -127,6 +169,7 @@ async def location_page(
         "page_size": page_size,
         "pages": (total + page_size - 1) // page_size,
         "limit": _limit(),
+        "selection_limit": _selection_limit(total_locations),
         "selected_count": len(selected_ids),
     }
 
@@ -174,10 +217,22 @@ async def replace_favorites(
             store_id: random.sample(ids, min(len(ids), _limit()))
             for store_id, ids in grouped.items()
         }
-    elif any(len(ids) > _limit() for ids in grouped.values()):
-        raise HTTPException(
-            status_code=400, detail="Превышен лимит избранных точек сети"
-        )
+    else:
+        for store_id, ids in grouped.items():
+            location_count = await db.scalar(
+                select(func.count(StoreLocation.id))
+                .join(Store)
+                .where(
+                    StoreLocation.city_id == city_id,
+                    StoreLocation.store_id == store_id,
+                    StoreLocation.is_active,
+                    Store.is_active,
+                )
+            ) or 0
+            if len(ids) > _selection_limit(location_count):
+                raise HTTPException(
+                    status_code=400, detail="Превышен лимит избранных точек сети"
+                )
     await db.execute(
         FavoriteLocation.__table__.delete().where(
             FavoriteLocation.user_id == user.id,
@@ -230,15 +285,28 @@ async def set_favorite(
             await db.scalar(
                 select(func.count(FavoriteLocation.location_id))
                 .join(StoreLocation, StoreLocation.id == FavoriteLocation.location_id)
+                .join(Store, Store.id == StoreLocation.store_id)
                 .where(
                     FavoriteLocation.user_id == user.id,
                     StoreLocation.store_id == row.store_id,
                     StoreLocation.city_id == row.city_id,
+                    StoreLocation.is_active,
+                    Store.is_active,
                 )
             )
             or 0
         )
-        if count >= _limit():
+        location_count = await db.scalar(
+            select(func.count(StoreLocation.id))
+            .join(Store)
+            .where(
+                StoreLocation.store_id == row.store_id,
+                StoreLocation.city_id == row.city_id,
+                StoreLocation.is_active,
+                Store.is_active,
+            )
+        ) or 0
+        if count >= _selection_limit(location_count):
             raise HTTPException(
                 status_code=409, detail="Достигнут лимит избранных точек сети"
             )
