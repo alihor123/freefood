@@ -19,8 +19,10 @@ WELCOME = (
 
 def create_vk_bot() -> Bot:
     """Создаёт бота и регистрирует обработчик приветствия."""
-    bot = Bot(token=settings.VK_BOT_TOKEN)
-    bot.polling = BotPolling(api=bot.api, group_id=settings.VK_GROUP_ID)
+    bot = Bot(
+        token=settings.VK_BOT_TOKEN,
+        polling=BotPolling(group_id=settings.VK_GROUP_ID),
+    )
 
     @bot.on.message(text=["Начать", "начать", "/start"])
     async def welcome(message: Message):

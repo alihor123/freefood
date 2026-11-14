@@ -170,3 +170,16 @@ def test_vk_lifespan_yields_none_without_credentials(monkeypatch):
     import asyncio
 
     asyncio.run(run())
+
+
+def test_vk_bot_constructs_with_configured_community(monkeypatch):
+    """Ловит несовместимое создание polling до запуска реальных запросов VK."""
+    from vkbottle import BotPolling
+    from app.vk_bot import create_vk_bot
+
+    monkeypatch.setattr(settings, "VK_BOT_TOKEN", "test-community-token")
+    monkeypatch.setattr(settings, "VK_GROUP_ID", 123456)
+    monkeypatch.setattr(settings, "VK_APP_ID", 654321)
+    bot = create_vk_bot()
+    assert isinstance(bot.polling, BotPolling)
+    assert bot.polling.api is bot.api
