@@ -93,6 +93,10 @@
   background: var(--surface);
 }
 
+.categoryCard {
+  grid-template-columns: 70px minmax(0, 1fr) 44px;
+}
+
 .image {
   width: 56px;
   height: 56px;
@@ -103,9 +107,10 @@
 }
 
 .categoryImage {
-  padding: 14px;
-  filter: grayscale(1);
-  opacity: .62;
+  width: 70px;
+  height: 70px;
+  padding: 0;
+  color: #000;
 }
 
 .cardContent {
@@ -328,6 +333,12 @@
   overflow: hidden;
   border-radius: 10px;
   background: white;
+}
+
+.previewCategory {
+  width: 70px;
+  height: 70px;
+  flex-basis: 70px;
 }
 
 .previewImage img {

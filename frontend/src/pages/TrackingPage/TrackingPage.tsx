@@ -45,7 +45,7 @@ export default function TrackingPage() {
               const updating = updatingRuleIds.has(rule.id)
               const CategoryIcon = !isProduct && category?.name ? categoryIcons[category.name] : undefined
               return (
-                <div className={styles.card} key={rule.id}>
+                <div className={`${styles.card} ${!isProduct ? styles.categoryCard : ""}`} key={rule.id}>
                   {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : CategoryIcon && <CategoryIcon className={`${styles.image} ${styles.categoryImage}`} aria-hidden="true" />}
                   <button className={styles.cardContent} type="button" disabled={updating} onClick={() => edit(rule)}>
                     <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>

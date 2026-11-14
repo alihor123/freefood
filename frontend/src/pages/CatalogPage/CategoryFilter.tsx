@@ -12,12 +12,15 @@ type CategoryFilterProps = {
   onSelectionChange: (ids: number[]) => void
 }
 
+// В свёрнутом списке видно 3,5 строки высотой 38 px.
+const collapsedListHeight = 133
+
 // Показывает компактный список или плавно раскрывает все категории.
 export default function CategoryFilter({ categories, selectedIds, onSelectionChange }: CategoryFilterProps) {
   // Поиск и раскрытие относятся только к открытому окну фильтров.
   const [query, setQuery] = useState("")
   const [expanded, setExpanded] = useState(false)
-  const [contentHeight, setContentHeight] = useState(247)
+  const [contentHeight, setContentHeight] = useState(collapsedListHeight)
   // Измеряем сам список, чтобы анимация учитывала переносы строк и результаты поиска.
   const listRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -70,7 +73,7 @@ export default function CategoryFilter({ categories, selectedIds, onSelectionCha
         </button>
       </div>
       <motion.div ref={viewportRef} className={expanded ? `${styles.categoryViewport} ${styles.categoryViewportExpanded}` : styles.categoryViewport}
-        initial={false} animate={{ height: expanded ? contentHeight : Math.min(contentHeight, 247) }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
+        initial={false} animate={{ height: expanded ? contentHeight : Math.min(contentHeight, collapsedListHeight) }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
         <div id={listId} ref={listRef} className={styles.categoryOptions} role="group" aria-label="Категории">
           {visibleCategories.map((category) => (
             <label className={styles.checkbox} key={category.id}>

@@ -126,7 +126,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
             if (previewTarget?.type === "product") openProduct(previewTarget.id)
           }}>
             {(previewImage || CategoryIcon) && (
-              <div className={styles.previewImage}>
+              <div className={`${styles.previewImage} ${isCategoryPreview ? styles.previewCategory : ""}`}>
                 {CategoryIcon ? <CategoryIcon className={styles.categoryImage} aria-hidden="true" /> : <img src={previewImage ?? undefined} alt="" />}
               </div>
             )}
