@@ -91,10 +91,11 @@ async def list_categories(
     if filters.store_ids:
         counts = counts.where(Product.store_id.in_(filters.store_ids))
     counts = counts.group_by(Product.app_category_id).subquery()
+    # Категорию «Другое» показываем последней, остальные — по алфавиту.
     rows = (await db.execute(
         select(AppCategory, counts.c.total)
         .join(counts, counts.c.category_id == AppCategory.id)
-        .order_by(AppCategory.name, AppCategory.id)
+        .order_by(AppCategory.code == "other", AppCategory.name, AppCategory.id)
     )).all()
     items = [CategoryRead(id=category.id, code=category.code, name=category.name, product_count=count)
              for category, count in rows]

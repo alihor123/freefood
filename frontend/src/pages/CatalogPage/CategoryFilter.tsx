@@ -12,15 +12,12 @@ type CategoryFilterProps = {
   onSelectionChange: (ids: number[]) => void
 }
 
-// В свёрнутом списке видно 3,5 строки высотой 38 px.
-const collapsedListHeight = 133
-
-// Показывает компактный список или плавно раскрывает все категории.
+// Скрывает список целиком или плавно раскрывает все категории.
 export default function CategoryFilter({ categories, selectedIds, onSelectionChange }: CategoryFilterProps) {
   // Поиск и раскрытие относятся только к открытому окну фильтров.
   const [query, setQuery] = useState("")
   const [expanded, setExpanded] = useState(false)
-  const [contentHeight, setContentHeight] = useState(collapsedListHeight)
+  const [contentHeight, setContentHeight] = useState(0)
   // Измеряем сам список, чтобы анимация учитывала переносы строк и результаты поиска.
   const listRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
@@ -47,7 +44,13 @@ export default function CategoryFilter({ categories, selectedIds, onSelectionCha
   // Показывает начало новых результатов, даже если старый список был прокручен.
   function changeQuery(value: string) {
     if (viewportRef.current) viewportRef.current.scrollTop = 0
+    setExpanded(true)
     setQuery(value)
+  }
+
+  // Поиск только раскрывает список, даже если пользователь не меняет текст.
+  function openList() {
+    setExpanded(true)
   }
 
   // При раскрытии возвращает начало списка в видимую область.
@@ -64,16 +67,16 @@ export default function CategoryFilter({ categories, selectedIds, onSelectionCha
   }
 
   return (
-    <>
+    <div className={styles.categoryFilter}>
       <div className={styles.categorySearchField}>
-        <input className={styles.categorySearch} value={query} onChange={(event) => changeQuery(event.target.value)} placeholder="Поиск по категориям" aria-label="Поиск по категориям" />
+        <input className={styles.categorySearch} value={query} onFocus={openList} onClick={openList} onChange={(event) => changeQuery(event.target.value)} placeholder="Поиск по категориям" aria-label="Поиск по категориям" />
         {query && <button type="button" className={styles.categorySearchClear} onClick={() => changeQuery("")} aria-label="Очистить поиск по категориям"><CloseIcon aria-hidden="true" /></button>}
         <button type="button" className={styles.categoryExpandButton} onClick={toggleExpanded} aria-expanded={expanded} aria-controls={listId} aria-label={expanded ? "Свернуть список категорий" : "Показать все категории"}>
           <ChevronDownIcon className={styles.categoryExpandIcon} aria-hidden="true" />
         </button>
       </div>
-      <motion.div ref={viewportRef} className={expanded ? `${styles.categoryViewport} ${styles.categoryViewportExpanded}` : styles.categoryViewport}
-        initial={false} animate={{ height: expanded ? contentHeight : Math.min(contentHeight, collapsedListHeight) }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
+      <motion.div ref={viewportRef} className={styles.categoryViewport} inert={!expanded} aria-hidden={!expanded}
+        initial={false} animate={{ height: expanded ? contentHeight : 0, marginTop: expanded ? 10 : 0 }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
         <div id={listId} ref={listRef} className={styles.categoryOptions} role="group" aria-label="Категории">
           {visibleCategories.map((category) => (
             <label className={styles.checkbox} key={category.id}>
@@ -84,6 +87,6 @@ export default function CategoryFilter({ categories, selectedIds, onSelectionCha
           {visibleCategories.length === 0 && <div className={styles.categoryEmpty}>Категории не найдены</div>}
         </div>
       </motion.div>
-    </>
+    </div>
   )
 }

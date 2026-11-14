@@ -337,6 +337,8 @@
   font-size: 16px;
 }
 
+.categoryFilter { display: flex; min-width: 0; flex-direction: column; }
+
 .categorySearchField {
   display: flex;
   align-items: center;
@@ -355,8 +357,7 @@
 .categoryExpandButton { display: grid; width: 30px; height: 30px; flex: 0 0 30px; place-items: center; border: 0; padding: 0; background: transparent; color: var(--text-muted); cursor: pointer; }
 .categoryExpandIcon { display: block; width: 20px; height: 20px; transition: transform 220ms ease; }
 .categoryExpandButton[aria-expanded="true"] .categoryExpandIcon { transform: rotate(180deg); }
-.categoryViewport { flex: 0 0 auto; overflow-x: hidden; overflow-y: auto; scrollbar-width: none; overflow-anchor: none; }
-.categoryViewportExpanded { overflow-y: hidden; }
+.categoryViewport { flex: 0 0 auto; overflow: hidden; overflow-anchor: none; }
 .categoryViewport::-webkit-scrollbar { display: none; }
 .categoryOptions { display: flex; flex-direction: column; }
 .categoryOptions .checkbox { min-height: 38px; flex-shrink: 0; }
