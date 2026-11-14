@@ -4,11 +4,12 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
 from vkbottle import BotPolling, Keyboard, VKApps
 from vkbottle.bot import Bot, Message
 
-from app.config import settings
+from app.config import BACKEND_DIR, settings
 
 logger = logging.getLogger(__name__)
 WELCOME = (
@@ -17,11 +18,22 @@ WELCOME = (
 )
 
 
+class VkBotPolling(BotPolling):
+    """Хранит позицию очереди рядом с БД, а не в защищённом каталоге релиза."""
+
+    @property
+    def ts_state_path(self) -> Path:
+        database = Path(settings.DATABASE_NAME)
+        folder = database.parent if database.is_absolute() else BACKEND_DIR / database.parent
+        return folder / "vk-bot" / f"{self.group_id}.json"
+
+
 def create_vk_bot() -> Bot:
     """Создаёт бота и регистрирует обработчик приветствия."""
     bot = Bot(
         token=settings.VK_BOT_TOKEN,
-        polling=BotPolling(group_id=settings.VK_GROUP_ID),
+        polling=VkBotPolling(group_id=settings.VK_GROUP_ID),
+        skip_old_events=False,
     )
 
     @bot.on.message(text=["Начать", "начать", "/start"])

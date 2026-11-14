@@ -183,3 +183,16 @@ def test_vk_bot_constructs_with_configured_community(monkeypatch):
     bot = create_vk_bot()
     assert isinstance(bot.polling, BotPolling)
     assert bot.polling.api is bot.api
+
+
+def test_vk_polling_saves_position_next_to_database(monkeypatch, tmp_path):
+    """Позиция Long Poll переживает смену релиза и не требует записи в его папку."""
+    import json
+    from app.vk_bot import VkBotPolling
+
+    monkeypatch.setattr(settings, "DATABASE_NAME", str(tmp_path / "freefood.db"))
+    polling = VkBotPolling(group_id=123456, skip_old_events=False)
+    polling.save_server_ts({"ts": "42"})
+    assert polling.ts_state_path == tmp_path / "vk-bot" / "123456.json"
+    assert json.loads(polling.ts_state_path.read_text()) == {"ts": "42"}
+    assert polling.restore_server_ts({"ts": "43"})["ts"] == "42"

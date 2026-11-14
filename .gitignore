@@ -21,6 +21,7 @@ htmlcov/
 *.sqlite3-*
 *.log
 logs/
+vk-bot/
 *.bak
 *.bak-*
 ~$*.docx
