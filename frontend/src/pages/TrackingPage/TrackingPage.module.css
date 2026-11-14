@@ -164,6 +164,9 @@
   height: 20px;
   color: var(--text-muted);
   align-self: end;
+  justify-self: end;
+  /* Учитывает пустое поле SVG, чтобы кончик совпадал с краем тумблера. */
+  transform: translateX(-5px);
 }
 
 .storeMeta {
