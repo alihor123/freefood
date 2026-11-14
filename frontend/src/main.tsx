@@ -5,13 +5,13 @@ import { ToastProvider } from "./contexts/ToastContext"
 import { AuthProvider } from "./contexts/AuthContext"
 import { NotificationsProvider } from "./contexts/NotificationsContext"
 import { telegramWebAppReady, waitForTelegram } from "./services/helpers"
-import { usePlatformViewport } from "./hooks/usePlatformViewport"
+import { usePlatformInsets } from "./hooks/usePlatformInsets"
 import { getPlatform, normalizeLaunchRoute } from "./services/platform"
 import "./index.css"
 
 // Собирает провайдеры приложения и сообщает Telegram о готовности интерфейса.
 function Main() {
-  usePlatformViewport()
+  usePlatformInsets()
 
   // Ждёт загрузки Telegram SDK после первого рендера.
   useEffect(function notifyTelegramWhenReady() {

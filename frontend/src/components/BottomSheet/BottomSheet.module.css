@@ -3,7 +3,7 @@
   z-index: 10;
   inset: 0;
   /* React Aria учитывает высоту экрана над открытой клавиатурой. */
-  height: var(--app-viewport-height, 100dvh);
+  height: 100dvh;
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -24,7 +24,7 @@
   display: flex;
   width: 100%;
   max-height: 90vh;
-  max-height: calc(var(--app-viewport-height, 100dvh) * 0.9);
+  max-height: calc(100dvh * 0.9);
   flex-direction: column;
   gap: 8px;
   border-radius: 20px 20px 0 0;
@@ -35,7 +35,7 @@
 
 .tall {
   height: 90vh;
-  height: calc(var(--app-viewport-height, 100dvh) * 0.9);
+  height: calc(100dvh * 0.9);
 }
 
 .dialog {

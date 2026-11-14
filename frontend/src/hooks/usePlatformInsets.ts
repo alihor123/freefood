@@ -12,16 +12,10 @@ type Insets = {
 
 type PlatformBridgeEvent = Parameters<Parameters<typeof bridge.subscribe>[0]>[0]
 
-// Синхронизирует высоту видимой области и системные отступы VK с CSS.
-export function usePlatformViewport() {
-  useEffect(function updatePlatformViewport() {
+// Передаёт системные отступы VK в CSS. Высоту окна и клавиатуру не меняет.
+export function usePlatformInsets() {
+  useEffect(function updatePlatformInsets() {
     const root = document.documentElement
-    const viewport = window.visualViewport
-
-    // Обновляет высоту отдельно от safe area, в том числе при открытии клавиатуры.
-    function updateViewportHeight() {
-      root.style.setProperty("--app-viewport-height", `${viewport?.height ?? window.innerHeight}px`)
-    }
 
     // Применяет только числовые отступы VK; CSS объединит их с системным env().
     function updateInsets(insets?: Insets) {
@@ -31,11 +25,6 @@ export function usePlatformViewport() {
       root.style.setProperty("--vk-safe-area-bottom", `${insets.bottom}px`)
       root.style.setProperty("--vk-safe-area-left", `${insets.left}px`)
     }
-
-    updateViewportHeight()
-    viewport?.addEventListener("resize", updateViewportHeight)
-    viewport?.addEventListener("scroll", updateViewportHeight)
-    window.addEventListener("resize", updateViewportHeight)
 
     if (getPlatform() === "vk") {
       function handleVkConfig(event: PlatformBridgeEvent) {
@@ -61,12 +50,8 @@ export function usePlatformViewport() {
       }
       void loadVkConfig()
 
-      return function stopVkViewportUpdates() {
+      return function stopVkInsetsUpdates() {
         bridge.unsubscribe(handleVkConfig)
-        viewport?.removeEventListener("resize", updateViewportHeight)
-        viewport?.removeEventListener("scroll", updateViewportHeight)
-        window.removeEventListener("resize", updateViewportHeight)
-        root.style.removeProperty("--app-viewport-height")
         root.style.removeProperty("--vk-safe-area-top")
         root.style.removeProperty("--vk-safe-area-right")
         root.style.removeProperty("--vk-safe-area-bottom")
@@ -74,11 +59,5 @@ export function usePlatformViewport() {
       }
     }
 
-    return function stopViewportUpdates() {
-      viewport?.removeEventListener("resize", updateViewportHeight)
-      viewport?.removeEventListener("scroll", updateViewportHeight)
-      window.removeEventListener("resize", updateViewportHeight)
-      root.style.removeProperty("--app-viewport-height")
-    }
   }, [])
 }
