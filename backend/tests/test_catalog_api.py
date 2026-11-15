@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from app.catalog.models import ProductOffer, StoreLocation
+from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.database import AsyncSessionLocal, utc_now
 
 
@@ -398,6 +398,76 @@ def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
     assert saved.last_checked > now - timedelta(minutes=1)
 
 
+def test_manual_refresh_skips_missing_offer_after_fresh_full_scan(
+    client, catalog, monkeypatch
+):
+    locations = _locations_for_city(client, 1)
+    missing = _locations_for_product(client, catalog["chocolate"], locations)[-1]
+    _set_catalog_checked_at(client, missing.id, utc_now())
+    calls = []
+
+    async def fetch_product(*_args, **_kwargs):
+        calls.append(True)
+        raise AssertionError("A fresh full scan already checked this missing product")
+
+    from app.catalog.adapters import magnit
+
+    monkeypatch.setattr(magnit, "fetch_product", fetch_product)
+    response = client.post(
+        f"/api/products/{catalog['chocolate']}/offers/refresh",
+        json={
+            "scope": "selected",
+            "location_ids": [missing.id],
+            "after_location_id": missing.id - 1,
+        },
+    )
+
+    assert response.status_code == 200
+    result = response.json()
+    assert calls == []
+    assert result["after_location_id"] == missing.id - 1
+    assert result["remaining_locations"] == 0
+    assert result["product"]["checked_locations"] >= 1
+
+
+def test_manual_refresh_does_not_trust_stale_full_scan_marker(
+    client, catalog, monkeypatch
+):
+    locations = _locations_for_city(client, 1)
+    stale = _locations_for_product(client, catalog["chocolate"], locations)[-1]
+    _set_catalog_checked_at(client, stale.id, utc_now() - timedelta(days=2))
+    calls = []
+
+    async def fetch_product(store_code, product_id, **_kwargs):
+        calls.append(store_code)
+        return {
+            "productId": product_id,
+            "name": "Тёмный ШОКОЛАД 70%",
+            "storeCode": store_code,
+            "price": 9000,
+            "quantity": 1,
+            "promotion": {"discountPercent": None, "oldPrice": None, "isPromotion": False},
+            "gallery": [],
+            "category": {"id": 22, "name": "Сладости"},
+        }
+
+    from app.catalog.adapters import magnit
+
+    monkeypatch.setattr(magnit, "fetch_product", fetch_product)
+    response = client.post(
+        f"/api/products/{catalog['chocolate']}/offers/refresh",
+        json={
+            "scope": "selected",
+            "location_ids": [stale.id],
+            "after_location_id": stale.id - 1,
+        },
+    )
+
+    assert response.status_code == 200
+    assert calls == [stale.external_id]
+    assert response.json()["after_location_id"] == stale.id
+
+
 def _locations_for_city(client, city_id):
     async def query():
         async with AsyncSessionLocal() as db:
@@ -408,6 +478,27 @@ def _locations_for_city(client, city_id):
                     .order_by(StoreLocation.id)
                 )
             )
+
+    return client.portal.call(query)
+
+
+def _set_catalog_checked_at(client, location_id, checked_at):
+    async def save():
+        async with AsyncSessionLocal() as db:
+            location = await db.get(StoreLocation, location_id)
+            location.catalog_checked_at = checked_at
+            await db.commit()
+
+    client.portal.call(save)
+
+
+def _locations_for_product(client, product_id, locations):
+    async def query():
+        async with AsyncSessionLocal() as db:
+            store_id = await db.scalar(
+                select(Product.store_id).where(Product.id == product_id)
+            )
+            return [location for location in locations if location.store_id == store_id]
 
     return client.portal.call(query)
 

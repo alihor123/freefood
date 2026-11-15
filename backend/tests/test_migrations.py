@@ -57,3 +57,38 @@ def test_device_migration_preserves_existing_data_and_matches_models(
         with closing(sqlite3.connect(database_path)) as db:
             assert db.execute("SELECT * FROM auth_sessions").fetchone() == before
         command.upgrade(config, "head")
+
+
+def test_catalog_checked_marker_migration_preserves_location_data(tmp_path, monkeypatch):
+    database_path = tmp_path / "catalog-marker.db"
+    monkeypatch.setattr(settings, "DATABASE_NAME", str(database_path))
+    config = Config(str(BACKEND_DIR / "alembic.ini"))
+    with patch("logging.config.fileConfig"):
+        command.upgrade(config, "20261115_0020")
+        with closing(sqlite3.connect(database_path)) as db, db:
+            db.execute("INSERT INTO stores (id, code, name, is_active) VALUES (998, 'marker-test', 'Тест', 1)")
+            db.execute("INSERT INTO cities (id, name, region) VALUES (998, 'Город', 'Регион')")
+            db.execute(
+                "INSERT INTO store_locations "
+                "(id, store_id, city_id, address, external_id, store_type, is_active) "
+                "VALUES (998, 998, 998, 'Адрес', 'point-marker-test', '1', 1)"
+            )
+
+        command.upgrade(config, "20261115_0021")
+        with closing(sqlite3.connect(database_path)) as db:
+            assert db.execute(
+                "SELECT store_id, city_id, address, external_id, catalog_checked_at "
+                "FROM store_locations WHERE id = 998"
+            ).fetchone() == (998, 998, "Адрес", "point-marker-test", None)
+            assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+        command.downgrade(config, "20261115_0020")
+        command.upgrade(config, "20261115_0021")
+        with closing(sqlite3.connect(database_path)) as db:
+            assert db.execute(
+                "SELECT address, external_id FROM store_locations WHERE id = 998"
+            ).fetchone() == ("Адрес", "point-marker-test")
+            assert "catalog_checked_at" in {
+                column[1]
+                for column in db.execute("PRAGMA table_info(store_locations)")
+            }

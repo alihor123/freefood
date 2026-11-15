@@ -6,7 +6,7 @@ from decimal import InvalidOperation
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import sync
@@ -43,9 +43,20 @@ def _unchecked_locations(
             StoreLocation.id > after_location_id,
             StoreLocation.id.in_(location_ids),
             or_(
-                ProductOffer.id.is_(None),
-                ProductOffer.last_checked.is_(None),
-                ProductOffer.last_checked < offer_since,
+                (
+                    ProductOffer.id.is_(None)
+                    & (
+                        StoreLocation.catalog_checked_at.is_(None)
+                        | (StoreLocation.catalog_checked_at < offer_since)
+                    )
+                ),
+                and_(
+                    ProductOffer.id.is_not(None),
+                    or_(
+                        ProductOffer.last_checked.is_(None),
+                        ProductOffer.last_checked < offer_since,
+                    ),
+                ),
             ),
         )
     )

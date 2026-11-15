@@ -74,6 +74,9 @@ def test_default_scan_continues_after_failure_then_stops_at_first_complete(
     missing = client.portal.call(get_missing_product)
     client.portal.call(_add_offer, locations[0], missing.id)
     client.portal.call(_add_offer, locations[1], missing.id)
+    markers_before = client.portal.call(
+        _catalog_markers, [location.id for location in locations[:2]]
+    )
     calls = []
     monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "")
 
@@ -90,8 +93,11 @@ def test_default_scan_continues_after_failure_then_stops_at_first_complete(
     assert calls == [locations[0].id, locations[1].id]
     unchanged = client.portal.call(_offer, missing.id, locations[0].id)
     absent = client.portal.call(_offer, missing.id, locations[1].id)
+    markers = client.portal.call(_catalog_markers, [location.id for location in locations[:2]])
     assert unchanged.in_stock is True
     assert absent.in_stock is False
+    assert markers[locations[0].id] == markers_before[locations[0].id]
+    assert markers[locations[1].id] is not None
 
 
 def test_all_locations_scan_continues_after_first_complete(client, catalog, monkeypatch):
@@ -155,6 +161,9 @@ def test_partial_response_does_not_invalidate_and_catalog_preserves_pending_chan
     product_id = client.portal.call(mark_pending)
     client.portal.call(_add_offer, locations[0], catalog["candy"])
     client.portal.call(_add_offer, locations[1], catalog["candy"])
+    markers_before = client.portal.call(
+        _catalog_markers, [location.id for location in locations]
+    )
     monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 
     async def read(location, **_):
@@ -167,7 +176,18 @@ def test_partial_response_does_not_invalidate_and_catalog_preserves_pending_chan
     stale = client.portal.call(_offer, catalog["candy"], locations[0].id)
     absent = client.portal.call(_offer, catalog["candy"], locations[1].id)
     changed = client.portal.call(_offer, product_id, locations[0].id)
+    markers = client.portal.call(_catalog_markers, [location.id for location in locations])
     assert stale.in_stock is True
     assert absent.in_stock is False
+    assert markers[locations[0].id] == markers_before[locations[0].id]
+    assert markers[locations[1].id] is not None
     assert changed.needs_tracking_check is True
     assert changed.discount_percent == Decimal("30.00")
+
+
+async def _catalog_markers(location_ids: list[int]) -> dict[int, object]:
+    async with AsyncSessionLocal() as db:
+        locations = await db.scalars(
+            select(StoreLocation).where(StoreLocation.id.in_(location_ids))
+        )
+        return {location.id: location.catalog_checked_at for location in locations}

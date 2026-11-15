@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from app.catalog.models import ProductOffer, StoreLocation
+from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
 
@@ -22,6 +22,24 @@ async def _locations_for_city(city_id: int) -> list[StoreLocation]:
             await db.scalars(
                 select(StoreLocation)
                 .where(StoreLocation.city_id == city_id, StoreLocation.is_active)
+                .order_by(StoreLocation.id)
+            )
+        )
+
+
+async def _locations_for_product(product_id: int) -> list[StoreLocation]:
+    async with AsyncSessionLocal() as db:
+        store_id = await db.scalar(
+            select(Product.store_id).where(Product.id == product_id)
+        )
+        return list(
+            await db.scalars(
+                select(StoreLocation)
+                .where(
+                    StoreLocation.city_id == 1,
+                    StoreLocation.store_id == store_id,
+                    StoreLocation.is_active,
+                )
                 .order_by(StoreLocation.id)
             )
         )
@@ -126,6 +144,71 @@ def test_catalog_chooses_cheapest_in_stock_offer_before_filters(client, catalog)
     assert client.get(
         "/api/products", params={"search": "шоколад", "min_price": 80}
     ).json()["total"] == 0
+
+
+def test_zero_and_missing_prices_do_not_create_product_price_summary(client, catalog):
+    locations = client.portal.call(_locations_for_product, catalog["chocolate"])
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            locations[0].id: {
+                "current_price_kopecks": 0,
+                "previous_price_kopecks": 10000,
+                "discount_percent": Decimal("100"),
+                "in_stock": False,
+                "last_checked": utc_now(),
+            },
+            locations[1].id: {
+                "current_price_kopecks": None,
+                "previous_price_kopecks": None,
+                "discount_percent": Decimal("100"),
+                "in_stock": True,
+                "last_checked": utc_now(),
+            },
+        },
+    )
+
+    detail = client.get(f"/api/products/{catalog['chocolate']}").json()
+    summary = next(
+        item
+        for item in client.get("/api/products", params={"search": "шоколад"}).json()["items"]
+        if item["id"] == catalog["chocolate"]
+    )
+
+    assert detail["current_price"] is None
+    assert detail["previous_price"] is None
+    assert detail["discount_percent"] is None
+    assert detail["price_location_id"] is None
+    assert summary["current_price"] is None
+    assert summary["discount_percent"] is None
+
+
+def test_selected_out_of_stock_zero_price_has_no_summary(client, catalog):
+    locations = client.portal.call(_locations_for_product, catalog["chocolate"])
+    location = locations[0]
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            location.id: {
+                "current_price_kopecks": 0,
+                "previous_price_kopecks": 10000,
+                "discount_percent": Decimal("100"),
+                "in_stock": False,
+                "last_checked": utc_now(),
+            }
+        },
+    )
+
+    detail = client.get(
+        f"/api/products/{catalog['chocolate']}", params={"location_ids": location.id}
+    ).json()
+
+    assert detail["selected_checked_locations"] == 1
+    assert detail["selected_offers"][0]["in_stock"] is False
+    assert detail["current_price"] is None
+    assert detail["discount_percent"] is None
 
 
 def test_location_endpoint_and_optional_location_filter(client, catalog, monkeypatch):

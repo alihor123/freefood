@@ -371,6 +371,9 @@ async def _refresh_city_catalog(
                     update_category=True,
                 )
                 if complete:
+                    saved_location = await db.get(StoreLocation, location.id)
+                    if saved_location is not None:
+                        saved_location.catalog_checked_at = utc_now()
                     has_complete_location = True
                     await _save_catalog_state(
                         db, location.city_id, location.store_id, "ready"

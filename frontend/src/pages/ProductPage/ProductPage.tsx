@@ -27,7 +27,7 @@ type OfferScope = "favorites" | "selected"
 
 // Форматирует цену товара для карточки.
 function formatPrice(price: number | null) {
-  return price === null ? "Нет данных о цене" : `${new Intl.NumberFormat("ru-RU").format(price)} ₽`
+  return price === null || price <= 0 ? "Нет данных о цене" : `${new Intl.NumberFormat("ru-RU").format(price)} ₽`
 }
 
 type ProductOffersSectionProps = {
@@ -57,6 +57,8 @@ function ProductOffersSection({
   onRefresh
 }: ProductOffersSectionProps) {
   const remaining = Math.max(0, total - checked)
+  const availableOffers = offers.filter((offer) => offer.in_stock === true)
+  const noAvailableOffers = checked > 0 && checked === total && availableOffers.length === 0
   return (
     <div className={styles.section} role="region" aria-label={title}>
       <div className={styles.sectionTitle} role="heading" aria-level={2}>{title}</div>
@@ -67,21 +69,21 @@ function ProductOffersSection({
           {total === 0
             ? emptyMessage
             : checked === 0
-              ? "Данные устарели. Нажмите «Обновить»."
+              ? "Нет актуальных данных. Нажмите «Обновить»."
               : `Актуальные данные по ${checked} из ${total} точек`}
         </div>
       )}
-      {offers.map((offer) => (
+      {availableOffers.map((offer) => (
         <div className={styles.offer} key={offer.location_id}>
           <div className={styles.offerDetails}>
             <div className={styles.offerAddress}>{offer.address}</div>
-            {offer.in_stock === true && offer.current_price !== null && (
+            {offer.in_stock === true && (
               <div className={`${styles.offerPrices} ${styles.copyable}`}>
                 <span className={styles.offerCurrentPrice}>{formatPrice(offer.current_price)}</span>
-                {offer.previous_price !== null && offer.previous_price > offer.current_price && (
+                {offer.current_price !== null && offer.current_price > 0 && offer.previous_price !== null && offer.previous_price > offer.current_price && (
                   <span className={styles.offerOldPrice}>{formatPrice(offer.previous_price)}</span>
                 )}
-                {offer.discount_percent !== null && offer.discount_percent > 0 && (
+                {offer.current_price !== null && offer.current_price > 0 && offer.discount_percent !== null && offer.discount_percent > 0 && (
                   <span className={styles.offerDiscount}>−{new Intl.NumberFormat("ru-RU").format(offer.discount_percent)}%</span>
                 )}
               </div>
@@ -100,6 +102,9 @@ function ProductOffersSection({
           </div>
         </div>
       ))}
+      {!initialLoading && noAvailableOffers && (
+        <div className={styles.coverage}>В проверенных магазинах товар не найден.</div>
+      )}
       {Array.from({ length: refreshing ? Math.min(remaining, 3) : initialLoading ? 1 : 0 }, (_, index) => (
         <div className={`${styles.offer} ${styles.offerSkeleton}`} key={`pending-${index}`} aria-hidden="true">
           <div className={styles.offerDetails}>
@@ -167,13 +172,15 @@ export default function ProductPage() {
   const summaryOffers = selectedLocationIds ? selectedOffers : favoriteOffers
   let cheapestOffer: ProductDetail["offers"][number] | undefined
   for (const offer of summaryOffers) {
-    if (offer.in_stock !== true || offer.current_price === null) continue
+    if (offer.in_stock !== true || offer.current_price === null || offer.current_price <= 0) continue
     if (!cheapestOffer || offer.current_price < (cheapestOffer.current_price ?? Infinity)) cheapestOffer = offer
   }
-  // Пока ответ не пришёл, показываем цену из переданной карточки каталога.
+  // Пока ответ не пришёл, показываем только положительную цену карточки каталога.
   const priceSource = product
-    ? cheapestOffer ?? (product.current_price !== null ? product : undefined)
-    : preview?.product
+    ? cheapestOffer ?? (product.in_stock === true && product.current_price !== null && product.current_price > 0 ? product : undefined)
+    : preview?.product.current_price !== null && preview?.product.current_price !== undefined && preview.product.current_price > 0
+      ? preview.product
+      : undefined
   const price = priceSource?.current_price ?? null
   const previousPrice = priceSource?.previous_price ?? null
   const discount = priceSource?.discount_percent ?? null

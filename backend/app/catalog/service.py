@@ -154,22 +154,67 @@ def _location_observations(
         offer_since = now - timedelta(hours=settings.tracked_offer_max_age_hours)
     offers = (
         select(
-            ProductOffer.product_id,
-            ProductOffer.location_id,
+            func.coalesce(ProductOffer.product_id, product_id).label("product_id"),
+            func.coalesce(ProductOffer.location_id, StoreLocation.id).label("location_id"),
             StoreLocation.address,
             ProductOffer.current_price_kopecks,
             ProductOffer.previous_price_kopecks,
             ProductOffer.discount_percent,
-            ProductOffer.in_stock,
-            ProductOffer.last_checked,
+            case(
+                (ProductOffer.id.is_(None), False),
+                else_=ProductOffer.in_stock,
+            ).label("in_stock"),
+            func.coalesce(
+                ProductOffer.last_checked,
+                case(
+                    (ProductOffer.id.is_(None), StoreLocation.catalog_checked_at),
+                    else_=None,
+                ),
+            ).label("last_checked"),
         )
-        .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
+        .select_from(StoreLocation)
+        .outerjoin(
+            ProductOffer,
+            (ProductOffer.location_id == StoreLocation.id)
+            & (ProductOffer.product_id == product_id),
+        )
         .where(StoreLocation.is_active, StoreLocation.city_id == city_id)
     )
-    if not include_stale:
-        offers = offers.where(ProductOffer.last_checked >= offer_since)
     if product_id is not None:
-        offers = offers.where(ProductOffer.product_id == product_id)
+        offers = offers.join(Product, Product.id == product_id).where(
+            StoreLocation.store_id == Product.store_id
+        )
+        offers = offers.add_columns(ProductOffer.id.label("offer_id"))
+        offers = offers.where(
+            ProductOffer.id.is_not(None)
+            | StoreLocation.catalog_checked_at.is_not(None)
+        )
+        if not include_stale:
+            offers = offers.where(
+                (ProductOffer.last_checked >= offer_since)
+                | (
+                    ProductOffer.id.is_(None)
+                    & (StoreLocation.catalog_checked_at >= offer_since)
+                )
+            )
+    else:
+        # Агрегатные запросы сохраняют прежнюю выборку только по предложениям.
+        offers = (
+            select(
+                ProductOffer.product_id,
+                ProductOffer.location_id,
+                StoreLocation.address,
+                ProductOffer.current_price_kopecks,
+                ProductOffer.previous_price_kopecks,
+                ProductOffer.discount_percent,
+                ProductOffer.in_stock,
+                ProductOffer.last_checked,
+            )
+            .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
+            .where(StoreLocation.is_active, StoreLocation.city_id == city_id)
+        )
+        if not include_stale:
+            offers = offers.where(ProductOffer.last_checked >= offer_since)
     if location_ids is not None:
         offers = offers.where(StoreLocation.id.in_(location_ids))
     return offers.subquery()
@@ -178,8 +223,8 @@ def _location_observations(
 def _offer_order(offers):
     return (
         case(
-            (offers.in_stock.is_(True) & offers.current_price_kopecks.is_not(None), 0),
-            (offers.in_stock.is_(False) & offers.current_price_kopecks.is_not(None), 1),
+            (offers.in_stock.is_(True) & (offers.current_price_kopecks > 0), 0),
+            (offers.in_stock.is_(False) & (offers.current_price_kopecks > 0), 1),
             (offers.in_stock.is_(True), 2),
             (offers.in_stock.is_(False), 3),
             else_=4,
@@ -190,23 +235,29 @@ def _offer_order(offers):
 
 
 def _catalog_summary(product: Product, offer: Row | None) -> CatalogProductSummary:
+    has_price = bool(
+        offer
+        and offer.in_stock is True
+        and offer.current_price_kopecks
+        and offer.current_price_kopecks > 0
+    )
     return CatalogProductSummary(
         id=product.id,
         store_id=product.store_id,
         category_id=product.app_category_id,
         name=product.name,
         image_url=product.image_url,
-        current_price=kopecks_to_rubles(offer.current_price_kopecks) if offer else None,
+        current_price=kopecks_to_rubles(offer.current_price_kopecks) if has_price else None,
         previous_price=kopecks_to_rubles(offer.previous_price_kopecks)
-        if offer
+        if has_price
         else None,
         discount_percent=offer.discount_percent
-        if offer and offer.in_stock is True
+        if has_price
         else None,
         in_stock=offer.in_stock if offer else None,
         last_checked=offer.last_checked if offer else None,
-        price_location_id=offer.location_id if offer else None,
-        price_location_address=offer.address if offer else None,
+        price_location_id=offer.location_id if has_price else None,
+        price_location_address=offer.address if has_price else None,
     )
 
 
@@ -273,11 +324,13 @@ async def list_products(
         )
     if filters.min_price is not None:
         query = query.where(
+            offer.current_price_kopecks > 0,
             offer.current_price_kopecks
             >= rubles_to_kopecks(filters.min_price, round_up=True)
         )
     if filters.max_price is not None:
         query = query.where(
+            offer.current_price_kopecks > 0,
             offer.current_price_kopecks
             <= rubles_to_kopecks(filters.max_price, round_up=False)
         )
@@ -414,7 +467,9 @@ async def get_product(
         ).c
         best_selected_offer = (
             await db.execute(
-                select(*selected_all).order_by(*_offer_order(selected_all)).limit(1)
+                select(*selected_all)
+                .order_by(*_offer_order(selected_all))
+                .limit(1)
             )
         ).first()
     # Сводка берёт свежую точку избранного города, затем лучший известный снимок.
@@ -423,7 +478,9 @@ async def get_product(
     ).c
     best_city_offer = (
         await db.execute(
-            select(*all_observations).order_by(*_offer_order(all_observations)).limit(1)
+            select(*all_observations)
+            .order_by(*_offer_order(all_observations))
+            .limit(1)
         )
     ).first()
     if selected_location_ids is not None:
@@ -431,13 +488,21 @@ async def get_product(
             (
                 offer
                 for offer in selected_fresh_rows or []
-                if offer.current_price_kopecks is not None
+                if offer.in_stock is True
+                and offer.current_price_kopecks is not None
+                and offer.current_price_kopecks > 0
             ),
             best_selected_offer,
         )
     else:
         summary_offer = next(
-            (offer for offer in fresh_rows if offer.current_price_kopecks is not None),
+            (
+                offer
+                for offer in fresh_rows
+                if offer.in_stock is True
+                and offer.current_price_kopecks is not None
+                and offer.current_price_kopecks > 0
+            ),
             best_city_offer,
         )
     return ProductDetail(

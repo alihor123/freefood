@@ -66,6 +66,8 @@ class StoreLocation(Base):
     store_type: Mapped[str] = mapped_column(
         String(16), default="1", server_default=text("'1'"), nullable=False
     )
+    # Только полный каталог позволяет считать отсутствующий в нём товар проверенным.
+    catalog_checked_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     is_active: Mapped[bool] = mapped_column(
         Boolean, default=True, server_default=true(), nullable=False
     )
