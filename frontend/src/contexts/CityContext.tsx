@@ -6,11 +6,16 @@ import { parseApiResponse } from "../services/response"
 import { useAuth } from "./AuthContext"
 import { useRouteSheet } from "../hooks/useRouteSheet"
 
-const statusSchema = z.object({ city: citySchema, status: z.enum(["loading", "ready", "failed"]) })
+const statusSchema = z.object({
+  city: citySchema,
+  status: z.enum(["loading", "ready", "failed"]),
+  catalog_scan_all_locations: z.boolean().default(false)
+})
 type City = z.infer<typeof citySchema>
 type CityStatus = z.infer<typeof statusSchema>
 type CityContextValue = {
   city: City | null
+  catalogScanAllLocations: boolean
   status: CityStatus["status"]
   pickerOpen: boolean
   setPickerOpen: (open: boolean) => void
@@ -106,6 +111,7 @@ export function CityProvider({ children }: PropsWithChildren) {
   return (
     <CityContext.Provider value={{
       city: current?.city ?? user?.city ?? null,
+      catalogScanAllLocations: current?.catalog_scan_all_locations ?? false,
       status,
       pickerOpen: citySheet.open,
       setPickerOpen: (open) => open ? citySheet.setOpen(true) : citySheet.close(),

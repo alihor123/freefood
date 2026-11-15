@@ -72,6 +72,35 @@ async def _catalog_cities() -> set[int]:
         )
 
 
+async def _expanded_city_ids() -> set[int]:
+    """Возвращает активные города, настроенные для расширенного обхода."""
+    async with AsyncSessionLocal() as db:
+        cities = (await db.scalars(select(City).where(city_is_enabled_query()))).all()
+        return {
+            city.id
+            for city in cities
+            if city.code and settings.is_expanded_city_code(city.code)
+        }
+
+
+async def _city_is_expanded(city_id: int) -> bool:
+    """Проверяет расширенный режим по коду города."""
+    async with AsyncSessionLocal() as db:
+        city_code = await db.scalar(select(City.code).where(City.id == city_id))
+    return bool(city_code and settings.is_expanded_city_code(city_code))
+
+
+async def update_expanded_catalog() -> None:
+    """Обновляет каталоги только городов с расширенным режимом."""
+    for city_id in sorted(await _expanded_city_ids()):
+        await update_catalog(city_id=city_id, force=True)
+
+
+async def update_expanded_tracked_offers() -> None:
+    """Проверяет отслеживания только в расширенных городах."""
+    await update_tracked_offers(expanded_only=True)
+
+
 def pause_source(error: magnit.MagnitRateLimitError) -> None:
     global _paused_until
     now = utc_now()
@@ -107,6 +136,7 @@ async def _read_catalog(
         store_code=location.external_id,
         categories=categories,
         store_type=location.store_type,
+        proxy=(settings.EXPANDED_MAGNIT_PROXY_URL or None if await _city_is_expanded(location.city_id) else None),
         **({"max_pages": max_pages} if max_pages is not None else {}),
         **(
             {"max_pages_per_category": max_pages_per_category}
@@ -353,7 +383,7 @@ async def _refresh_city_catalog(
                 location.external_id,
                 len(items),
             )
-            if complete and items and not settings.CATALOG_SCAN_ALL_LOCATIONS:
+            if complete and items and not await _city_is_expanded(locations[0].city_id):
                 return
             if not complete:
                 logger.warning(
@@ -376,9 +406,14 @@ async def _refresh_city_catalog(
             await db.commit()
 
 
-async def update_catalog(*, city_id: int | None = None, preview: bool = False) -> None:
+async def update_catalog(
+    *, city_id: int | None = None, preview: bool = False, force: bool = False
+) -> None:
     """Обновляет выбранные каталоги или сохраняет первые товары для всех городов."""
     cities = {city_id} if city_id is not None else await _catalog_cities()
+    if city_id is None:
+        expanded_ids = await _expanded_city_ids()
+        cities.difference_update(expanded_ids)
     by_city = {}
     for location in await _active_locations():
         if preview or location.city_id in cities:
@@ -394,7 +429,7 @@ async def update_catalog(*, city_id: int | None = None, preview: bool = False) -
                     state = await db.get(
                         CityCatalogState, (current_city_id, locations[0].store_id)
                     )
-                    if state is not None and state.last_success_at is not None:
+                    if not force and state is not None and state.last_success_at is not None:
                         continue
                     has_preview = state is not None and state.status == "partial"
                 if preview and has_preview:
@@ -550,7 +585,7 @@ async def save_manual_offer_observation(
     return None
 
 
-async def update_tracked_offers() -> None:
+async def update_tracked_offers(*, expanded_only: bool = False) -> None:
     """Проверяет активные правила в объединении избранных точек."""
     async with AsyncSessionLocal() as db:
         favorite_rows = (
@@ -568,6 +603,8 @@ async def update_tracked_offers() -> None:
         return
     location_ids_by_city = {}
     for city_id, location_id in favorite_rows:
+        if await _city_is_expanded(city_id) != expanded_only:
+            continue
         location_ids_by_city.setdefault(city_id, set()).add(location_id)
     locations_by_city = {}
     locations = await _active_locations()
@@ -612,7 +649,10 @@ async def _read_point_targets(
             continue
         try:
             raw = await magnit.fetch_product(
-                location.external_id, external_id, store_type=location.store_type
+                location.external_id,
+                external_id,
+                store_type=location.store_type,
+                proxy=(settings.EXPANDED_MAGNIT_PROXY_URL or None if await _city_is_expanded(location.city_id) else None),
             )
             item = magnit.parse_point_offer(
                 raw, store_code=location.external_id, product_id=external_id

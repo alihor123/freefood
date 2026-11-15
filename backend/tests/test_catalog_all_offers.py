@@ -134,7 +134,8 @@ def test_location_endpoint_and_optional_location_filter(client, catalog, monkeyp
     assert response.status_code == 200
     assert response.json()["total"] == len(locations)
     assert all("store_id" in item for item in response.json()["items"])
-    assert client.get("/api/auth/me").json()["catalog_scan_all_locations"] is settings.CATALOG_SCAN_ALL_LOCATIONS
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "")
+    assert client.get("/api/auth/me").json()["catalog_scan_all_locations"] is False
 
     catalog_location_id = client.portal.call(_catalog_location_id, catalog["chocolate"])
     location = next(item for item in locations if item.id != catalog_location_id)
@@ -149,11 +150,11 @@ def test_location_endpoint_and_optional_location_filter(client, catalog, monkeyp
             }
         },
     )
-    monkeypatch.setattr(settings, "CATALOG_SCAN_ALL_LOCATIONS", False)
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "")
     ignored = client.get("/api/products", params={"location_ids": location.id})
     assert ignored.status_code == 200
 
-    monkeypatch.setattr(settings, "CATALOG_SCAN_ALL_LOCATIONS", True)
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     filtered = client.get("/api/products", params={"location_ids": location.id})
     assert filtered.status_code == 200
     assert filtered.json()["total"] == 1
@@ -167,10 +168,10 @@ def test_catalog_routes_reject_city_outside_pilot(client, monkeypatch):
     assert response.json()["detail"] == "Город недоступен"
 
 
-def test_catalog_filters_include_locations_only_when_scan_all_is_enabled(
+def test_catalog_filters_include_locations_only_for_expanded_city(
     client, catalog, monkeypatch
 ):
-    monkeypatch.setattr(settings, "CATALOG_SCAN_ALL_LOCATIONS", True)
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     response = client.get("/api/catalog/filters")
     assert response.status_code == 200
     filters = response.json()
@@ -178,6 +179,6 @@ def test_catalog_filters_include_locations_only_when_scan_all_is_enabled(
     assert filters["categories"]
     assert filters["locations"] == client.get("/api/locations").json()["items"]
 
-    monkeypatch.setattr(settings, "CATALOG_SCAN_ALL_LOCATIONS", False)
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "")
     disabled = client.get("/api/catalog/filters").json()
     assert disabled["locations"] is None

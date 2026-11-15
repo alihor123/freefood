@@ -86,16 +86,20 @@ class Settings(BaseSettings):
     CATALOG_SCHEDULE_ENABLED: bool = True
     # Включает фоновую предзагрузку каталога для городов без данных.
     CATALOG_PRELOAD_ENABLED: bool = False
-    # Каталог: true — все активные точки города, false — первая успешно проверенная.
-    CATALOG_SCAN_ALL_LOCATIONS: bool = False
     # Необязательный список кодов пилотных городов через запятую.
     CITY_PILOT_CODES: str = ""
+    # Города с расширенным обходом каталога и отдельным расписанием.
+    EXPANDED_CITY_CODES: str = ""
     # Час ежедневного обновления каталога по московскому времени.
     CATALOG_UPDATE_HOUR_MSK: int = Field(default=7, ge=0, le=23)
     # Необязательные часы обновления каталога по Москве, например "7,19".
     CATALOG_UPDATE_HOURS_MSK: str | None = None
+    # Необязательные часы расширенного обхода; пустое значение использует обычное расписание.
+    CATALOG_EXPANDED_UPDATE_HOURS_MSK: str | None = None
     # Часы запуска фоновой проверки отслеживаний по Москве, через запятую.
     TRACKED_UPDATE_HOURS_MSK: str = "0,6,12,18"
+    # Необязательные часы расширенной проверки отслеживаний; пустое значение использует обычное расписание.
+    TRACKED_EXPANDED_UPDATE_HOURS_MSK: str | None = None
     # Старый параметр для расчёта срока свежести, если новый не задан.
     TRACKED_UPDATE_INTERVAL_HOURS: int = Field(default=6, ge=1)
     # Максимальный возраст предложения, показываемого в карточке, в часах.
@@ -104,6 +108,8 @@ class Settings(BaseSettings):
     TRACKED_OFFER_MAX_AGE_HOURS: int | None = Field(default=None, ge=1)
     # Пауза перед запросами к Магниту в секундах.
     MAGNIT_REQUEST_DELAY_SECONDS: float = 0.5
+    # Прокси запросов Магнита в расширенных городах: каталог, отслеживания и карточки.
+    EXPANDED_MAGNIT_PROXY_URL: str = ""
 
     # Включает отправку уведомлений через настроенных ботов Telegram и VK.
     NOTIFICATIONS_SEND_ENABLED: bool = True
@@ -119,7 +125,18 @@ class Settings(BaseSettings):
             raise ValueError("CITY_PILOT_CODES должен содержать хотя бы один код")
         return ",".join(codes)
 
-    @field_validator("CATALOG_UPDATE_HOURS_MSK")
+    @field_validator("EXPANDED_CITY_CODES")
+    @classmethod
+    def normalize_expanded_city_codes(cls, value: str) -> str:
+        """Убирает пустые элементы и повторы из списка расширенных городов."""
+        codes = list(dict.fromkeys(code.strip() for code in value.split(",") if code.strip()))
+        return ",".join(codes)
+
+    @field_validator(
+        "CATALOG_UPDATE_HOURS_MSK",
+        "CATALOG_EXPANDED_UPDATE_HOURS_MSK",
+        "TRACKED_EXPANDED_UPDATE_HOURS_MSK",
+    )
     @classmethod
     def validate_catalog_update_hours(cls, value: str | None) -> str | None:
         """Проверяет список часов и приводит его к числовому виду."""
@@ -127,7 +144,7 @@ class Settings(BaseSettings):
             return None
         parts = [part.strip() for part in value.split(",")]
         if any(not part.isdigit() or not 0 <= int(part) <= 23 for part in parts):
-            raise ValueError("CATALOG_UPDATE_HOURS_MSK должен содержать часы от 0 до 23")
+            raise ValueError("Список часов должен содержать значения от 0 до 23")
         return ",".join(dict.fromkeys(str(int(part)) for part in parts))
 
     @field_validator("TELEGRAM_MINI_APP_URL", "VK_MINI_APP_URL", mode="before")
@@ -162,6 +179,13 @@ class Settings(BaseSettings):
         return self.CATALOG_UPDATE_HOURS_MSK or self.CATALOG_UPDATE_HOUR_MSK
 
     @property
+    def tracked_update_schedule_hours(self) -> str:
+        """Возвращает фиксированные часы проверки или шаг из старой настройки."""
+        if self.TRACKED_UPDATE_HOURS_MSK.strip():
+            return self.TRACKED_UPDATE_HOURS_MSK
+        return ",".join(str(hour) for hour in range(0, 24, self.TRACKED_UPDATE_INTERVAL_HOURS))
+
+    @property
     def city_pilot_codes(self) -> tuple[str, ...]:
         """Возвращает очищенные коды городов или пустой кортеж без фильтра."""
         return tuple(
@@ -171,6 +195,15 @@ class Settings(BaseSettings):
                 if code.strip()
             )
         )
+
+    @property
+    def expanded_city_codes(self) -> tuple[str, ...]:
+        """Возвращает очищенные коды городов с расширенным обходом."""
+        return tuple(code for code in self.EXPANDED_CITY_CODES.split(",") if code)
+
+    def is_expanded_city_code(self, code: str) -> bool:
+        """Проверяет, включён ли расширенный обход для города."""
+        return code in self.expanded_city_codes
 
 
 settings = Settings()

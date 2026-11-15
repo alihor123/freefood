@@ -75,9 +75,7 @@ def test_default_scan_continues_after_failure_then_stops_at_first_complete(
     client.portal.call(_add_offer, locations[0], missing.id)
     client.portal.call(_add_offer, locations[1], missing.id)
     calls = []
-    monkeypatch.setattr(
-        sync.settings, "CATALOG_SCAN_ALL_LOCATIONS", False, raising=False
-    )
+    monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "")
 
     async def read(location, **_):
         calls.append(location.id)
@@ -104,9 +102,7 @@ def test_all_locations_scan_continues_after_first_complete(client, catalog, monk
     ][:2]
     assert len(locations) == 2
     calls = []
-    monkeypatch.setattr(
-        sync.settings, "CATALOG_SCAN_ALL_LOCATIONS", True, raising=False
-    )
+    monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 
     async def read(location, **_):
         calls.append(location.id)
@@ -159,9 +155,7 @@ def test_partial_response_does_not_invalidate_and_catalog_preserves_pending_chan
     product_id = client.portal.call(mark_pending)
     client.portal.call(_add_offer, locations[0], catalog["candy"])
     client.portal.call(_add_offer, locations[1], catalog["candy"])
-    monkeypatch.setattr(
-        sync.settings, "CATALOG_SCAN_ALL_LOCATIONS", True, raising=False
-    )
+    monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 
     async def read(location, **_):
         item = sync.magnit.parse_product(_raw("p-1", 30, location.external_id))

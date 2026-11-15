@@ -22,6 +22,14 @@ def _selection_limit(location_count: int) -> int:
     return min(_limit(), location_count)
 
 
+async def _selection_limit_for_city(city_id: int, location_count: int, db: AsyncSession) -> int:
+    """В расширенном городе разрешает выбрать все доступные точки сети."""
+    city_code = await db.scalar(select(City.code).where(City.id == city_id))
+    if city_code and settings.is_expanded_city_code(city_code):
+        return location_count
+    return _selection_limit(location_count)
+
+
 async def list_stores(
     city_id: int, db: AsyncSession, selected_ids: list[int] | None = None
 ) -> dict:
@@ -71,7 +79,7 @@ async def list_stores(
                 "logo_url": row.logo_url,
                 "selected_location_ids": selected_by_store.get(row.id, []),
                 "total_locations": row.total_locations,
-                "selection_limit": _selection_limit(row.total_locations),
+                "selection_limit": await _selection_limit_for_city(city_id, row.total_locations, db),
             }
             for row in rows
         ],
@@ -169,7 +177,7 @@ async def location_page(
         "page_size": page_size,
         "pages": (total + page_size - 1) // page_size,
         "limit": _limit(),
-        "selection_limit": _selection_limit(total_locations),
+        "selection_limit": await _selection_limit_for_city(city_id, total_locations, db),
         "selected_count": len(selected_ids),
     }
 
@@ -214,7 +222,7 @@ async def replace_favorites(
         grouped.setdefault(store_id, []).append(location_id)
     if randomize:
         grouped = {
-            store_id: random.sample(ids, min(len(ids), _limit()))
+            store_id: random.sample(ids, min(len(ids), await _selection_limit_for_city(city_id, len(ids), db)))
             for store_id, ids in grouped.items()
         }
     else:
@@ -229,7 +237,7 @@ async def replace_favorites(
                     Store.is_active,
                 )
             ) or 0
-            if len(ids) > _selection_limit(location_count):
+            if len(ids) > await _selection_limit_for_city(city_id, location_count, db):
                 raise HTTPException(
                     status_code=400, detail="Превышен лимит избранных точек сети"
                 )
@@ -306,7 +314,7 @@ async def set_favorite(
                 Store.is_active,
             )
         ) or 0
-        if count >= _selection_limit(location_count):
+        if count >= await _selection_limit_for_city(row.city_id, location_count, db):
             raise HTTPException(
                 status_code=409, detail="Достигнут лимит избранных точек сети"
             )

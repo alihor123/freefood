@@ -21,7 +21,6 @@ import type { CatalogFilters } from "./catalog.api"
 import type { Product } from "./catalog.api"
 import CategoryFilter from "./CategoryFilter"
 import SearchCheckboxList from "../../components/SearchCheckboxList/SearchCheckboxList"
-import { useAuth } from "../../contexts/AuthContext"
 import styles from "./CatalogPage.module.css"
 import { useCity } from "../../contexts/CityContext"
 
@@ -37,8 +36,7 @@ export default function CatalogPage() {
     loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize,
     filtersLoading, filtersError, retryFilters
   } = useCatalog()
-  const { city, status: cityStatus } = useCity()
-  const { user } = useAuth()
+  const { city, status: cityStatus, catalogScanAllLocations } = useCity()
   const catalogLoading = isLoading || cityStatus === "loading"
   const showLoading = useDelayedLoading(catalogLoading)
   const showMoreLoading = useDelayedLoading(isLoadingMore)
@@ -361,7 +359,7 @@ export default function CatalogPage() {
           <button type="button" className={styles.resetButton} onClick={resetFilters}>
             Сбросить
           </button>
-          <button type="button" className={styles.applyButton} onClick={applyDraftFilters} disabled={user?.catalog_scan_all_locations && (filtersLoading || filtersError)}>
+          <button type="button" className={styles.applyButton} onClick={applyDraftFilters} disabled={catalogScanAllLocations && (filtersLoading || filtersError)}>
             Показать товары
           </button>
         </div>
@@ -388,7 +386,7 @@ export default function CatalogPage() {
             <CategoryFilter categories={categories} selectedIds={draftFilters.categoryIds}
               onSelectionChange={(categoryIds) => setDraftFilters((current) => ({ ...current, categoryIds }))} />
           </fieldset>
-          {user?.catalog_scan_all_locations && (
+          {catalogScanAllLocations && (
             <fieldset className={styles.filterGroup}>
               <legend>Адреса</legend>
               {filtersError && <div className={styles.locationStatus}>

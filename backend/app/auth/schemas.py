@@ -63,7 +63,7 @@ class UserDTO(BaseModel):
     @property
     def catalog_scan_all_locations(self) -> bool:
         """Сообщает клиенту, включён ли обход каталога всех точек города."""
-        return settings.CATALOG_SCAN_ALL_LOCATIONS
+        return bool(self.city.code and settings.is_expanded_city_code(self.city.code))
 
     @computed_field
     @property

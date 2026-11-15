@@ -12,7 +12,12 @@ from fastapi.responses import JSONResponse
 
 from app.auth.router import auth_router
 from app.catalog.router import catalog_router
-from app.catalog.sync import update_catalog, update_tracked_offers
+from app.catalog.sync import (
+    update_catalog,
+    update_expanded_catalog,
+    update_expanded_tracked_offers,
+    update_tracked_offers,
+)
 from app.cities.router import cities_router
 from app.config import BACKEND_DIR, settings
 from app.database import engine, utc_now
@@ -74,13 +79,36 @@ async def lifespan(app: FastAPI):
             scheduler.add_job(
                 update_tracked_offers,
                 "cron",
-                hour=settings.TRACKED_UPDATE_HOURS_MSK,
+                hour=settings.tracked_update_schedule_hours,
                 minute=0,
                 timezone="Europe/Moscow",
                 id="update_tracked_offers",
                 max_instances=1,
                 coalesce=True,
             )
+            if settings.expanded_city_codes:
+                scheduler.add_job(
+                    update_expanded_catalog,
+                    "cron",
+                    hour=settings.CATALOG_EXPANDED_UPDATE_HOURS_MSK
+                    or settings.catalog_update_schedule_hours,
+                    minute=0,
+                    timezone="Europe/Moscow",
+                    id="update_expanded_catalog",
+                    max_instances=1,
+                    coalesce=True,
+                )
+                scheduler.add_job(
+                    update_expanded_tracked_offers,
+                    "cron",
+                    hour=settings.TRACKED_EXPANDED_UPDATE_HOURS_MSK
+                    or settings.tracked_update_schedule_hours,
+                    minute=0,
+                    timezone="Europe/Moscow",
+                    id="update_expanded_tracked_offers",
+                    max_instances=1,
+                    coalesce=True,
+                )
         async with telegram_bot_lifespan() as bot, vk_bot_lifespan() as vk_api:
             if (bot is not None or vk_api is not None) and settings.NOTIFICATIONS_SEND_ENABLED:
                 scheduler.add_job(

@@ -124,6 +124,22 @@ def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
     )
 
 
+def test_city_status_and_selection_report_expanded_catalog(client, login, monkeypatch):
+    headers = login()
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
+
+    current = client.get("/api/cities/current/status", headers=headers)
+    assert current.status_code == 200
+    assert current.json()["catalog_scan_all_locations"] is True
+
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "")
+    selected = client.post(
+        "/api/cities/select", headers=headers, json={"city_id": 2}
+    )
+    assert selected.status_code == 200
+    assert selected.json()["catalog_scan_all_locations"] is False
+
+
 def test_favorites_are_preserved_per_city_even_when_empty(client, catalog, init_data_factory):
     """Пустой выбор не заполняется заново при возвращении в город."""
     init_data = init_data_factory(telegram_id=77112233)

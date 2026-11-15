@@ -68,7 +68,14 @@ async def _fetch_offer(location: StoreLocation, external_id: str) -> tuple[Produ
         # Оставляем запас до 30-секундного таймаута фронтенда.
         async with asyncio.timeout(20):
             raw = await magnit.fetch_product(
-                location.external_id, external_id, store_type=location.store_type
+                location.external_id,
+                external_id,
+                store_type=location.store_type,
+                proxy=(
+                    settings.EXPANDED_MAGNIT_PROXY_URL or None
+                    if await sync._city_is_expanded(location.city_id)
+                    else None
+                ),
             )
         item = magnit.parse_point_offer(
             raw, store_code=location.external_id, product_id=external_id

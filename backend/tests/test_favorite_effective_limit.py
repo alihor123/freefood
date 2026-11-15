@@ -11,6 +11,7 @@ def test_selection_limit_uses_full_active_store_count(
     client, init_data_factory, catalog, monkeypatch
 ):
     monkeypatch.setattr(settings, "FAVORITE_LOCATIONS_LIMIT_PER_STORE", 9999)
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 
     async def add_locations():
         async with AsyncSessionLocal() as db:

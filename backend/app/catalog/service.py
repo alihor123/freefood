@@ -104,7 +104,7 @@ async def get_catalog_filters(
     stores = await list_stores(city_id, db)
     categories = await list_categories(CategoryFilters(), city_id, db)
     locations = None
-    if settings.CATALOG_SCAN_ALL_LOCATIONS:
+    if await _city_has_expanded_catalog(city_id, db):
         locations = (await list_locations(city_id, db)).items
     return CatalogFiltersResponse(
         stores=stores.items,
@@ -242,9 +242,10 @@ def _filtered_products(filters: ProductFilters, best_offer) -> Select:
 async def list_products(
     filters: ProductFilters, city_id: int, db: AsyncSession
 ) -> ProductListResponse:
+    expanded_city = await _city_has_expanded_catalog(city_id, db)
     location_ids = (
         set(filters.location_ids)
-        if filters.location_ids and settings.CATALOG_SCAN_ALL_LOCATIONS
+        if filters.location_ids and expanded_city
         else None
     )
     observations = _location_observations(
@@ -308,6 +309,13 @@ async def list_products(
         page_size=filters.page_size,
         pages=math.ceil(total / filters.page_size),
     )
+
+
+async def _city_has_expanded_catalog(city_id: int, db: AsyncSession) -> bool:
+    from app.cities.models import City
+
+    city_code = await db.scalar(select(City.code).where(City.id == city_id))
+    return bool(city_code and settings.is_expanded_city_code(city_code))
 
 
 async def get_product(

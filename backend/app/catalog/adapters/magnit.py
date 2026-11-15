@@ -187,6 +187,7 @@ async def request(
     max_pages: int | None = None,
     max_pages_per_category: int | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    proxy: str | None = None,
 ) -> AsyncIterator[list[dict]]:
     """Отдаёт товары магазина по страницам за один полный обход каталога.
 
@@ -197,7 +198,8 @@ async def request(
     transport нужен только тестам.
     """
     async with httpx.AsyncClient(
-        base_url=BASE_URL, headers=_headers(), timeout=20, transport=transport
+        base_url=BASE_URL, headers=_headers(), timeout=20, transport=transport,
+        proxy=proxy,
     ) as client:
         tree = await _call(
             client,
@@ -273,10 +275,12 @@ async def fetch_product(
     external_id: str,
     transport: httpx.AsyncBaseTransport | None = None,
     store_type: str = STORE_TYPE,
+    proxy: str | None = None,
 ) -> dict:
     """Возвращает исходную карточку товара; 404 оставляется неопределённым."""
     async with httpx.AsyncClient(
-        base_url=BASE_URL, headers=_headers(), timeout=20, transport=transport
+        base_url=BASE_URL, headers=_headers(), timeout=20, transport=transport,
+        proxy=proxy,
     ) as client:
         return await _call(
             client,

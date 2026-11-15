@@ -154,11 +154,45 @@ def test_request_accepts_store_and_category_selection():
     assert json.loads(calls[1].content)["categories"] == [22]
 
 
+def test_request_passes_optional_proxy_to_http_client(monkeypatch):
+    proxies = []
+
+    class FakeClient:
+        def __init__(self, **kwargs):
+            proxies.append(kwargs.get("proxy"))
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return None
+
+    async def call(_client, method, path, **_kwargs):
+        if method == "GET":
+            return TREE
+        return {"items": [], "pagination": {"hasMore": False}}
+
+    monkeypatch.setattr(magnit.httpx, "AsyncClient", FakeClient)
+    monkeypatch.setattr(magnit, "_call", call)
+    asyncio.run(_collect_with_proxy(None, "http://127.0.0.1:8888"))
+
+    assert proxies == ["http://127.0.0.1:8888"]
+
+
 async def _collect_selected(transport):
     return [
         page
         async for page in magnit.request(
             transport=transport, store_code="123", categories=[22]
+        )
+    ]
+
+
+async def _collect_with_proxy(transport, proxy):
+    return [
+        page
+        async for page in magnit.request(
+            store_code="860497", transport=transport, proxy=proxy
         )
     ]
 
