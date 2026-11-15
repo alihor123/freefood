@@ -230,6 +230,7 @@ def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
                 current_price_kopecks=11950,
                 previous_price_kopecks=20950,
                 discount_percent=Decimal("40"),
+                quantity=Decimal("7"),
                 in_stock=True,
                 last_checked=now,
             ),
@@ -242,6 +243,7 @@ def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
             "860493": dict(
                 current_price_kopecks=10950,
                 discount_percent=Decimal("10"),
+                quantity=Decimal("1.250"),
                 in_stock=True,
                 last_checked=now,
             ),
@@ -264,6 +266,8 @@ def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
     assert card["total_locations"] == 10
     # Fresh offers stay address-specific and sort before out-of-stock or unknown rows.
     assert card["offers"][1]["previous_price"] == "209.5"
+    assert card["offers"][1]["quantity"] == "7.000"
+    assert card["offers"][0]["quantity"] == "1.250"
     assert card["offers"][4]["previous_price"] is None
     assert [(row["address"], row["in_stock"]) for row in card["offers"][:4]] == [
         ("ул. Пионерская, 70", True),
@@ -394,6 +398,7 @@ def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
 
     saved = client.portal.call(refreshed_offer)
     assert saved.in_stock is False
+    assert saved.quantity == Decimal("0.000")
     assert saved.current_price_kopecks == 9000
     assert saved.last_checked > now - timedelta(minutes=1)
 

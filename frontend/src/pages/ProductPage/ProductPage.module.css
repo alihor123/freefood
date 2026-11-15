@@ -254,6 +254,12 @@
   font-size: 13px;
 }
 
+.offerQuantity {
+  color: var(--text-muted, #737b88);
+  font-size: 12px;
+  text-align: right;
+}
+
 .offerUpdated {
   color: var(--text-muted, #737b88);
   font-size: 12px;

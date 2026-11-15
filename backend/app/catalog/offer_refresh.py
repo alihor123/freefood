@@ -183,6 +183,7 @@ async def refresh_product_offer(
                 offer.current_price_kopecks = None
                 offer.previous_price_kopecks = None
                 offer.discount_percent = None
+                offer.quantity = None
                 offer.in_stock = None
                 offer.last_checked = utc_now()
                 await db.commit()

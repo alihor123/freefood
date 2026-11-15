@@ -19,3 +19,4 @@ class ProductData(BaseModel):
     previous_price_kopecks: int | None = Field(default=None, ge=0)
     discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
     in_stock: bool | None = None
+    quantity: Decimal | None = Field(default=None, ge=0)

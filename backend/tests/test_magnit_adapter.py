@@ -266,6 +266,7 @@ def test_parse_detail_reads_numeric_categories_and_explicit_missing():
     assert item.external_id == "8000068049"
     assert item.external_category_id is None
     assert item.in_stock is False
+    assert item.quantity == Decimal("2")
 
 
 def test_parse_product_with_percent_discount():
@@ -286,6 +287,7 @@ def test_parse_product_with_percent_discount():
     assert product.previous_price_kopecks == 6799
     assert product.discount_percent == Decimal(11)
     assert product.in_stock is True
+    assert product.quantity == Decimal("5")
     assert product.image_url == "https://img.example/8000068049"
     assert product.source_url == (
         "https://magnit.ru/product/8000068049?shopCode=860497"
@@ -299,6 +301,8 @@ def test_parse_product_with_percent_discount():
         # Акция «По карте» без процента и старой цены.
         ({"discountPercent": None, "oldPrice": None, "isPromotion": True}, 0, False),
         (None, None, None),
+        (None, 1.25, True),
+        (None, -1, False),
     ],
 )
 def test_parse_product_without_percent_counts_as_zero_discount(
@@ -317,4 +321,6 @@ def test_parse_product_without_percent_counts_as_zero_discount(
     assert product.discount_percent == Decimal(0)
     assert product.previous_price_kopecks is None
     assert product.in_stock is expected_in_stock
+    expected_quantity = Decimal(str(quantity)) if quantity is not None and quantity >= 0 else None
+    assert product.quantity == expected_quantity
     assert product.image_url is None

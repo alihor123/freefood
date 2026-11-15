@@ -174,6 +174,7 @@ class ProductOfferRead(BaseModel):
     current_price: Decimal | None = Field(default=None, ge=0)
     previous_price: Decimal | None = Field(default=None, ge=0)
     discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    quantity: Decimal | None = Field(default=None, ge=0)
     in_stock: bool | None = None
     last_checked: datetime | None = None
 

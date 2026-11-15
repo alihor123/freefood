@@ -324,6 +324,7 @@ def parse_product(raw: dict) -> ProductData:
         in_stock=False
         if raw.get("isMissing") is True
         else (quantity > 0 if quantity is not None else None),
+        quantity=Decimal(str(quantity)) if quantity is not None and quantity >= 0 else None,
     )
 
 

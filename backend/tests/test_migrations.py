@@ -82,6 +82,25 @@ def test_catalog_checked_marker_migration_preserves_location_data(tmp_path, monk
             ).fetchone() == (998, 998, "Адрес", "point-marker-test", None)
             assert db.execute("PRAGMA foreign_key_check").fetchall() == []
 
+        command.upgrade(config, "head")
+        with closing(sqlite3.connect(database_path)) as db:
+            columns = {
+                column[1]: column for column in db.execute("PRAGMA table_info(product_offers)")
+            }
+            assert columns["quantity"][3] == 0
+            assert columns["quantity"][2].upper() == "NUMERIC(12, 3)"
+
+        command.downgrade(config, "20261115_0021")
+        with closing(sqlite3.connect(database_path)) as db:
+            assert "quantity" not in {
+                column[1] for column in db.execute("PRAGMA table_info(product_offers)")
+            }
+        command.upgrade(config, "head")
+        with closing(sqlite3.connect(database_path)) as db:
+            assert "quantity" in {
+                column[1] for column in db.execute("PRAGMA table_info(product_offers)")
+            }
+
         command.downgrade(config, "20261115_0020")
         command.upgrade(config, "20261115_0021")
         with closing(sqlite3.connect(database_path)) as db:
@@ -92,3 +111,4 @@ def test_catalog_checked_marker_migration_preserves_location_data(tmp_path, monk
                 column[1]
                 for column in db.execute("PRAGMA table_info(store_locations)")
             }
+        command.upgrade(config, "head")

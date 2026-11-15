@@ -94,6 +94,9 @@ function ProductOffersSection({
               {offer.in_stock === true && <span className={styles.availabilityDot} />}
               {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Нет информации по адресу"}
             </span>
+            {offer.quantity !== null && offer.quantity !== undefined && (
+              <span className={styles.offerQuantity}>Остаток: {new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 }).format(offer.quantity)}</span>
+            )}
             {offer.last_checked && (
               <time className={styles.offerUpdated} dateTime={offer.last_checked}>
                 {formatRelativeTime(offer.last_checked)}

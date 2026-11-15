@@ -160,6 +160,7 @@ def _location_observations(
             ProductOffer.current_price_kopecks,
             ProductOffer.previous_price_kopecks,
             ProductOffer.discount_percent,
+            ProductOffer.quantity,
             case(
                 (ProductOffer.id.is_(None), False),
                 else_=ProductOffer.in_stock,
@@ -207,6 +208,7 @@ def _location_observations(
                 ProductOffer.current_price_kopecks,
                 ProductOffer.previous_price_kopecks,
                 ProductOffer.discount_percent,
+                ProductOffer.quantity,
                 ProductOffer.in_stock,
                 ProductOffer.last_checked,
             )
@@ -428,6 +430,7 @@ async def get_product(
             current_price=kopecks_to_rubles(offer.current_price_kopecks),
             previous_price=kopecks_to_rubles(offer.previous_price_kopecks),
             discount_percent=offer.discount_percent,
+            quantity=offer.quantity,
             in_stock=offer.in_stock,
             last_checked=offer.last_checked,
         )

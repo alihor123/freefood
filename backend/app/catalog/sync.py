@@ -363,6 +363,7 @@ async def _refresh_city_catalog(
                             current_price_kopecks=None,
                             previous_price_kopecks=None,
                             discount_percent=None,
+                            quantity=None,
                             last_checked=utc_now(),
                         )
                     )
@@ -552,6 +553,7 @@ async def _save_offers(
         offer.current_price_kopecks = item.current_price_kopecks
         offer.previous_price_kopecks = item.previous_price_kopecks
         offer.discount_percent = discount
+        offer.quantity = item.quantity
         offer.in_stock = item.in_stock
         offer.last_checked = checked_at
         if defer_tracking:

@@ -94,6 +94,7 @@ class ProductOffer(Base):
     current_price_kopecks: Mapped[int | None] = mapped_column(Integer)
     previous_price_kopecks: Mapped[int | None] = mapped_column(Integer)
     discount_percent: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    quantity: Mapped[Decimal | None] = mapped_column(Numeric(12, 3))
     in_stock: Mapped[bool | None] = mapped_column(Boolean)
     last_checked: Mapped[datetime | None] = mapped_column(UTCDateTime())
     needs_tracking_check: Mapped[bool] = mapped_column(
