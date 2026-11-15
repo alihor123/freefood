@@ -40,3 +40,23 @@ Origin сайта VK добавлять не нужно: запросы фрей
 Ответ `202` означает, что запрос поставлен в очередь. Итог сборки смотрят через
 `journalctl -u freefood-deploy.service -n 100 --no-pager` и состояние через
 `systemctl status freefood-deploy.service`.
+
+## Автодеплой home
+
+Установите `deploy-home.sh` командой `install -o root -g root -m 0750` в
+`/opt/freefood-home/bin/deploy-home.sh`, а
+`freefood-home-deploy.path` и `freefood-home-deploy.service` — в
+`/etc/systemd/system/`. Затем выполните `systemctl daemon-reload` и
+`systemctl enable --now freefood-home-deploy.path`. Сервис бэкенда должен читать
+секреты из `/etc/freefood-home/.env` через `EnvironmentFile`; скрипт деплоя этот
+файл не копирует и требует, чтобы `DATABASE_NAME` указывал абсолютный путь внутри
+`/var/lib/freefood-home`.
+Node.js берётся из `/opt/freefood-home/node/bin`; системный Node.js для деплоя
+не требуется.
+
+Добавьте GitHub Deploy key репозитория `alihor123/freefood` с доступом только для
+чтения в `/root/.ssh/freefood_home_deploy`. Для GitHub webhook используйте тот же
+проверенный endpoint `/api/deploy/github`, секрет из `/etc/freefood-home/.env`,
+событие `push` и ветку, которую обрабатывает backend webhook. После успешной
+проверки подписи backend должен создать
+`/var/lib/freefood-home/deploy/request`. Логи: `journalctl -u freefood-home-deploy.service -n 100 --no-pager`.

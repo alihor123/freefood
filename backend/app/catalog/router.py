@@ -13,6 +13,7 @@ from app.catalog import offer_refresh, service
 from app.catalog.schemas import (
     CategoryFilters,
     CategoryListResponse,
+    CatalogFiltersResponse,
     LocationListResponse,
     ProductDetail,
     ProductFilters,
@@ -47,6 +48,14 @@ async def get_locations(
     return await service.list_locations(user.city_id, db, store_ids)
 
 
+@catalog_router.get("/catalog/filters", response_model=CatalogFiltersResponse)
+async def get_catalog_filters(
+    user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
+) -> CatalogFiltersResponse:
+    """Справочники фильтров каталога для выбранного города."""
+    return await service.get_catalog_filters(user.city_id, db)
+
+
 @catalog_router.get("/stores", response_model=StoreListResponse)
 async def get_stores(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
@@ -78,11 +87,12 @@ async def get_products(
 @catalog_router.get("/products/{product_id}", response_model=ProductDetail)
 async def get_product(
     product_id: int = Path(gt=0),
+    location_ids: Annotated[list[PositiveInt] | None, Query()] = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProductDetail:
     """Карточка товара."""
-    location_ids = set(
+    favorite_location_ids = set(
         await db.scalars(
             select(FavoriteLocation.location_id).where(
                 FavoriteLocation.user_id == user.id
@@ -90,7 +100,11 @@ async def get_product(
         )
     )
     return await service.get_product(
-        product_id, user.city_id, db, location_ids=location_ids
+        product_id,
+        user.city_id,
+        db,
+        location_ids=favorite_location_ids,
+        selected_location_ids=(set(location_ids) if location_ids is not None else None),
     )
 
 
@@ -106,5 +120,11 @@ async def refresh_product_offer(
 ) -> ProductOfferRefreshResponse:
     """Проверяет следующую устаревшую точку товара."""
     return await offer_refresh.refresh_product_offer(
-        product_id, user.city_id, payload.after_location_id, user.id, db
+        product_id,
+        user.city_id,
+        payload.after_location_id,
+        user.id,
+        db,
+        scope=payload.scope,
+        location_ids=(set(payload.location_ids) if payload.location_ids is not None else None),
     )

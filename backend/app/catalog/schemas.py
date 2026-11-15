@@ -96,6 +96,14 @@ class CategoryListResponse(BaseModel):
     total: int = Field(ge=0)
 
 
+class CatalogFiltersResponse(BaseModel):
+    """Справочники фильтров каталога для выбранного города."""
+
+    stores: list[StoreRead]
+    categories: list[CategoryRead]
+    locations: list[LocationRead] | None = None
+
+
 class ProductSummary(BaseModel):
     """Поля товара, необходимые для выдачи каталога."""
 
@@ -126,14 +134,27 @@ class ProductDetail(CatalogProductSummary):
     catalog_location_address: str | None = None
     catalog_offer: "ProductOfferRead | None" = None
     offers: list["ProductOfferRead"] = Field(default_factory=list)
+    favorite_offers: list["ProductOfferRead"] = Field(default_factory=list)
+    selected_offers: list["ProductOfferRead"] | None = None
     checked_locations: int = Field(ge=0)
     total_locations: int = Field(ge=0)
+    selected_checked_locations: int | None = Field(default=None, ge=0)
+    selected_total_locations: int | None = Field(default=None, ge=0)
 
 
 class ProductOfferRefreshRequest(BaseModel):
     """Курсор ручной проверки предложений."""
 
     after_location_id: int = Field(default=0, ge=0)
+    scope: Literal["favorites", "selected"] = "favorites"
+    location_ids: list[Annotated[int, Field(gt=0)]] | None = None
+
+    @model_validator(mode="after")
+    def require_selected_locations(self) -> "ProductOfferRefreshRequest":
+        """Не запускает выбранный обход без явного адреса."""
+        if self.scope == "selected" and not self.location_ids:
+            raise ValueError("Для выбранного обхода укажите адреса")
+        return self
 
 
 class ProductOfferRefreshResponse(BaseModel):

@@ -1,11 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react"
 import { useToast } from "./ToastContext"
-import { fetchCategories, fetchProducts, fetchStores, type CatalogFilters, type Category, type Product, type Store } from "../pages/CatalogPage/catalog.api"
+import { fetchCatalogFilters, fetchProducts, type CatalogFilters, type CatalogLocation, type Category, type Product, type Store } from "../pages/CatalogPage/catalog.api"
 
 type CatalogContextValue = {
   products: Product[]
   stores: Store[]
+  locations: CatalogLocation[]
   categories: Category[]
+  filtersLoading: boolean
+  filtersError: boolean
   filters: CatalogFilters
   page: number
   pages: number
@@ -18,6 +21,7 @@ type CatalogContextValue = {
   loadNextPage: () => Promise<void>
   applyFilters: (filters: CatalogFilters) => Promise<void>
   setSearch: (search: string) => Promise<void>
+  retryFilters: () => Promise<void>
 }
 
 export const defaultCatalogFilters: CatalogFilters = {
@@ -45,7 +49,10 @@ function mergeProducts(current: Product[], incoming: Product[]) {
 export function CatalogProvider({ children }: PropsWithChildren) {
   const [products, setProducts] = useState<Product[]>([])
   const [stores, setStores] = useState<Store[]>([])
+  const [locations, setLocations] = useState<CatalogLocation[]>([])
   const [categories, setCategories] = useState<Category[]>([])
+  const [filtersLoading, setFiltersLoading] = useState(true)
+  const [filtersError, setFiltersError] = useState(false)
   const [filters, setFilters] = useState(defaultCatalogFilters)
   const [page, setPage] = useState(0)
   const [pages, setPages] = useState(0)
@@ -56,11 +63,41 @@ export function CatalogProvider({ children }: PropsWithChildren) {
   const scrollPositionRef = useRef(0)
   const initializedRef = useRef(false)
   const initialRequestRef = useRef<Promise<void> | null>(null)
+  const filtersRequestRef = useRef<Promise<void> | null>(null)
+  const filtersLoadedRef = useRef(false)
+  const filtersAttemptedRef = useRef(false)
   // Ответы старого поиска и его страниц проверяются по номеру запроса.
   const requestIdRef = useRef(0)
   const appendInFlightRef = useRef(false)
   const filtersRef = useRef(defaultCatalogFilters)
   const { showToast } = useToast()
+
+  // Загружает общие справочники один раз за время жизни каталога.
+  const loadCatalogFilters = useCallback(async function loadCatalogFilters(force = false) {
+    if (filtersLoadedRef.current) return
+    if (filtersAttemptedRef.current && !force) return
+    if (filtersRequestRef.current) return filtersRequestRef.current
+    filtersAttemptedRef.current = true
+    setFiltersLoading(true)
+    setFiltersError(false)
+
+    const request = (async function requestCatalogFilters() {
+      try {
+        const result = await fetchCatalogFilters()
+        setStores(result.stores)
+        setCategories(result.categories)
+        setLocations(result.locations)
+        filtersLoadedRef.current = true
+      } catch {
+        setFiltersError(true)
+      } finally {
+        setFiltersLoading(false)
+        filtersRequestRef.current = null
+      }
+    })()
+    filtersRequestRef.current = request
+    return request
+  }, [])
 
   // Перезапускает первую страницу и делит один активный запрос между вызовами.
   const loadFirstPage = useCallback(function loadFirstPage(nextFilters: CatalogFilters) {
@@ -74,25 +111,6 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     setLoadMoreError(false)
     setIsLoading(true)
     setError(false)
-
-    // Справочники заполняют фильтры независимо от карточек товаров.
-    async function loadStores() {
-      try {
-        const result = await fetchStores()
-        if (requestId === requestIdRef.current) setStores(result)
-      } catch {
-        // Список товаров доступен и без справочника.
-      }
-    }
-
-    async function loadCategories() {
-      try {
-        const result = await fetchCategories([])
-        if (requestId === requestIdRef.current) setCategories(result)
-      } catch {
-        // Ошибка справочника не скрывает уже загруженные карточки.
-      }
-    }
 
     // Первая страница завершается, как только получены товары.
     async function loadFirstPageData() {
@@ -119,17 +137,16 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     }
 
     const request = loadFirstPageData()
-    if (!stores.length) void loadStores()
-    if (!categories.length) void loadCategories()
     initialRequestRef.current = request
     return request
-  }, [categories, showToast, stores])
+  }, [showToast])
 
   // Возврат к готовому каталогу не запрашивает первую страницу заново.
   const initialize = useCallback(async function initialize() {
+    void loadCatalogFilters()
     if (initializedRef.current) return
     return initialRequestRef.current ?? loadFirstPage(filtersRef.current)
-  }, [loadFirstPage])
+  }, [loadCatalogFilters, loadFirstPage])
 
   // Игнорирует незавершённые ответы после смены города.
   useEffect(function invalidateOnUnmount() {
@@ -188,7 +205,10 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     <CatalogContext.Provider value={{
       products,
       stores,
+      locations,
       categories,
+      filtersLoading,
+      filtersError,
       filters,
       page,
       pages,
@@ -200,7 +220,8 @@ export function CatalogProvider({ children }: PropsWithChildren) {
       initialize,
       loadNextPage,
       applyFilters,
-      setSearch
+      setSearch,
+      retryFilters: () => loadCatalogFilters(true)
     }}>
       {children}
     </CatalogContext.Provider>

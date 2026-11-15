@@ -27,6 +27,11 @@ export const productSchema = z.object({
   price_location_address: z.string().nullable()
 })
 
+const locationSchema = z.object({
+  id: z.number(),
+  address: z.string(),
+  store_id: z.number()
+})
 const productsResponseSchema = z.object({
   items: z.array(productSchema),
   total: z.number(),
@@ -52,14 +57,10 @@ const categorySchema = z.object({
   product_count: z.number().nullable().optional()
 })
 const categoriesResponseSchema = z.object({ items: z.array(categorySchema) })
-const locationSchema = z.object({
-  id: z.number(),
-  address: z.string(),
-  store_id: z.number()
-})
-const locationsResponseSchema = z.object({
-  items: z.array(locationSchema),
-  total: z.number()
+const catalogFiltersSchema = z.object({
+  stores: z.array(storeSchema),
+  categories: z.array(categorySchema),
+  locations: z.array(locationSchema).nullable()
 })
 
 export type Product = z.infer<typeof productSchema>
@@ -136,12 +137,12 @@ export async function fetchCategories(storeIds: number[]) {
   }
 }
 
-// Загружает адреса активного города, при необходимости ограничивая сети.
-export async function fetchLocations(storeIds: number[]) {
-  const params = queryString({ store_ids: storeIds })
+// Загружает справочники каталога и адреса активного города одним запросом.
+export async function fetchCatalogFilters() {
   try {
-    const response = await Api.fetchGet("/api/locations" + params, {}, false, true, false)
-    return (await parseApiResponse(response, locationsResponseSchema)).items
+    const response = await Api.fetchGet("/api/catalog/filters", {}, false, true, false)
+    const result = await parseApiResponse(response, catalogFiltersSchema)
+    return { ...result, locations: result.locations ?? [] }
   }
   catch (error) {
     throwApiResponseError(error)

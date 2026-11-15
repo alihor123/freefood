@@ -20,6 +20,7 @@ from app.catalog.schemas import (
     CategoryFilters,
     CategoryListResponse,
     CategoryRead,
+    CatalogFiltersResponse,
     CatalogProductSummary,
     LocationListResponse,
     LocationRead,
@@ -94,6 +95,22 @@ async def list_locations(
         for location in locations
     ]
     return LocationListResponse(items=items, total=len(items))
+
+
+async def get_catalog_filters(
+    city_id: int, db: AsyncSession
+) -> CatalogFiltersResponse:
+    """Собирает справочники каталога и доступные фильтры города."""
+    stores = await list_stores(city_id, db)
+    categories = await list_categories(CategoryFilters(), city_id, db)
+    locations = None
+    if settings.CATALOG_SCAN_ALL_LOCATIONS:
+        locations = (await list_locations(city_id, db)).items
+    return CatalogFiltersResponse(
+        stores=stores.items,
+        categories=categories.items,
+        locations=locations,
+    )
 
 
 async def list_categories(
@@ -300,6 +317,7 @@ async def get_product(
     *,
     offer_since: datetime | None = None,
     location_ids: set[int] | None = None,
+    selected_location_ids: set[int] | None = None,
 ) -> ProductDetail:
     """Собирает карточку со свежими предложениями по адресам города."""
     product = await db.scalar(
@@ -309,6 +327,10 @@ async def get_product(
     )
     if product is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
+    if selected_location_ids is not None:
+        selected_location_ids = await validate_product_location_ids(
+            product.id, city_id, db, selected_location_ids, store_id=product.store_id
+        )
     now = utc_now()
     cutoff = offer_since or now - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
     observations = _location_observations(
@@ -355,6 +377,38 @@ async def get_product(
         if offer.last_checked is not None and offer.last_checked >= cutoff
     ]
     offers = [read_offer(offer) for offer in fresh_rows]
+    selected_fresh_rows = None
+    best_selected_offer = None
+    if selected_location_ids is not None:
+        selected_observations = _location_observations(
+            now,
+            city_id,
+            product.id,
+            offer_since=cutoff,
+            location_ids=selected_location_ids,
+        ).c
+        selected_rows = (
+            await db.execute(
+                select(*selected_observations).order_by(*_offer_order(selected_observations))
+            )
+        ).all()
+        selected_fresh_rows = [
+            offer
+            for offer in selected_rows
+            if offer.last_checked is not None and offer.last_checked >= cutoff
+        ]
+        selected_all = _location_observations(
+            now,
+            city_id,
+            product.id,
+            location_ids=selected_location_ids,
+            include_stale=True,
+        ).c
+        best_selected_offer = (
+            await db.execute(
+                select(*selected_all).order_by(*_offer_order(selected_all)).limit(1)
+            )
+        ).first()
     # Сводка берёт свежую точку избранного города, затем лучший известный снимок.
     all_observations = _location_observations(
         now, city_id, product.id, include_stale=True
@@ -364,17 +418,75 @@ async def get_product(
             select(*all_observations).order_by(*_offer_order(all_observations)).limit(1)
         )
     ).first()
-    summary_offer = next(
-        (offer for offer in fresh_rows if offer.current_price_kopecks is not None),
-        best_city_offer,
-    )
+    if selected_location_ids is not None:
+        summary_offer = next(
+            (
+                offer
+                for offer in selected_fresh_rows or []
+                if offer.current_price_kopecks is not None
+            ),
+            best_selected_offer,
+        )
+    else:
+        summary_offer = next(
+            (offer for offer in fresh_rows if offer.current_price_kopecks is not None),
+            best_city_offer,
+        )
     return ProductDetail(
         **_catalog_summary(product, summary_offer).model_dump(),
         description=product.description,
-        catalog_location_id=best_city_offer.location_id if best_city_offer else None,
-        catalog_location_address=best_city_offer.address if best_city_offer else None,
-        catalog_offer=read_offer(best_city_offer) if best_city_offer else None,
+        catalog_location_id=summary_offer.location_id if summary_offer else None,
+        catalog_location_address=summary_offer.address if summary_offer else None,
+        catalog_offer=read_offer(summary_offer) if summary_offer else None,
         offers=offers,
+        favorite_offers=offers,
+        selected_offers=(
+            [read_offer(offer) for offer in selected_fresh_rows or []]
+            if selected_location_ids is not None
+            else None
+        ),
         checked_locations=len(offers),
         total_locations=total_locations,
+        selected_checked_locations=(
+            len(selected_fresh_rows or []) if selected_location_ids is not None else None
+        ),
+        selected_total_locations=(
+            len(selected_location_ids) if selected_location_ids is not None else None
+        ),
     )
+
+
+async def validate_product_location_ids(
+    product_id: int,
+    city_id: int,
+    db: AsyncSession,
+    location_ids: set[int],
+    *,
+    store_id: int | None = None,
+) -> set[int]:
+    """Проверяет, что выбранные адреса принадлежат активному магазину товара."""
+    selected_ids = set(location_ids)
+    if not selected_ids:
+        return set()
+    if store_id is None:
+        product = await db.execute(
+            select(Product.store_id)
+            .join(Store, Store.id == Product.store_id)
+            .where(Product.id == product_id, Store.is_active)
+        )
+        store_id = product.scalar_one_or_none()
+    if store_id is None:
+        raise HTTPException(status_code=404, detail="Товар не найден")
+    valid_ids = set(
+        await db.scalars(
+            select(StoreLocation.id).where(
+                StoreLocation.id.in_(selected_ids),
+                StoreLocation.city_id == city_id,
+                StoreLocation.store_id == store_id,
+                StoreLocation.is_active,
+            )
+        )
+    )
+    if valid_ids != selected_ids:
+        raise HTTPException(status_code=422, detail="Выбранный адрес недоступен")
+    return valid_ids

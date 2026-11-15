@@ -1,0 +1,9 @@
+[Unit]
+Description=Deploy Freefood home from GitHub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/freefood-home/bin/deploy-home.sh
+TimeoutStartSec=30min

@@ -12,7 +12,7 @@ from app.config import settings
 
 
 deploy_router = APIRouter(tags=["Deploy"])
-DEPLOY_REQUEST = Path("/var/lib/freefood/deploy/request")
+DEPLOY_REQUEST = Path(settings.GITHUB_DEPLOY_REQUEST_FILE)
 
 
 def valid_signature(body: bytes, signature: str | None) -> bool:

@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     GITHUB_WEBHOOK_SECRET: str = ""
     # Репозиторий, из которого разрешено обновлять сервер.
     GITHUB_REPOSITORY: str = "alihor123/freefood"
+    # Файл очереди, за которым следит systemd.path этого экземпляра приложения.
+    GITHUB_DEPLOY_REQUEST_FILE: str = "/var/lib/freefood/deploy/request"
 
     # Отключает проверку возраста Telegram init data для разработки.
     DEV_MODE: bool = False
@@ -90,6 +92,8 @@ class Settings(BaseSettings):
     CITY_PILOT_CODES: str = ""
     # Час ежедневного обновления каталога по московскому времени.
     CATALOG_UPDATE_HOUR_MSK: int = Field(default=7, ge=0, le=23)
+    # Необязательные часы обновления каталога по Москве, например "7,19".
+    CATALOG_UPDATE_HOURS_MSK: str | None = None
     # Часы запуска фоновой проверки отслеживаний по Москве, через запятую.
     TRACKED_UPDATE_HOURS_MSK: str = "0,6,12,18"
     # Старый параметр для расчёта срока свежести, если новый не задан.
@@ -114,6 +118,17 @@ class Settings(BaseSettings):
         if value.strip() and not codes:
             raise ValueError("CITY_PILOT_CODES должен содержать хотя бы один код")
         return ",".join(codes)
+
+    @field_validator("CATALOG_UPDATE_HOURS_MSK")
+    @classmethod
+    def validate_catalog_update_hours(cls, value: str | None) -> str | None:
+        """Проверяет список часов и приводит его к числовому виду."""
+        if value is None or not value.strip():
+            return None
+        parts = [part.strip() for part in value.split(",")]
+        if any(not part.isdigit() or not 0 <= int(part) <= 23 for part in parts):
+            raise ValueError("CATALOG_UPDATE_HOURS_MSK должен содержать часы от 0 до 23")
+        return ",".join(dict.fromkeys(str(int(part)) for part in parts))
 
     @field_validator("TELEGRAM_MINI_APP_URL", "VK_MINI_APP_URL", mode="before")
     @classmethod
@@ -140,6 +155,11 @@ class Settings(BaseSettings):
         if self.TRACKED_OFFER_MAX_AGE_HOURS is not None:
             return self.TRACKED_OFFER_MAX_AGE_HOURS
         return 2 * self.TRACKED_UPDATE_INTERVAL_HOURS
+
+    @property
+    def catalog_update_schedule_hours(self) -> int | str:
+        """Возвращает список новых часов или старый ежедневный час."""
+        return self.CATALOG_UPDATE_HOURS_MSK or self.CATALOG_UPDATE_HOUR_MSK
 
     @property
     def city_pilot_codes(self) -> tuple[str, ...]:

@@ -165,3 +165,19 @@ def test_catalog_routes_reject_city_outside_pilot(client, monkeypatch):
     response = client.get("/api/products")
     assert response.status_code == 403
     assert response.json()["detail"] == "Город недоступен"
+
+
+def test_catalog_filters_include_locations_only_when_scan_all_is_enabled(
+    client, catalog, monkeypatch
+):
+    monkeypatch.setattr(settings, "CATALOG_SCAN_ALL_LOCATIONS", True)
+    response = client.get("/api/catalog/filters")
+    assert response.status_code == 200
+    filters = response.json()
+    assert filters["stores"]
+    assert filters["categories"]
+    assert filters["locations"] == client.get("/api/locations").json()["items"]
+
+    monkeypatch.setattr(settings, "CATALOG_SCAN_ALL_LOCATIONS", False)
+    disabled = client.get("/api/catalog/filters").json()
+    assert disabled["locations"] is None

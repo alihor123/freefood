@@ -14,17 +14,112 @@ import { formatRelativeTime } from "../../services/relativeTime"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
 import { fetchCategories, fetchStores, type Product, type Store } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
-import { fetchProduct, fetchProductOfferRefresh, type ProductDetail } from "./product.api"
+import { fetchProduct, fetchProductOfferRefresh, type ProductDetail, type ProductOffer } from "./product.api"
 import styles from "./ProductPage.module.css"
 
 type LocationState = {
   returnTo?: string
+  locationIds?: number[]
   preview?: { product: Product, storeName?: string, storeCode?: string, storeLogoUrl?: string | null, categoryName?: string }
 }
+
+type OfferScope = "favorites" | "selected"
 
 // Форматирует цену товара для карточки.
 function formatPrice(price: number | null) {
   return price === null ? "Нет данных о цене" : `${new Intl.NumberFormat("ru-RU").format(price)} ₽`
+}
+
+type ProductOffersSectionProps = {
+  title: string
+  offers: ProductOffer[]
+  checked: number
+  total: number
+  refreshing: boolean
+  busy: boolean
+  initialLoading: boolean
+  retryAvailable: boolean
+  emptyMessage: string
+  onRefresh: () => void
+}
+
+// Показывает предложения, их свежесть и состояние дозагрузки для одного набора адресов.
+function ProductOffersSection({
+  title,
+  offers,
+  checked,
+  total,
+  refreshing,
+  busy,
+  initialLoading,
+  retryAvailable,
+  emptyMessage,
+  onRefresh
+}: ProductOffersSectionProps) {
+  const remaining = Math.max(0, total - checked)
+  return (
+    <div className={styles.section} role="region" aria-label={title}>
+      <div className={styles.sectionTitle} role="heading" aria-level={2}>{title}</div>
+      {initialLoading ? (
+        <div className={styles.skeletonLineShort} aria-hidden="true" />
+      ) : (
+        <div className={styles.coverage}>
+          {total === 0
+            ? emptyMessage
+            : checked === 0
+              ? "Данные устарели. Нажмите «Обновить»."
+              : `Актуальные данные по ${checked} из ${total} точек`}
+        </div>
+      )}
+      {offers.map((offer) => (
+        <div className={styles.offer} key={offer.location_id}>
+          <div className={styles.offerDetails}>
+            <div className={styles.offerAddress}>{offer.address}</div>
+            {offer.in_stock === true && offer.current_price !== null && (
+              <div className={`${styles.offerPrices} ${styles.copyable}`}>
+                <span className={styles.offerCurrentPrice}>{formatPrice(offer.current_price)}</span>
+                {offer.previous_price !== null && offer.previous_price > offer.current_price && (
+                  <span className={styles.offerOldPrice}>{formatPrice(offer.previous_price)}</span>
+                )}
+                {offer.discount_percent !== null && offer.discount_percent > 0 && (
+                  <span className={styles.offerDiscount}>−{new Intl.NumberFormat("ru-RU").format(offer.discount_percent)}%</span>
+                )}
+              </div>
+            )}
+          </div>
+          <div className={styles.offerMeta}>
+            <span className={styles.offerStock} data-available={offer.in_stock === true}>
+              {offer.in_stock === true && <span className={styles.availabilityDot} />}
+              {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Нет информации по адресу"}
+            </span>
+            {offer.last_checked && (
+              <time className={styles.offerUpdated} dateTime={offer.last_checked}>
+                {formatRelativeTime(offer.last_checked)}
+              </time>
+            )}
+          </div>
+        </div>
+      ))}
+      {Array.from({ length: refreshing ? Math.min(remaining, 3) : initialLoading ? 1 : 0 }, (_, index) => (
+        <div className={`${styles.offer} ${styles.offerSkeleton}`} key={`pending-${index}`} aria-hidden="true">
+          <div className={styles.offerDetails}>
+            <div className={styles.skeletonLine} />
+            <div className={styles.skeletonLineShort} />
+          </div>
+          <div className={styles.offerSkeletonMeta}>
+            <div className={styles.skeletonLineShort} />
+          </div>
+        </div>
+      ))}
+      {refreshing ? (
+        <span className={styles.refreshProgress} role="status">Проверяем адреса…</span>
+      ) : total > checked || retryAvailable ? (
+        <button className={styles.textAction} type="button" onClick={onRefresh} disabled={busy}>
+          {retryAvailable ? "Повторить" : checked === 0 ? "Обновить" : "Показать все"}
+        </button>
+      ) : null}
+    </div>
+  )
 }
 
 // Проверяет, что путь возврата ведёт на допустимую страницу приложения.
@@ -42,20 +137,20 @@ export default function ProductPage() {
   const { showToast } = useToast()
   const { trackedProductIds, productRules, isLoading: trackingLoading } = useTrackingState()
   const [product, setProduct] = useState<ProductDetail | null>(null)
-// Хранит данные сети, к которой относится открытый товар.
+  // Хранит данные сети, к которой относится открытый товар.
   const [store, setStore] = useState<Store | null>(null)
   const [categoryName, setCategoryName] = useState("")
   const [status, setStatus] = useState<"loading" | "ready" | "not-found" | "error">("loading")
   const showLoading = useDelayedLoading(status === "loading")
   const { open: trackOpen, setOpen: setTrackOpen } = useRouteSheet("tracking")
   // Состояние ручной проверки адресов и действия после ошибки.
-  const [refreshingOffers, setRefreshingOffers] = useState(false)
-  const [offersRemaining, setOffersRemaining] = useState(0)
-  const [retryAvailable, setRetryAvailable] = useState(false)
+  const [refreshingScope, setRefreshingScope] = useState<OfferScope | null>(null)
+  const [retryScopes, setRetryScopes] = useState<OfferScope[]>([])
   // Поздний ответ предыдущего запуска не меняет открытую карточку.
   const refreshRun = useRef(0)
   const routeState = location.state as LocationState | null
   const returnTo = routeState?.returnTo
+  const selectedLocationIds = routeState?.locationIds?.length ? routeState.locationIds : undefined
   const preview = String(routeState?.preview?.product.id) === productId ? routeState?.preview : undefined
   const displayedProduct = product ?? preview?.product
   const previewStore = !product || product.store_id === preview?.product.store_id ? preview?.storeName : undefined
@@ -67,9 +162,11 @@ export default function ProductPage() {
   const displayedStoreLogoUrl = previewStoreLogoUrl ?? store?.logo_url
   const displayedCategory = previewCategory ?? categoryName
   const isTracked = displayedProduct !== undefined && trackedProductIds.has(displayedProduct.id)
-  const offers = product?.offers ?? []
+  const favoriteOffers = product?.favorite_offers ?? product?.offers ?? []
+  const selectedOffers = product?.selected_offers ?? []
+  const summaryOffers = selectedLocationIds ? selectedOffers : favoriteOffers
   let cheapestOffer: ProductDetail["offers"][number] | undefined
-  for (const offer of offers) {
+  for (const offer of summaryOffers) {
     if (offer.in_stock !== true || offer.current_price === null) continue
     if (!cheapestOffer || offer.current_price < (cheapestOffer.current_price ?? Infinity)) cheapestOffer = offer
   }
@@ -85,7 +182,7 @@ export default function ProductPage() {
   useEffect(function stopOfferRefreshWhenHidden() {
     if (!isPresent || trackOpen) {
       refreshRun.current += 1
-      setRefreshingOffers(false)
+      setRefreshingScope(null)
     }
   }, [isPresent, trackOpen])
 
@@ -102,9 +199,8 @@ export default function ProductPage() {
     setProduct(null)
     setStore(null)
     setCategoryName("")
-    setRefreshingOffers(false)
-    setOffersRemaining(0)
-    setRetryAvailable(false)
+    setRefreshingScope(null)
+    setRetryScopes([])
 
     // Дополняет карточку названиями магазина и категории.
     async function loadRelatedProductInfo(item: ProductDetail) {
@@ -125,10 +221,9 @@ export default function ProductPage() {
     // Загружает товар и обрабатывает ошибки запроса.
     async function loadProductDetails() {
       try {
-        const item = await fetchProduct(productId)
+        const item = await fetchProduct(productId, selectedLocationIds)
         if (!active) return
         setProduct(item)
-        setOffersRemaining(Math.max(0, item.total_locations - item.checked_locations))
         await loadRelatedProductInfo(item)
       } catch (error) {
         if (!active) return
@@ -143,7 +238,7 @@ export default function ProductPage() {
       active = false
       refreshRun.current += 1
     }
-  }, [productId, preview, favoritesVersion])
+  }, [productId, preview, favoritesVersion, selectedLocationIds])
 
   // Возвращает к предыдущему списку или открывает каталог при прямом входе.
   function goBack() {
@@ -153,18 +248,25 @@ export default function ProductPage() {
   }
 
   // Последовательно обновляет данные по одной точке и показывает итоговые ошибки.
-  async function refreshOffers() {
-    if (!product || refreshingOffers || !isPresent || trackOpen) return
+  async function refreshOffers(scope: OfferScope) {
+    if (!product || refreshingScope || !isPresent || trackOpen) return
     const runId = ++refreshRun.current
-    setRefreshingOffers(true)
-    setRetryAvailable(false)
+    setRefreshingScope(scope)
+    setRetryScopes((current) => current.filter((item) => item !== scope))
     let afterLocationId = 0
     let failed = 0
     try {
-      // Повтор начинается с начала, а сервер сам пропускает уже свежие точки.
-      let remaining = Math.max(0, product.total_locations - product.checked_locations)
+      // Сервер пропускает свежие адреса и продолжает только выбранный набор.
+      let remaining = scope === "favorites"
+        ? Math.max(0, product.total_locations - product.checked_locations)
+        : Math.max(0, (product.selected_total_locations ?? 0) - (product.selected_checked_locations ?? 0))
       while (refreshRun.current === runId && remaining > 0) {
-        const result = await fetchProductOfferRefresh(productId, afterLocationId)
+        const result = await fetchProductOfferRefresh(
+          productId,
+          scope,
+          selectedLocationIds,
+          afterLocationId
+        )
         if (refreshRun.current !== runId) return
         if (result.remaining_locations > 0 && result.after_location_id <= afterLocationId) {
           throw new Error("Проверка адресов не продвинулась")
@@ -173,19 +275,18 @@ export default function ProductPage() {
         afterLocationId = result.after_location_id
         failed += result.failed_locations
         remaining = result.remaining_locations
-        setOffersRemaining(remaining)
       }
       if (refreshRun.current === runId && failed > 0) {
-        setRetryAvailable(true)
+        setRetryScopes((current) => [...current, scope])
         showToast({ message: `Не удалось обновить данные по ${failed} точкам`, type: "error" })
       }
     } catch (error) {
       if (refreshRun.current === runId) {
-        setRetryAvailable(true)
-        showToast({ message: error instanceof ApiError && error.status === 503 ? "Магнит занят обновлением каталога. Попробуйте позже" : "Не удалось обновить наличие и цены", type: "error" })
+        setRetryScopes((current) => [...current, scope])
+        showToast({ message: error instanceof ApiError && error.status === 503 ? "Источник данных временно недоступен. Попробуйте позже" : "Не удалось обновить наличие и цены", type: "error" })
       }
     } finally {
-      if (refreshRun.current === runId) setRefreshingOffers(false)
+      if (refreshRun.current === runId) setRefreshingScope(null)
     }
   }
   const targets: TrackingTarget[] = displayedProduct
@@ -266,67 +367,32 @@ export default function ProductPage() {
               {isTracked ? "Отслеживается" : "Отслеживать"}
             </button>
 
-            <div className={styles.section} role="region" aria-label="Цены в избранных магазинах">
-              <div className={styles.sectionTitle} role="heading" aria-level={2}>Цены в избранных магазинах</div>
-              {product ? (
-                <div className={styles.coverage}>
-                  {product.total_locations === 0
-                    ? "Выберите адреса в «Моих магазинах», чтобы проверить наличие."
-                    : product.checked_locations === 0
-                    ? "Данные устарели. Нажмите «Обновить»."
-                    : `Актуальные данные по ${product.checked_locations} из ${product.total_locations} точек`}
-                </div>
-              ) : (
-                <div className={styles.skeletonLineShort} aria-hidden="true" />
-              )}
-              {offers.map((offer) => (
-                <div className={styles.offer} key={offer.location_id}>
-                  <div className={styles.offerDetails}>
-                    <div className={styles.offerAddress}>{offer.address}</div>
-                    {offer.in_stock === true && offer.current_price !== null && (
-                      <div className={`${styles.offerPrices} ${styles.copyable}`}>
-                        <span className={styles.offerCurrentPrice}>{formatPrice(offer.current_price)}</span>
-                        {offer.previous_price !== null && offer.previous_price > offer.current_price && (
-                          <span className={styles.offerOldPrice}>{formatPrice(offer.previous_price)}</span>
-                        )}
-                        {offer.discount_percent !== null && offer.discount_percent > 0 && (
-                          <span className={styles.offerDiscount}>−{new Intl.NumberFormat("ru-RU").format(offer.discount_percent)}%</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  <div className={styles.offerMeta}>
-                    <span className={styles.offerStock} data-available={offer.in_stock === true}>
-                      {offer.in_stock === true && <span className={styles.availabilityDot} />}
-                    {offer.in_stock === true ? "В наличии" : offer.in_stock === false ? "Нет в наличии" : "Нет информации по адресу"}
-                    </span>
-                    {offer.last_checked && (
-                      <time className={styles.offerUpdated} dateTime={offer.last_checked}>
-                        {formatRelativeTime(offer.last_checked)}
-                      </time>
-                    )}
-                  </div>
-                </div>
-              ))}
-              {Array.from({ length: refreshingOffers ? offersRemaining : product ? 0 : 1 }, (_, index) => (
-                <div className={`${styles.offer} ${styles.offerSkeleton}`} key={`pending-${index}`} aria-hidden="true">
-                  <div className={styles.offerDetails}>
-                    <div className={styles.skeletonLine} />
-                    <div className={styles.skeletonLineShort} />
-                  </div>
-                  <div className={styles.offerSkeletonMeta}>
-                    <div className={styles.skeletonLineShort} />
-                  </div>
-                </div>
-              ))}
-              {refreshingOffers ? (
-                <span className={styles.refreshProgress} role="status">Проверяем адреса…</span>
-              ) : product && (offersRemaining > 0 || retryAvailable) && (
-                <button className={styles.textAction} type="button" onClick={refreshOffers}>
-                  {product.checked_locations === 0 ? "Обновить" : retryAvailable ? "Повторить" : "Показать все"}
-                </button>
-              )}
-            </div>
+            <ProductOffersSection
+              title="Цены в избранных магазинах"
+              offers={favoriteOffers}
+              checked={product?.checked_locations ?? 0}
+              total={product?.total_locations ?? 0}
+              refreshing={refreshingScope === "favorites"}
+              busy={refreshingScope !== null}
+              initialLoading={!product}
+              retryAvailable={retryScopes.includes("favorites")}
+              emptyMessage="Выберите адреса в «Моих магазинах», чтобы проверить наличие."
+              onRefresh={() => void refreshOffers("favorites")}
+            />
+            {selectedLocationIds && (
+              <ProductOffersSection
+                title="Цены в выбранных магазинах"
+                offers={selectedOffers}
+                checked={product?.selected_checked_locations ?? 0}
+                total={product?.selected_total_locations ?? selectedLocationIds.length}
+                refreshing={refreshingScope === "selected"}
+                busy={refreshingScope !== null}
+                initialLoading={!product}
+                retryAvailable={retryScopes.includes("selected")}
+                emptyMessage="Выбранные адреса не найдены в этом городе."
+                onRefresh={() => void refreshOffers("selected")}
+              />
+            )}
 
           </div>
         )}

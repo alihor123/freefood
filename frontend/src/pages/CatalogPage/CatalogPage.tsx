@@ -17,8 +17,7 @@ import PageHeader from "../../components/PageHeader/PageHeader"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { defaultCatalogFilters, useCatalog } from "../../contexts/CatalogContext"
-import type { CatalogFilters, CatalogLocation } from "./catalog.api"
-import { fetchLocations } from "./catalog.api"
+import type { CatalogFilters } from "./catalog.api"
 import type { Product } from "./catalog.api"
 import CategoryFilter from "./CategoryFilter"
 import SearchCheckboxList from "../../components/SearchCheckboxList/SearchCheckboxList"
@@ -34,20 +33,18 @@ export default function CatalogPage() {
   const navigate = useNavigate()
   const { trackedProductIds, productRules, isLoading: isTrackingLoading } = useTrackingState()
   const {
-    products, stores, categories, filters, isLoading, isLoadingMore,
-    loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize
+    products, stores, locations, categories, filters, isLoading, isLoadingMore,
+    loadMoreError, error, scrollPositionRef, pages, page, loadNextPage, applyFilters, setSearch, initialize,
+    filtersLoading, filtersError, retryFilters
   } = useCatalog()
   const { city, status: cityStatus } = useCity()
   const { user } = useAuth()
   const catalogLoading = isLoading || cityStatus === "loading"
   const showLoading = useDelayedLoading(catalogLoading)
   const showMoreLoading = useDelayedLoading(isLoadingMore)
+  const showFiltersLoading = useDelayedLoading(filtersLoading)
   const { open: isFilterOpen, setOpen: setFilterOpen } = useRouteSheet("filters")
   const [draftFilters, setDraftFilters] = useState<CatalogFilters>(defaultCatalogFilters)
-  const [locations, setLocations] = useState<CatalogLocation[]>([])
-  const [locationsLoading, setLocationsLoading] = useState(false)
-  const [locationsError, setLocationsError] = useState(false)
-  const showLocationsLoading = useDelayedLoading(locationsLoading)
   const wasFilterOpen = useRef(false)
   const [searchValue, setSearchValue] = useState(filters.search)
   const [trackingProduct, setTrackingProduct] = useState<Product | null>(null)
@@ -115,46 +112,6 @@ export default function CatalogPage() {
     wasFilterOpen.current = isFilterOpen
   }, [filters, isFilterOpen])
 
-  // Загружает адреса выбранных сетей только для пользователей с доступом.
-  useEffect(function loadFilterLocations() {
-    if (!user?.catalog_scan_all_locations) {
-      setLocations([])
-      setDraftFilters((current) => current.locationIds.length
-        ? { ...current, locationIds: [] }
-        : current)
-      return
-    }
-    if (!isFilterOpen) return
-    let cancelled = false
-    setLocationsLoading(true)
-    setLocationsError(false)
-    setLocations([])
-
-    async function load() {
-      try {
-        const result = await fetchLocations(draftFilters.storeIds)
-        if (cancelled) return
-        setLocations(result)
-        const availableIds = new Set(result.map(({ id }) => id))
-        setDraftFilters((current) => ({
-          ...current,
-          locationIds: current.locationIds.filter((id) => availableIds.has(id))
-        }))
-      } catch {
-        if (!cancelled) {
-          setLocationsError(true)
-        }
-      } finally {
-        if (!cancelled) setLocationsLoading(false)
-      }
-    }
-
-    void load()
-    return function cancelLocationRequest() {
-      cancelled = true
-    }
-  }, [draftFilters.storeIds, isFilterOpen, user?.catalog_scan_all_locations])
-
   // Закрывает прямую ссылку на редактор, если товар не выбран.
   useEffect(function closeUnknownTrackingSheet() {
     if (isTrackingOpen && !trackingProduct) setTrackingOpen(false)
@@ -201,9 +158,15 @@ export default function CatalogPage() {
       const storeIds = current.storeIds.includes(storeId)
         ? current.storeIds.filter((id) => id !== storeId)
         : [...current.storeIds, storeId]
+      const validLocationIds = new Set(
+        locations
+          .filter((item) => storeIds.length === 0 || storeIds.includes(item.store_id))
+          .map(({ id }) => id)
+      )
       return {
         ...current,
-        storeIds
+        storeIds,
+        locationIds: current.locationIds.filter((id) => validLocationIds.has(id))
       }
     })
   }
@@ -321,19 +284,25 @@ export default function CatalogPage() {
                   <button
                     className={styles.productButton}
                     type="button"
-                    onClick={() => navigate(`/products/${product.id}`, {
-                      state: {
-                        returnTo: location.pathname,
-                        backgroundLocation: location,
-                        preview: {
-                          product,
-                          storeName: storeNames.get(product.store_id),
-                          storeCode: storeById.get(product.store_id)?.code,
-                          storeLogoUrl: storeById.get(product.store_id)?.logo_url,
-                          categoryName: categories.find(({ id }) => id === product.category_id)?.name
+                    onClick={() => {
+                      const locationIds = filters.locationIds.filter((id) =>
+                        locations.some((item) => item.id === id && item.store_id === product.store_id)
+                      )
+                      navigate(`/products/${product.id}`, {
+                        state: {
+                          returnTo: location.pathname,
+                          backgroundLocation: location,
+                          locationIds: locationIds.length ? locationIds : undefined,
+                          preview: {
+                            product,
+                            storeName: storeNames.get(product.store_id),
+                            storeCode: storeById.get(product.store_id)?.code,
+                            storeLogoUrl: storeById.get(product.store_id)?.logo_url,
+                            categoryName: categories.find(({ id }) => id === product.category_id)?.name
+                          }
                         }
-                      }
-                    })}
+                      })
+                    }}
                     aria-label={`Открыть товар ${product.name}`}
                   >
                     <div className={styles.imageFrame}>
@@ -392,7 +361,7 @@ export default function CatalogPage() {
           <button type="button" className={styles.resetButton} onClick={resetFilters}>
             Сбросить
           </button>
-          <button type="button" className={styles.applyButton} onClick={applyDraftFilters} disabled={locationsLoading || locationsError}>
+          <button type="button" className={styles.applyButton} onClick={applyDraftFilters} disabled={user?.catalog_scan_all_locations && (filtersLoading || filtersError)}>
             Показать товары
           </button>
         </div>
@@ -422,26 +391,21 @@ export default function CatalogPage() {
           {user?.catalog_scan_all_locations && (
             <fieldset className={styles.filterGroup}>
               <legend>Адреса</legend>
-              {locationsError && <div className={styles.locationStatus}>Не удалось загрузить адреса</div>}
-              {locationsLoading && showLocationsLoading && (
-                <div className={styles.locationSkeletons} aria-label="Загружаем адреса" aria-busy="true">
-                  {Array.from({ length: 3 }, (_, index) => (
-                    <div className={styles.locationSkeleton} key={index}>
-                      <span className={styles.locationSkeletonCheckbox} />
-                      <span className={styles.locationSkeletonLabel} />
-                    </div>
-                  ))}
-                </div>
-              )}
+              {filtersError && <div className={styles.locationStatus}>
+                Не удалось загрузить фильтры каталога. <button type="button" onClick={() => void retryFilters()}>Повторить</button>
+              </div>}
+              {filtersLoading && showFiltersLoading && <div className={styles.locationStatus} aria-busy="true">Загружаем адреса</div>}
               <SearchCheckboxList
-                options={locations.map(({ id, address }) => ({ id, label: address }))}
+                options={locations
+                  .filter(({ store_id }) => draftFilters.storeIds.length === 0 || draftFilters.storeIds.includes(store_id))
+                  .map(({ id, address }) => ({ id, label: address }))}
                 selectedIds={draftFilters.locationIds}
                 onSelectionChange={(locationIds) => setDraftFilters((current) => ({ ...current, locationIds }))}
                 searchLabel="Поиск по адресам"
                 searchPlaceholder="Поиск по адресам"
                 listLabel="Адреса магазинов"
                 emptyMessage="Адреса не найдены"
-                showEmptyMessage={!locationsLoading && !locationsError}
+                showEmptyMessage={!filtersLoading && !filtersError}
               />
             </fieldset>
           )}

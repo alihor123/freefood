@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for verified Freefood home deploy requests
+
+[Path]
+PathExists=/var/lib/freefood-home/deploy/request
+Unit=freefood-home-deploy.service
+
+[Install]
+WantedBy=multi-user.target

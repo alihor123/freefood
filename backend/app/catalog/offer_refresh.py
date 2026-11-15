@@ -15,7 +15,7 @@ from app.catalog.adapters.schemas import ProductData
 from app.favorites.models import FavoriteLocation
 from app.catalog.models import Product, ProductOffer, Store, StoreLocation
 from app.catalog.schemas import ProductOfferRefreshResponse
-from app.catalog.service import get_product
+from app.catalog.service import get_product, validate_product_location_ids
 from app.config import settings
 from app.database import utc_now
 
@@ -103,6 +103,9 @@ async def refresh_product_offer(
     after_location_id: int,
     user_id: int,
     db: AsyncSession,
+    *,
+    scope: str = "favorites",
+    location_ids: set[int] | None = None,
 ) -> ProductOfferRefreshResponse:
     """Проверяет один адрес и возвращает карточку с новым прогрессом."""
     offer_since = utc_now() - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
@@ -113,8 +116,10 @@ async def refresh_product_offer(
     )
     if external_id is None:
         raise HTTPException(404, "Товар не найден")
+    if scope == "selected" and not location_ids:
+        raise HTTPException(422, "Для выбранного обхода укажите адреса")
 
-    location_ids = set(
+    favorite_location_ids = set(
         await db.scalars(
             select(FavoriteLocation.location_id)
             .join(StoreLocation, StoreLocation.id == FavoriteLocation.location_id)
@@ -127,8 +132,16 @@ async def refresh_product_offer(
             )
         )
     )
+    selected_location_ids = None
+    if location_ids is not None:
+        selected_location_ids = await validate_product_location_ids(
+            product_id, city_id, db, location_ids
+        )
+    refresh_location_ids = (
+        selected_location_ids if scope == "selected" else favorite_location_ids
+    )
     target = _unchecked_locations(
-        product_id, city_id, after_location_id, offer_since, location_ids
+        product_id, city_id, after_location_id, offer_since, refresh_location_ids
     )
     has_target = await db.scalar(target.with_only_columns(StoreLocation.id).limit(1))
     failed_locations = 0
@@ -162,7 +175,7 @@ async def refresh_product_offer(
                 await db.commit()
 
     remaining = _unchecked_locations(
-        product_id, city_id, after_location_id, offer_since, location_ids
+        product_id, city_id, after_location_id, offer_since, refresh_location_ids
     )
     return ProductOfferRefreshResponse(
         product=await get_product(
@@ -170,7 +183,8 @@ async def refresh_product_offer(
             city_id,
             db,
             offer_since=offer_since,
-            location_ids=location_ids,
+            location_ids=favorite_location_ids,
+            selected_location_ids=selected_location_ids,
         ),
         after_location_id=after_location_id,
         remaining_locations=await db.scalar(
