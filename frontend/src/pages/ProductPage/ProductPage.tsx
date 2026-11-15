@@ -367,18 +367,20 @@ export default function ProductPage() {
               {isTracked ? "Отслеживается" : "Отслеживать"}
             </button>
 
-            <ProductOffersSection
-              title="Цены в избранных магазинах"
-              offers={favoriteOffers}
-              checked={product?.checked_locations ?? 0}
-              total={product?.total_locations ?? 0}
-              refreshing={refreshingScope === "favorites"}
-              busy={refreshingScope !== null}
-              initialLoading={!product}
-              retryAvailable={retryScopes.includes("favorites")}
-              emptyMessage="Выберите адреса в «Моих магазинах», чтобы проверить наличие."
-              onRefresh={() => void refreshOffers("favorites")}
-            />
+            {!selectedLocationIds && (
+              <ProductOffersSection
+                title="Цены в избранных магазинах"
+                offers={favoriteOffers}
+                checked={product?.checked_locations ?? 0}
+                total={product?.total_locations ?? 0}
+                refreshing={refreshingScope === "favorites"}
+                busy={refreshingScope !== null}
+                initialLoading={!product}
+                retryAvailable={retryScopes.includes("favorites")}
+                emptyMessage="Выберите адреса в «Моих магазинах», чтобы проверить наличие."
+                onRefresh={() => void refreshOffers("favorites")}
+              />
+            )}
             {selectedLocationIds && (
               <ProductOffersSection
                 title="Цены в выбранных магазинах"
