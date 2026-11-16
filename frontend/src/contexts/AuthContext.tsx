@@ -55,7 +55,10 @@ async function getSessionUser(): Promise<AuthUser> {
     }
     throw new RegistrationRequiredError(registration)
   }
-  // Вход сохраняет выбор пользователя: разрешение VK не включает отправку автоматически.
+  // Спрашиваем разрешение отдельно: вход не меняет сохранённый выбор уведомлений.
+  if (firstAuthentication && user.platform === "vk") {
+    await requestVkMessagesPermission(user.vk_group_id)
+  }
   return user
 }
 
