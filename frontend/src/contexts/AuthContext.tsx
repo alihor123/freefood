@@ -30,7 +30,7 @@ let authRequest: Promise<AuthState> | null = null
 // При переподключении проверяем текущую сессию, если запуск уже подтверждён.
 let launchValidated = false
 
-// Запрашивает разрешение VK и сохраняет его результат в настройке уведомлений.
+// При ручном включении запрашивает разрешение VK и сохраняет результат.
 async function requestAndSaveVkNotifications(groupId: number | null | undefined): Promise<AuthUser> {
   const enabled = await requestVkMessagesPermission(groupId)
   const response = await Api.fetchPatch("/api/auth/me", { notifications_enabled: enabled })
@@ -45,7 +45,7 @@ async function getSessionUser(): Promise<AuthUser> {
     await Api.loginWithPlatform()
   }
   const response = await Api.fetchGet("/api/auth/me")
-  let user = await parseApiResponse(response, authUserSchema)
+  const user = await parseApiResponse(response, authUserSchema)
   launchValidated = true
   if (!user.onboarding_completed) {
     const registration = {
@@ -55,13 +55,7 @@ async function getSessionUser(): Promise<AuthUser> {
     }
     throw new RegistrationRequiredError(registration)
   }
-  if (firstAuthentication && user.platform === "vk") {
-    try {
-      user = await requestAndSaveVkNotifications(user.vk_group_id)
-    } catch {
-      // Сбой сохранения настройки не отменяет уже подтверждённый вход.
-    }
-  }
+  // Вход сохраняет выбор пользователя: разрешение VK не включает отправку автоматически.
   return user
 }
 
