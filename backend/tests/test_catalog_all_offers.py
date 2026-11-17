@@ -240,8 +240,12 @@ def test_location_endpoint_and_optional_location_filter(client, catalog, monkeyp
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     filtered = client.get("/api/products", params={"location_ids": location.id})
     assert filtered.status_code == 200
-    assert filtered.json()["total"] == 1
-    assert filtered.json()["items"][0]["price_location_id"] == location.id
+    assert filtered.json()["total"] == 4
+    items = filtered.json()["items"]
+    chocolate = next(item for item in items if item["id"] == catalog["chocolate"])
+    assert chocolate["price_location_id"] == location.id
+    assert chocolate["current_price"] == "50"
+    assert all(item["current_price"] is None for item in items if item["id"] != catalog["chocolate"])
 
 
 def test_catalog_routes_reject_city_outside_pilot(client, monkeypatch):

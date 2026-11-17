@@ -1,5 +1,6 @@
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -120,6 +121,192 @@ def test_category_selection_uses_union_and_empty_selection_means_all(client, cat
     assert all(item["store_id"] is None and item["code"] for item in categories)
 
 
+def test_global_product_without_city_offer_is_listed_openable_and_trackable(
+    client, catalog, monkeypatch
+):
+    """Товар другого города виден без цены и остаётся доступен для действий."""
+    product_id = _create_product_with_city_offer(client, catalog)
+
+    listing = client.get("/api/products", params={"search": "только москва"})
+    assert listing.status_code == 200
+    assert listing.json()["total"] == 1
+    item = listing.json()["items"][0]
+    assert item["id"] == product_id
+    assert item["current_price"] is None
+    assert item["previous_price"] is None
+    assert item["discount_percent"] is None
+    assert item["in_stock"] is None
+    assert item["price_location_id"] is None
+    assert item["price_location_address"] is None
+
+    detail = client.get(f"/api/products/{product_id}")
+    assert detail.status_code == 200
+    assert detail.json()["current_price"] is None
+    assert detail.json()["offers"] == []
+    assert detail.json()["checked_locations"] == 0
+
+    tracked = client.post(
+        "/api/tracking",
+        json={"product_id": product_id, "min_discount_percent": 10},
+    )
+    assert tracked.status_code == 201
+
+    from app.catalog.adapters import magnit
+
+    locations = _locations_for_city(client, 1)
+    calls = []
+
+    async def fetch_product(store_code, external_id, **_):
+        calls.append(store_code)
+        return {
+            "productId": external_id,
+            "name": "Только Москва товар",
+            "storeCode": store_code,
+            "price": 4900,
+            "quantity": 3,
+            "promotion": {
+                "discountPercent": None,
+                "oldPrice": None,
+                "isPromotion": False,
+            },
+            "gallery": [],
+            "category": {"id": 22, "name": "Сладости"},
+        }
+
+    monkeypatch.setattr(magnit, "fetch_product", fetch_product)
+    refreshed = client.post(
+        f"/api/products/{product_id}/offers/refresh",
+        json={
+            "scope": "selected",
+            "location_ids": [locations[0].id],
+        },
+    )
+    assert refreshed.status_code == 200
+    assert calls == [locations[0].external_id]
+    assert refreshed.json()["product"]["current_price"] == "49"
+
+
+def test_global_product_does_not_leak_other_city_price(client, catalog):
+    product_id = _create_product_with_city_offer(client, catalog)
+    selected = client.post("/api/cities/select", json={"city_id": 2})
+    assert selected.status_code == 200
+
+    moscow = client.get(f"/api/products/{product_id}")
+    assert moscow.status_code == 200
+    assert moscow.json()["current_price"] == "42.5"
+    assert moscow.json()["price_location_address"] == "Москва, Тверская"
+
+    restored = client.post("/api/cities/select", json={"city_id": 1})
+    assert restored.status_code == 200
+    yekaterinburg = client.get(f"/api/products/{product_id}")
+    assert yekaterinburg.status_code == 200
+    assert yekaterinburg.json()["current_price"] is None
+    assert yekaterinburg.json()["price_location_address"] is None
+
+
+def test_selected_address_without_offer_keeps_product_with_unknown_price(
+    client, catalog, monkeypatch
+):
+    from app.catalog import service
+
+    async def expanded_catalog(*_args):
+        return True
+
+    monkeypatch.setattr(service, "_city_has_expanded_catalog", expanded_catalog)
+    product_id = catalog["chocolate"]
+    locations = _locations_for_city(client, 1)
+    offered_location = locations[0]
+    empty_location = locations[1]
+    _save_offers(
+        client,
+        product_id,
+        {
+            offered_location.external_id: dict(
+                current_price_kopecks=12345,
+                in_stock=True,
+                last_checked=utc_now(),
+            )
+        },
+    )
+
+    response = client.get(
+        "/api/products",
+        params={"search": "шоколад", "location_ids": empty_location.id},
+    )
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    item = response.json()["items"][0]
+    assert item["id"] == product_id
+    assert item["current_price"] is None
+    assert item["price_location_id"] is None
+    assert item["price_location_address"] is None
+
+
+def test_price_filters_exclude_products_with_unknown_display_price(client, catalog):
+    locations = _locations_for_city(client, 1)
+    _save_offers(
+        client,
+        catalog["unknown"],
+        {
+            locations[0].external_id: dict(
+                current_price_kopecks=1000,
+                discount_percent=Decimal("99"),
+                in_stock=None,
+                last_checked=utc_now(),
+            )
+        },
+    )
+
+    for params in (
+        {"min_price": 1},
+        {"max_price": 1000},
+        {"min_discount_percent": 1},
+        {"in_stock": "true"},
+        {"in_stock": "false"},
+    ):
+        response = client.get("/api/products", params=params)
+        assert response.status_code == 200
+        assert catalog["unknown"] not in {
+            item["id"] for item in response.json()["items"]
+        }
+
+
+@pytest.mark.parametrize("sort", ["price_asc", "price_desc"])
+def test_price_sorting_keeps_unknowns_last_without_duplicates_across_pages(
+    client, catalog, sort
+):
+    first = client.get(
+        "/api/products", params={"sort": sort, "page": 1, "page_size": 2}
+    ).json()
+    second = client.get(
+        "/api/products", params={"sort": sort, "page": 2, "page_size": 2}
+    ).json()
+    first_ids = [item["id"] for item in first["items"]]
+    second_ids = [item["id"] for item in second["items"]]
+
+    assert len(first_ids) == len(set(first_ids)) == 2
+    assert len(second_ids) == len(set(second_ids)) == 2
+    assert set(first_ids).isdisjoint(second_ids)
+    assert first["total"] == second["total"] == 4
+    assert first["items"][0]["current_price"] is not None
+    assert first["items"][1]["current_price"] is not None
+    assert all(item["current_price"] is None for item in second["items"])
+
+
+def test_category_counts_include_global_product_without_city_offer(client, catalog):
+    product_id = _create_product_with_city_offer(client, catalog)
+    listing = client.get(
+        "/api/products", params={"category_ids": catalog["sweets"]}
+    ).json()
+    assert product_id in {item["id"] for item in listing["items"]}
+    category = next(
+        item
+        for item in client.get("/api/categories").json()["items"]
+        if item["id"] == catalog["sweets"]
+    )
+    assert category["product_count"] == 3
+
+
 def test_sorting_keeps_unknown_values_last_and_paginates(client, catalog):
     assert _names(client.get("/api/products")) == [
         "Тёмный ШОКОЛАД 70%",
@@ -215,6 +402,46 @@ def _save_offers(client, product_id, offers):
             await db.commit()
 
     client.portal.call(add_offers)
+
+
+def _create_product_with_city_offer(client, catalog):
+    async def create():
+        async with AsyncSessionLocal() as db:
+            location = await db.scalar(
+                select(StoreLocation).where(
+                    StoreLocation.external_id == "test-moscow"
+                )
+            )
+            if location is None:
+                location = StoreLocation(
+                    store_id=catalog["store"],
+                    city_id=2,
+                    external_id="test-moscow",
+                    address="Москва, Тверская",
+                )
+                db.add(location)
+            product = Product(
+                store_id=catalog["store"],
+                category_id=catalog["source_sweets"],
+                app_category_id=catalog["sweets"],
+                external_id=f"global-{uuid4().hex}",
+                name="Только Москва товар",
+            )
+            db.add(product)
+            await db.flush()
+            db.add(
+                ProductOffer(
+                    product_id=product.id,
+                    location_id=location.id,
+                    current_price_kopecks=4250,
+                    in_stock=True,
+                    last_checked=utc_now(),
+                )
+            )
+            await db.commit()
+            return product.id
+
+    return client.portal.call(create)
 
 
 def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(

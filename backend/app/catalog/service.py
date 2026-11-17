@@ -116,11 +116,9 @@ async def get_catalog_filters(
 async def list_categories(
     filters: CategoryFilters, city_id: int, db: AsyncSession
 ) -> CategoryListResponse:
-    """Общие категории с количеством товаров выбранных сетей в городе."""
-    offers = _location_observations(utc_now(), city_id, include_stale=True)
+    """Общие категории с количеством товаров активных сетей."""
     counts = (
         select(Product.app_category_id.label("category_id"), func.count(func.distinct(Product.id)).label("total"))
-        .join(offers, offers.c.product_id == Product.id)
         .join(Store, Store.id == Product.store_id)
         .where(Store.is_active)
     )
@@ -264,11 +262,11 @@ def _catalog_summary(product: Product, offer: Row | None) -> CatalogProductSumma
 
 
 def _filtered_products(filters: ProductFilters, best_offer) -> Select:
-    """Применяет фильтры товара к выдаче с одним предложением на товар."""
+    """Применяет фильтры к глобальному каталогу и одному предложению города."""
     query = (
         select(Product, *best_offer.c)
         .join(Store, Store.id == Product.store_id)
-        .join(
+        .outerjoin(
             best_offer,
             (best_offer.c.product_id == Product.id) & (best_offer.c.position == 1),
         )
@@ -319,32 +317,39 @@ async def list_products(
 
     query = _filtered_products(filters, best_offer)
     offer = best_offer.c
+    # Цена в каталоге доступна только при известном наличии и положительной цене.
+    # Эти выражения совпадают с условиями формирования DTO.
+    display_price = case(
+        (
+            offer.in_stock.is_(True) & (offer.current_price_kopecks > 0),
+            offer.current_price_kopecks,
+        )
+    )
+    display_discount = case(
+        (
+            offer.in_stock.is_(True) & (offer.current_price_kopecks > 0),
+            offer.discount_percent,
+        )
+    )
     if filters.min_discount_percent is not None:
         query = query.where(
-            offer.in_stock.is_(True),
-            offer.discount_percent >= filters.min_discount_percent,
+            display_discount >= filters.min_discount_percent,
         )
     if filters.min_price is not None:
         query = query.where(
-            offer.current_price_kopecks > 0,
-            offer.current_price_kopecks
-            >= rubles_to_kopecks(filters.min_price, round_up=True)
+            display_price >= rubles_to_kopecks(filters.min_price, round_up=True)
         )
     if filters.max_price is not None:
         query = query.where(
-            offer.current_price_kopecks > 0,
-            offer.current_price_kopecks
-            <= rubles_to_kopecks(filters.max_price, round_up=False)
+            display_price <= rubles_to_kopecks(filters.max_price, round_up=False)
         )
     if filters.in_stock is not None:
         query = query.where(offer.in_stock.is_(filters.in_stock))
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     sort_order = {
-        "discount_desc": case((offer.in_stock.is_(True), offer.discount_percent))
-        .desc()
-        .nulls_last(),
-        "price_asc": offer.current_price_kopecks.asc().nulls_last(),
-        "price_desc": offer.current_price_kopecks.desc().nulls_last(),
+        "discount_desc": display_discount.desc().nulls_last(),
+        "price_asc": display_price.asc().nulls_last(),
+        "price_desc": display_price.desc().nulls_last(),
         "recently_checked": offer.last_checked.desc().nulls_last(),
     }
 

@@ -65,7 +65,16 @@ def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, logi
     assert client.get("/api/auth/me", headers=headers).json()["city"]["id"] == 2
     assert client.get(url, headers=headers).json()["current_price"] == "95"
     page = client.get("/api/products", headers=headers).json()
-    assert [product["id"] for product in page["items"]] == [catalog["chocolate"]]
+    assert page["total"] == 4
+    by_id = {product["id"]: product for product in page["items"]}
+    assert set(by_id) == {
+        catalog["chocolate"], catalog["candy"], catalog["milk"], catalog["unknown"]
+    }
+    assert by_id[catalog["chocolate"]]["current_price"] == "95"
+    assert all(
+        by_id[product_id]["current_price"] is None
+        for product_id in (catalog["candy"], catalog["milk"], catalog["unknown"])
+    )
     assert (
         client.get("/api/tracking", headers=headers).json()["items"][0]["id"] == rule_id
     )
