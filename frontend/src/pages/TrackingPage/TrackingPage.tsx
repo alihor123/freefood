@@ -128,7 +128,7 @@ export default function TrackingPage() {
         targets={editorTarget}
         rule={editingRule}
         onOpenProduct={(productId) => {
-          setEditingRule(undefined)
+          // Переход сам закрывает редактор. Ранний сброс правила вызовет лишний Back.
           navigate(`/products/${productId}`, {
             replace: true,
             state: {
