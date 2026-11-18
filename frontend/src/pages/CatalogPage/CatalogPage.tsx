@@ -17,8 +17,7 @@ import PageHeader from "../../components/PageHeader/PageHeader"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { defaultCatalogFilters, useCatalog } from "../../contexts/CatalogContext"
-import type { CatalogFilters } from "./catalog.api"
-import type { Product } from "./catalog.api"
+import { missingPriceLabel, type CatalogFilters, type Product } from "./catalog.api"
 import CategoryFilter from "./CategoryFilter"
 import SearchCheckboxList from "../../components/SearchCheckboxList/SearchCheckboxList"
 import styles from "./CatalogPage.module.css"
@@ -115,15 +114,32 @@ export default function CatalogPage() {
     if (isTrackingOpen && !trackingProduct) setTrackingOpen(false)
   }, [isTrackingOpen, setTrackingOpen, trackingProduct])
 
-  // Открывает выбранный товар, заменяя шаг редактора в истории.
-  function openTrackedProduct(productId: number) {
-    navigate(`/products/${productId}`, {
-      replace: true,
+  // Передаёт карточке те же адреса, по которым рассчитана цена в каталоге.
+  function openProduct(product: Product, replace = false) {
+    const locationIds = filters.locationIds.filter((id) =>
+      locations.some((item) => item.id === id && item.store_id === product.store_id)
+    )
+    const store = storeById.get(product.store_id)
+    navigate(`/products/${product.id}`, {
+      replace,
       state: {
-        backgroundLocation: stripRouteSheet(location, "tracking"),
-        returnTo: location.pathname
+        backgroundLocation: replace ? stripRouteSheet(location, "tracking") : location,
+        returnTo: location.pathname,
+        locationIds: locationIds.length ? locationIds : undefined,
+        preview: {
+          product,
+          storeName: store?.name,
+          storeCode: store?.code,
+          storeLogoUrl: store?.logo_url,
+          categoryName: categories.find(({ id }) => id === product.category_id)?.name
+        }
       }
     })
+  }
+
+  // Заменяет шаг редактора в истории при переходе к товару.
+  function openTrackedProduct(productId: number) {
+    if (trackingProduct?.id === productId) openProduct(trackingProduct, true)
   }
 
   // Сохраняет выбранный товар для редактора и добавляет его шаг в историю.
@@ -282,25 +298,7 @@ export default function CatalogPage() {
                   <button
                     className={styles.productButton}
                     type="button"
-                    onClick={() => {
-                      const locationIds = filters.locationIds.filter((id) =>
-                        locations.some((item) => item.id === id && item.store_id === product.store_id)
-                      )
-                      navigate(`/products/${product.id}`, {
-                        state: {
-                          returnTo: location.pathname,
-                          backgroundLocation: location,
-                          locationIds: locationIds.length ? locationIds : undefined,
-                          preview: {
-                            product,
-                            storeName: storeNames.get(product.store_id),
-                            storeCode: storeById.get(product.store_id)?.code,
-                            storeLogoUrl: storeById.get(product.store_id)?.logo_url,
-                            categoryName: categories.find(({ id }) => id === product.category_id)?.name
-                          }
-                        }
-                      })
-                    }}
+                    onClick={() => openProduct(product)}
                     aria-label={`Открыть товар ${product.name}`}
                   >
                     <div className={styles.imageFrame}>
@@ -317,8 +315,8 @@ export default function CatalogPage() {
                   <div className={styles.details}>
                     <div className={styles.name}>{product.name}</div>
                     <div className={styles.prices}>
-                      <span className={hasDiscount ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>
-                        {price === null ? "Цена не указана" : `${priceFormatter.format(price)} ₽`}
+                      <span className={price === null ? styles.priceHint : hasDiscount ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>
+                        {price === null ? missingPriceLabel(product.price_status) : `${priceFormatter.format(price)} ₽`}
                       </span>
                       {hasDiscount && previousPrice !== null && price !== null && previousPrice > price && (
                         <span className={styles.oldPrice}>{priceFormatter.format(previousPrice)} ₽</span>
@@ -333,7 +331,6 @@ export default function CatalogPage() {
                       )}
                       <span>{storeName}</span>
                     </div>
-                    {product.in_stock === false && <div className={styles.availability}>Нет в наличии</div>}
                   </div>
                   </button>
                   <button

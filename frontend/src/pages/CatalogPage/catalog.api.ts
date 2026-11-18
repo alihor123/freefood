@@ -12,6 +12,15 @@ function preprocessNullableNumber(value: unknown) {
 
 export const nullableNumber = z.preprocess(preprocessNullableNumber, z.number().finite().nullable())
 
+const priceStatusSchema = z.enum(["available", "check_price", "out_of_stock", "choose_stores"])
+
+// Подписи цены одинаковы в списке и в карточке товара.
+export function missingPriceLabel(status: z.infer<typeof priceStatusSchema> | undefined) {
+  if (status === "choose_stores") return "Выберите магазины"
+  if (status === "out_of_stock") return "Нет в наличии"
+  return "Проверьте цену"
+}
+
 export const productSchema = z.object({
   id: z.number(),
   store_id: z.number(),
@@ -19,6 +28,7 @@ export const productSchema = z.object({
   name: z.string(),
   image_url: z.string().nullable(),
   current_price: nullableNumber,
+  price_status: priceStatusSchema.optional(),
   previous_price: nullableNumber,
   discount_percent: nullableNumber,
   in_stock: z.boolean().nullable(),

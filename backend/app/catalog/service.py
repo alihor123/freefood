@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from fastapi import HTTPException
-from sqlalchemy import Row, Select, case, func, select
+from sqlalchemy import Row, Select, and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog.models import (
@@ -183,7 +183,6 @@ def _location_observations(
         offers = offers.join(Product, Product.id == product_id).where(
             StoreLocation.store_id == Product.store_id
         )
-        offers = offers.add_columns(ProductOffer.id.label("offer_id"))
         offers = offers.where(
             ProductOffer.id.is_not(None)
             | StoreLocation.catalog_checked_at.is_not(None)
@@ -234,13 +233,13 @@ def _offer_order(offers):
     )
 
 
-def _catalog_summary(product: Product, offer: Row | None) -> CatalogProductSummary:
-    has_price = bool(
-        offer
-        and offer.in_stock is True
-        and offer.current_price_kopecks
-        and offer.current_price_kopecks > 0
-    )
+def _catalog_summary(
+    product: Product,
+    offer: Row | None,
+    price_status: str,
+    has_fresh_stock: bool = False,
+) -> CatalogProductSummary:
+    has_price = offer is not None
     return CatalogProductSummary(
         id=product.id,
         store_id=product.store_id,
@@ -254,22 +253,188 @@ def _catalog_summary(product: Product, offer: Row | None) -> CatalogProductSumma
         discount_percent=offer.discount_percent
         if has_price
         else None,
-        in_stock=offer.in_stock if offer else None,
+        in_stock=(
+            True
+            if has_price or has_fresh_stock
+            else False
+            if price_status == "out_of_stock"
+            else None
+        ),
         last_checked=offer.last_checked if offer else None,
+        price_status=price_status,
         price_location_id=offer.location_id if has_price else None,
         price_location_address=offer.address if has_price else None,
     )
 
 
-def _filtered_products(filters: ProductFilters, best_offer) -> Select:
-    """Применяет фильтры к глобальному каталогу и одному предложению города."""
+def _effective_locations(
+    city_id: int,
+    favorite_location_ids: set[int],
+    selected_location_ids: set[int],
+):
+    """Выбирает выбранные точки сети или, если их нет, избранные точки."""
+    from_candidates = favorite_location_ids | selected_location_ids
+    if not from_candidates:
+        return select(
+            StoreLocation.id.label("location_id"),
+            StoreLocation.store_id,
+            StoreLocation.address,
+            StoreLocation.catalog_checked_at,
+        ).where(False).subquery()
+
+    candidates = (
+        select(
+            StoreLocation.id.label("location_id"),
+            StoreLocation.store_id,
+            StoreLocation.address,
+            StoreLocation.catalog_checked_at,
+            case((StoreLocation.id.in_(selected_location_ids), 1), else_=0).label(
+                "is_selected"
+            ),
+        )
+        .join(Store, Store.id == StoreLocation.store_id)
+        .where(
+            Store.is_active,
+            StoreLocation.is_active,
+            StoreLocation.city_id == city_id,
+            StoreLocation.id.in_(from_candidates),
+        )
+        .subquery()
+    )
+    selected_by_store = (
+        select(
+            candidates.c.store_id,
+            func.max(candidates.c.is_selected).label("has_selected"),
+        )
+        .group_by(candidates.c.store_id)
+        .subquery()
+    )
+    return (
+        select(
+            candidates.c.location_id,
+            candidates.c.store_id,
+            candidates.c.address,
+            candidates.c.catalog_checked_at,
+        )
+        .join(selected_by_store, selected_by_store.c.store_id == candidates.c.store_id)
+        .where(
+            or_(
+                and_(selected_by_store.c.has_selected == 1, candidates.c.is_selected == 1),
+                and_(selected_by_store.c.has_selected == 0, candidates.c.location_id.in_(favorite_location_ids)),
+            )
+        )
+        .subquery()
+    )
+
+
+def _product_scope_status(effective_locations, cutoff: datetime):
+    """Считает подтверждённые отсутствия без связи каждого товара со всеми точками."""
+    store_targets = (
+        select(
+            effective_locations.c.store_id,
+            func.count(effective_locations.c.location_id).label("target_count"),
+            func.sum(
+                case((effective_locations.c.catalog_checked_at >= cutoff, 1), else_=0)
+            ).label("fresh_scan_count"),
+            func.max(
+                case(
+                    (
+                        effective_locations.c.catalog_checked_at >= cutoff,
+                        effective_locations.c.catalog_checked_at,
+                    ),
+                    else_=None,
+                )
+            ).label("latest_scan"),
+        )
+        .group_by(effective_locations.c.store_id)
+        .subquery()
+    )
+    offer_stats = (
+        select(
+            ProductOffer.product_id,
+            func.sum(
+                case(
+                    (
+                        effective_locations.c.catalog_checked_at >= cutoff,
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("offers_at_fresh_scans"),
+            func.sum(
+                case(
+                    (
+                        (ProductOffer.last_checked >= cutoff)
+                        & ProductOffer.in_stock.is_(False),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("fresh_absent_count"),
+            func.max(
+                case(
+                    (
+                        (ProductOffer.last_checked >= cutoff)
+                        & ProductOffer.in_stock.is_(True),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("has_in_stock"),
+            func.max(
+                case(
+                    (ProductOffer.last_checked >= cutoff, ProductOffer.last_checked),
+                    else_=None,
+                )
+            ).label("latest_offer_check"),
+        )
+        .join(Product, Product.id == ProductOffer.product_id)
+        .join(
+            effective_locations,
+            (effective_locations.c.store_id == Product.store_id)
+            & (effective_locations.c.location_id == ProductOffer.location_id),
+        )
+        .group_by(ProductOffer.product_id)
+        .subquery()
+    )
+    return (
+        select(
+            Product.id.label("product_id"),
+            store_targets.c.target_count,
+            (
+                store_targets.c.fresh_scan_count
+                - func.coalesce(offer_stats.c.offers_at_fresh_scans, 0)
+                + func.coalesce(offer_stats.c.fresh_absent_count, 0)
+            ).label("absent_count"),
+            func.coalesce(offer_stats.c.has_in_stock, 0).label("has_in_stock"),
+            case(
+                (offer_stats.c.latest_offer_check.is_(None), store_targets.c.latest_scan),
+                (store_targets.c.latest_scan.is_(None), offer_stats.c.latest_offer_check),
+                (
+                    offer_stats.c.latest_offer_check >= store_targets.c.latest_scan,
+                    offer_stats.c.latest_offer_check,
+                ),
+                else_=store_targets.c.latest_scan,
+            ).label("last_checked"),
+        )
+        .join(store_targets, store_targets.c.store_id == Product.store_id)
+        .outerjoin(
+            offer_stats, offer_stats.c.product_id == Product.id
+        )
+        .subquery()
+    )
+
+
+def _filtered_products(filters: ProductFilters, best_offer, status_rows) -> Select:
+    """Применяет фильтры к глобальному каталогу и свежим адресным данным."""
     query = (
-        select(Product, *best_offer.c)
+        select(Product, *best_offer.c, status_rows.c.has_in_stock.label("has_in_stock"))
         .join(Store, Store.id == Product.store_id)
         .outerjoin(
             best_offer,
             (best_offer.c.product_id == Product.id) & (best_offer.c.position == 1),
         )
+        .outerjoin(status_rows, status_rows.c.product_id == Product.id)
         .where(Store.is_active)
     )
     if filters.search is not None:
@@ -291,46 +456,64 @@ def _filtered_products(filters: ProductFilters, best_offer) -> Select:
 
 
 async def list_products(
-    filters: ProductFilters, city_id: int, db: AsyncSession
+    filters: ProductFilters,
+    city_id: int,
+    db: AsyncSession,
+    favorite_location_ids: set[int] | None = None,
 ) -> ProductListResponse:
+    """Возвращает глобальный каталог с ценой из свежих целевых точек."""
     expanded_city = await _city_has_expanded_catalog(city_id, db)
-    location_ids = (
-        set(filters.location_ids)
-        if filters.location_ids and expanded_city
-        else None
+    favorite_location_ids = favorite_location_ids or set()
+    selected_location_ids = (
+        set(filters.location_ids) if expanded_city and filters.location_ids else set()
     )
-    observations = _location_observations(
-        utc_now(), city_id, location_ids=location_ids, include_stale=True
-    ).c
+    effective_locations = _effective_locations(
+        city_id, favorite_location_ids, selected_location_ids
+    )
+    cutoff = utc_now() - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
+    status_rows = _product_scope_status(effective_locations, cutoff)
+    observations = (
+        select(
+            ProductOffer.product_id,
+            ProductOffer.location_id,
+            effective_locations.c.address,
+            ProductOffer.current_price_kopecks,
+            ProductOffer.previous_price_kopecks,
+            ProductOffer.discount_percent,
+            ProductOffer.quantity,
+            ProductOffer.in_stock,
+            ProductOffer.last_checked,
+        )
+        .join(Product, Product.id == ProductOffer.product_id)
+        .join(
+            effective_locations,
+            (effective_locations.c.location_id == ProductOffer.location_id)
+            & (effective_locations.c.store_id == Product.store_id),
+        )
+        .where(
+            ProductOffer.last_checked >= cutoff,
+            ProductOffer.in_stock.is_(True),
+            ProductOffer.current_price_kopecks > 0,
+        )
+        .subquery()
+    )
     best_offer = (
         select(
-            *observations,
+            *observations.c,
             func.row_number()
             .over(
-                partition_by=observations.product_id,
-                order_by=_offer_order(observations),
+                partition_by=observations.c.product_id,
+                order_by=_offer_order(observations.c),
             )
             .label("position"),
         )
         .subquery()
     )
 
-    query = _filtered_products(filters, best_offer)
+    query = _filtered_products(filters, best_offer, status_rows)
     offer = best_offer.c
-    # Цена в каталоге доступна только при известном наличии и положительной цене.
-    # Эти выражения совпадают с условиями формирования DTO.
-    display_price = case(
-        (
-            offer.in_stock.is_(True) & (offer.current_price_kopecks > 0),
-            offer.current_price_kopecks,
-        )
-    )
-    display_discount = case(
-        (
-            offer.in_stock.is_(True) & (offer.current_price_kopecks > 0),
-            offer.discount_percent,
-        )
-    )
+    display_price = offer.current_price_kopecks
+    display_discount = offer.discount_percent
     if filters.min_discount_percent is not None:
         query = query.where(
             display_discount >= filters.min_discount_percent,
@@ -343,14 +526,29 @@ async def list_products(
         query = query.where(
             display_price <= rubles_to_kopecks(filters.max_price, round_up=False)
         )
-    if filters.in_stock is not None:
-        query = query.where(offer.in_stock.is_(filters.in_stock))
+    if filters.in_stock is True:
+        query = query.where(status_rows.c.has_in_stock == 1)
+    elif filters.in_stock is False:
+        query = query.where(
+            status_rows.c.target_count > 0,
+            status_rows.c.absent_count == status_rows.c.target_count,
+        )
+    price_status = case(
+        (offer.location_id.is_not(None), "available"),
+        (status_rows.c.target_count.is_(None), "choose_stores"),
+        (
+            status_rows.c.absent_count == status_rows.c.target_count,
+            "out_of_stock",
+        ),
+        else_="check_price",
+    )
+    query = query.add_columns(price_status.label("price_status"))
     total = await db.scalar(select(func.count()).select_from(query.subquery()))
     sort_order = {
         "discount_desc": display_discount.desc().nulls_last(),
         "price_asc": display_price.asc().nulls_last(),
         "price_desc": display_price.desc().nulls_last(),
-        "recently_checked": offer.last_checked.desc().nulls_last(),
+        "recently_checked": status_rows.c.last_checked.desc().nulls_last(),
     }
 
     # id в конце сортировки делает порядок страниц стабильным при равных значениях.
@@ -362,7 +560,13 @@ async def list_products(
     rows = (await db.execute(page_query)).all()
     return ProductListResponse(
         items=[
-            _catalog_summary(row[0], row if row.location_id else None) for row in rows
+            _catalog_summary(
+                row[0],
+                row if row.location_id else None,
+                row.price_status,
+                row.has_in_stock == 1,
+            )
+            for row in rows
         ],
         total=total,
         page=filters.page,
@@ -395,37 +599,42 @@ async def get_product(
     )
     if product is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
+    expanded_city = await _city_has_expanded_catalog(city_id, db)
+    selected_for_product: set[int] = set()
     if selected_location_ids is not None:
-        selected_location_ids = await validate_product_location_ids(
+        selected_for_product = await validate_product_location_ids(
             product.id, city_id, db, selected_location_ids, store_id=product.store_id
         )
+    favorite_for_product = set()
+    if location_ids:
+        favorite_for_product = set(
+            await db.scalars(
+                select(StoreLocation.id).where(
+                    StoreLocation.id.in_(location_ids),
+                    StoreLocation.city_id == city_id,
+                    StoreLocation.store_id == product.store_id,
+                    StoreLocation.is_active,
+                )
+            )
+        )
+    effective_ids = (
+        selected_for_product if expanded_city and selected_for_product else favorite_for_product
+    )
     now = utc_now()
     cutoff = offer_since or now - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
+    all_target_ids = favorite_for_product | selected_for_product
     observations = _location_observations(
         now,
         city_id,
         product.id,
-        offer_since=cutoff,
-        location_ids=location_ids,
+        location_ids=all_target_ids,
+        include_stale=True,
     ).c
     rows = (
-        await db.execute(select(*observations).order_by(*_offer_order(observations)))
-    ).all()
-    locations_query = select(func.count(StoreLocation.id)).where(
-        StoreLocation.store_id == product.store_id,
-        StoreLocation.is_active,
-        StoreLocation.city_id == city_id,
-    )
-    total_locations = await db.scalar(locations_query)
-    if location_ids is not None:
-        total_locations = await db.scalar(
-            select(func.count(StoreLocation.id)).where(
-                StoreLocation.store_id == product.store_id,
-                StoreLocation.is_active,
-                StoreLocation.city_id == city_id,
-                StoreLocation.id.in_(location_ids),
-            )
+        await db.execute(
+            select(*observations).order_by(*_offer_order(observations))
         )
+    ).all()
 
     def read_offer(offer: Row) -> ProductOfferRead:
         """Преобразует цены конкретной точки из копеек в рубли."""
@@ -445,95 +654,63 @@ async def get_product(
         for offer in rows
         if offer.last_checked is not None and offer.last_checked >= cutoff
     ]
-    offers = [read_offer(offer) for offer in fresh_rows]
-    selected_fresh_rows = None
-    best_selected_offer = None
-    if selected_location_ids is not None:
-        selected_observations = _location_observations(
-            now,
-            city_id,
-            product.id,
-            offer_since=cutoff,
-            location_ids=selected_location_ids,
-        ).c
-        selected_rows = (
-            await db.execute(
-                select(*selected_observations).order_by(*_offer_order(selected_observations))
-            )
-        ).all()
-        selected_fresh_rows = [
-            offer
-            for offer in selected_rows
-            if offer.last_checked is not None and offer.last_checked >= cutoff
-        ]
-        selected_all = _location_observations(
-            now,
-            city_id,
-            product.id,
-            location_ids=selected_location_ids,
-            include_stale=True,
-        ).c
-        best_selected_offer = (
-            await db.execute(
-                select(*selected_all)
-                .order_by(*_offer_order(selected_all))
-                .limit(1)
-            )
-        ).first()
-    # Сводка берёт свежую точку избранного города, затем лучший известный снимок.
-    all_observations = _location_observations(
-        now, city_id, product.id, include_stale=True
-    ).c
-    best_city_offer = (
-        await db.execute(
-            select(*all_observations)
-            .order_by(*_offer_order(all_observations))
-            .limit(1)
-        )
-    ).first()
-    if selected_location_ids is not None:
-        summary_offer = next(
-            (
-                offer
-                for offer in selected_fresh_rows or []
-                if offer.in_stock is True
-                and offer.current_price_kopecks is not None
-                and offer.current_price_kopecks > 0
-            ),
-            best_selected_offer,
-        )
+    favorite_fresh_rows = [
+        offer for offer in fresh_rows if offer.location_id in favorite_for_product
+    ]
+    selected_fresh_rows = [
+        offer for offer in fresh_rows if offer.location_id in selected_for_product
+    ]
+    effective_rows = [
+        offer for offer in fresh_rows if offer.location_id in effective_ids
+    ]
+    price_rows = [
+        offer
+        for offer in effective_rows
+        if offer.in_stock is True
+        and offer.current_price_kopecks is not None
+        and offer.current_price_kopecks > 0
+    ]
+    summary_offer = min(
+        price_rows,
+        key=lambda offer: (offer.current_price_kopecks, offer.location_id),
+        default=None,
+    )
+    # Отсутствующий товар превращается в свежий in_stock=False только после полной проверки каталога.
+    confirmed_absent = sum(offer.in_stock is False for offer in effective_rows)
+    if summary_offer is not None:
+        price_status = "available"
+    elif not effective_ids:
+        price_status = "choose_stores"
+    elif confirmed_absent == len(effective_ids):
+        price_status = "out_of_stock"
     else:
-        summary_offer = next(
-            (
-                offer
-                for offer in fresh_rows
-                if offer.in_stock is True
-                and offer.current_price_kopecks is not None
-                and offer.current_price_kopecks > 0
-            ),
-            best_city_offer,
-        )
+        price_status = "check_price"
+    total_locations = len(favorite_for_product)
+    selected_total_locations = len(selected_for_product) if selected_location_ids is not None else None
     return ProductDetail(
-        **_catalog_summary(product, summary_offer).model_dump(),
+        **_catalog_summary(
+            product,
+            summary_offer,
+            price_status,
+            any(offer.in_stock is True for offer in effective_rows),
+        ).model_dump(),
         description=product.description,
         catalog_location_id=summary_offer.location_id if summary_offer else None,
         catalog_location_address=summary_offer.address if summary_offer else None,
         catalog_offer=read_offer(summary_offer) if summary_offer else None,
-        offers=offers,
-        favorite_offers=offers,
+        offers=[read_offer(offer) for offer in favorite_fresh_rows],
+        favorite_offers=[read_offer(offer) for offer in favorite_fresh_rows],
         selected_offers=(
-            [read_offer(offer) for offer in selected_fresh_rows or []]
+            [read_offer(offer) for offer in selected_fresh_rows]
             if selected_location_ids is not None
             else None
         ),
-        checked_locations=len(offers),
+        checked_locations=len(favorite_fresh_rows),
         total_locations=total_locations,
         selected_checked_locations=(
-            len(selected_fresh_rows or []) if selected_location_ids is not None else None
+            len(selected_fresh_rows) if selected_location_ids is not None else None
         ),
-        selected_total_locations=(
-            len(selected_location_ids) if selected_location_ids is not None else None
-        ),
+        selected_total_locations=selected_total_locations,
     )
 
 

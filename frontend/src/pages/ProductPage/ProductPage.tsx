@@ -1,5 +1,5 @@
 import { AnimatePresence, useIsPresent } from "framer-motion"
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
 import MagnitLogo from "../../assets/magnit.svg?react"
@@ -12,7 +12,7 @@ import { useCity } from "../../contexts/CityContext"
 import { ApiError } from "../../services/api"
 import { formatRelativeTime } from "../../services/relativeTime"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
-import { fetchCategories, fetchStores, type Product, type Store } from "../CatalogPage/catalog.api"
+import { fetchCategories, fetchStores, missingPriceLabel, type Product, type Store } from "../CatalogPage/catalog.api"
 import TrackingEditor, { type TrackingTarget } from "../TrackingPage/TrackingEditor"
 import { fetchProduct, fetchProductOfferRefresh, type ProductDetail, type ProductOffer } from "./product.api"
 import styles from "./ProductPage.module.css"
@@ -58,7 +58,7 @@ function ProductOffersSection({
 }: ProductOffersSectionProps) {
   const remaining = Math.max(0, total - checked)
   const availableOffers = offers.filter((offer) => offer.in_stock === true)
-  const noAvailableOffers = checked > 0 && checked === total && availableOffers.length === 0
+  const noAvailableOffers = total > 0 && offers.length === total && offers.every((offer) => offer.in_stock === false)
   return (
     <div className={styles.section} role="region" aria-label={title}>
       <div className={styles.sectionTitle} role="heading" aria-level={2}>{title}</div>
@@ -137,7 +137,7 @@ function isSafeReturnPath(path: string | undefined) {
 
 // Загружает сведения о товаре и показывает карточку с отслеживанием.
 export default function ProductPage() {
-  const { favoritesVersion } = useCity()
+  const { favoritesVersion, catalogScanAllLocations } = useCity()
   const { productId = "" } = useParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -158,8 +158,12 @@ export default function ProductPage() {
   const refreshRun = useRef(0)
   const routeState = location.state as LocationState | null
   const returnTo = routeState?.returnTo
-  const selectedLocationIds = routeState?.locationIds?.length ? routeState.locationIds : undefined
+  const selectedLocationIds = catalogScanAllLocations && routeState?.locationIds?.length ? routeState.locationIds : undefined
+  const selectedLocationKey = selectedLocationIds ? [...selectedLocationIds].sort((a, b) => a - b).join(",") : ""
+  const priceFavoritesVersion = selectedLocationKey ? 0 : favoritesVersion
   const preview = String(routeState?.preview?.product.id) === productId ? routeState?.preview : undefined
+  // Читаем подсказки для первого показа без повторной загрузки при смене шторки.
+  const readPreview = useEffectEvent(() => preview)
   const displayedProduct = product ?? preview?.product
   const previewStore = !product || product.store_id === preview?.product.store_id ? preview?.storeName : undefined
   const previewCategory = !product || product.category_id === preview?.product.category_id ? preview?.categoryName : undefined
@@ -172,18 +176,7 @@ export default function ProductPage() {
   const isTracked = displayedProduct !== undefined && trackedProductIds.has(displayedProduct.id)
   const favoriteOffers = product?.favorite_offers ?? product?.offers ?? []
   const selectedOffers = product?.selected_offers ?? []
-  const summaryOffers = selectedLocationIds ? selectedOffers : favoriteOffers
-  let cheapestOffer: ProductDetail["offers"][number] | undefined
-  for (const offer of summaryOffers) {
-    if (offer.in_stock !== true || offer.current_price === null || offer.current_price <= 0) continue
-    if (!cheapestOffer || offer.current_price < (cheapestOffer.current_price ?? Infinity)) cheapestOffer = offer
-  }
-  // Пока ответ не пришёл, показываем только положительную цену карточки каталога.
-  const priceSource = product
-    ? cheapestOffer ?? (product.in_stock === true && product.current_price !== null && product.current_price > 0 ? product : undefined)
-    : preview?.product.current_price !== null && preview?.product.current_price !== undefined && preview.product.current_price > 0
-      ? preview.product
-      : undefined
+  const priceSource = product ?? preview?.product
   const price = priceSource?.current_price ?? null
   const previousPrice = priceSource?.previous_price ?? null
   const discount = priceSource?.discount_percent ?? null
@@ -204,6 +197,8 @@ export default function ProductPage() {
   // Загружает данные товара, пока открыта карточка.
   useEffect(function loadProduct() {
     let active = true
+    const preview = readPreview()
+    const locationIds = selectedLocationKey ? selectedLocationKey.split(",").map(Number) : undefined
     refreshRun.current += 1
     setStatus("loading")
     setProduct(null)
@@ -231,7 +226,7 @@ export default function ProductPage() {
     // Загружает товар и обрабатывает ошибки запроса.
     async function loadProductDetails() {
       try {
-        const item = await fetchProduct(productId, selectedLocationIds)
+        const item = await fetchProduct(productId, locationIds)
         if (!active) return
         setProduct(item)
         await loadRelatedProductInfo(item)
@@ -248,7 +243,7 @@ export default function ProductPage() {
       active = false
       refreshRun.current += 1
     }
-  }, [productId, preview, favoritesVersion, selectedLocationIds])
+  }, [productId, selectedLocationKey, priceFavoritesVersion])
 
   // Возвращает к предыдущему списку или открывает каталог при прямом входе.
   function goBack() {
@@ -338,9 +333,11 @@ export default function ProductPage() {
             <div className={styles.titleBlock}>
               <div className={`${styles.name} ${styles.copyable}`} role="heading" aria-level={2}>{displayedProduct.name}</div>
               <div className={`${styles.prices} ${styles.copyable}`}>
-                {!product && price === null
+                {!priceSource
                   ? <div className={styles.skeletonLine} aria-hidden="true" />
-                  : <span className={(discount ?? 0) > 0 ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(price)}</span>}
+                  : price === null
+                    ? <span className={styles.priceHint}>{missingPriceLabel(priceSource.price_status)}</span>
+                    : <span className={(discount ?? 0) > 0 ? `${styles.currentPrice} ${styles.salePrice}` : styles.currentPrice}>{formatPrice(price)}</span>}
                 {price !== null && previousPrice !== null && previousPrice > price && (
                   <span className={styles.oldPrice}>{formatPrice(previousPrice)}</span>
                 )}

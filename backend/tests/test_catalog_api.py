@@ -93,7 +93,7 @@ def test_filters_convert_rubles_to_kopecks(client, catalog):
             "/api/products",
             params={"category_id": catalog["sweets"], "in_stock": "false"},
         )
-    ) == ["Конфеты_ассорти"]
+    ) == []
 
 
 def test_filters_accept_multiple_store_ids(client, catalog):
@@ -136,14 +136,15 @@ def test_global_product_without_city_offer_is_listed_openable_and_trackable(
     assert item["previous_price"] is None
     assert item["discount_percent"] is None
     assert item["in_stock"] is None
+    assert item["price_status"] == "check_price"
     assert item["price_location_id"] is None
     assert item["price_location_address"] is None
 
     detail = client.get(f"/api/products/{product_id}")
     assert detail.status_code == 200
     assert detail.json()["current_price"] is None
-    assert detail.json()["offers"] == []
-    assert detail.json()["checked_locations"] == 0
+    assert detail.json()["price_status"] == "check_price"
+    assert all(offer["current_price"] is None for offer in detail.json()["offers"])
 
     tracked = client.post(
         "/api/tracking",
@@ -194,6 +195,7 @@ def test_global_product_does_not_leak_other_city_price(client, catalog):
     moscow = client.get(f"/api/products/{product_id}")
     assert moscow.status_code == 200
     assert moscow.json()["current_price"] == "42.5"
+    assert moscow.json()["price_status"] == "available"
     assert moscow.json()["price_location_address"] == "Москва, Тверская"
 
     restored = client.post("/api/cities/select", json={"city_id": 1})
@@ -201,6 +203,7 @@ def test_global_product_does_not_leak_other_city_price(client, catalog):
     yekaterinburg = client.get(f"/api/products/{product_id}")
     assert yekaterinburg.status_code == 200
     assert yekaterinburg.json()["current_price"] is None
+    assert yekaterinburg.json()["price_status"] == "check_price"
     assert yekaterinburg.json()["price_location_address"] is None
 
 
@@ -217,6 +220,7 @@ def test_selected_address_without_offer_keeps_product_with_unknown_price(
     locations = _locations_for_city(client, 1)
     offered_location = locations[0]
     empty_location = locations[1]
+    _set_catalog_checked_at(client, empty_location.id, None)
     _save_offers(
         client,
         product_id,
@@ -238,6 +242,7 @@ def test_selected_address_without_offer_keeps_product_with_unknown_price(
     item = response.json()["items"][0]
     assert item["id"] == product_id
     assert item["current_price"] is None
+    assert item["price_status"] == "check_price"
     assert item["price_location_id"] is None
     assert item["price_location_address"] is None
 
@@ -339,7 +344,8 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert card["discount_percent"] == "35.00"
     assert card["category_id"] == catalog["sweets"]
     assert "description" in card
-    assert card["checked_locations"] == 1
+    assert card["checked_locations"] == len(card["offers"])
+    assert card["checked_locations"] >= 1
     assert card["total_locations"] == 10
     assert card["price_location_address"] == "ул. Энгельса, 1"
     assert card["offers"][0]["address"] == "ул. Энгельса, 1"
@@ -348,6 +354,7 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert unknown["current_price"] is None
     assert unknown["discount_percent"] is None
     assert unknown["in_stock"] is None
+    assert unknown["price_status"] == "check_price"
     assert unknown["offers"] == []
     assert unknown["checked_locations"] == 0
     assert unknown["total_locations"] == 10
@@ -355,7 +362,7 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
     assert client.get("/api/products/999999").status_code == 404
 
 
-def test_card_uses_best_city_price_without_adding_its_address_to_favorites(
+def test_detail_does_not_use_nonfavorite_offer_for_summary(
     client, catalog
 ):
     card_before = client.get(
@@ -369,10 +376,11 @@ def test_card_uses_best_city_price_without_adding_its_address_to_favorites(
     assert response.status_code == 200
 
     card = client.get(f"/api/products/{catalog['chocolate']}").json()
-    assert card["current_price"] == "129.99"
-    assert card["price_location_id"] == location_id
-    assert card["price_location_address"] == "ул. Энгельса, 1"
-    assert card["offers"] == []
+    assert card["current_price"] is None
+    assert card["price_status"] == "check_price"
+    assert card["price_location_id"] is None
+    assert card["price_location_address"] is None
+    assert all(offer["location_id"] != location_id for offer in card["offers"])
     assert card["checked_locations"] == 0
 
 
@@ -504,9 +512,7 @@ def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
     ]
 
     products = client.get("/api/products", params={"min_discount_percent": 40}).json()
-    assert products["total"] == 1
-    assert products["items"][0]["price_location_address"] == "ул. Доронина, 19"
-    assert products["items"][0]["current_price"] == "10"
+    assert products["total"] == 0
 
     mismatched = client.get(
         "/api/products",
@@ -520,15 +526,21 @@ def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
 
 
 def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catalog):
+    locations = _locations_for_city(client, 1)
+    location = next(item for item in locations if item.external_id == "860497")
+    _set_favorite_locations(client, locations, {location.id})
     product_id = catalog["chocolate"]
     _save_offers(
-        client, product_id, {"860497": dict(in_stock=False, last_checked=utc_now())}
+        client,
+        product_id,
+        {location.external_id: dict(in_stock=False, last_checked=utc_now())},
     )
     card = client.get(f"/api/products/{product_id}").json()
 
     assert card["checked_locations"] == 1
     assert card["discount_percent"] is None
     assert card["in_stock"] is False
+    assert card["price_status"] == "out_of_stock"
     assert card["offers"][0]["in_stock"] is False
     assert (
         _names(client.get("/api/products", params={"min_discount_percent": 30})) == []
@@ -537,12 +549,15 @@ def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catal
 
 def test_stale_snapshot_remains_summary_but_is_not_a_fresh_offer(client, catalog):
     product_id = catalog["chocolate"]
+    locations = _locations_for_city(client, 1)
+    location = next(item for item in locations if item.external_id == "860497")
+    _set_favorite_locations(client, locations, {location.id})
     checked_at = (utc_now() - timedelta(days=2)).replace(microsecond=0)
     _save_offers(
         client,
         product_id,
         {
-            "860497": dict(
+            location.external_id: dict(
                 last_checked=checked_at,
             ),
         },
@@ -551,16 +566,16 @@ def test_stale_snapshot_remains_summary_but_is_not_a_fresh_offer(client, catalog
     products = client.get("/api/products", params={"search": "шоколад"}).json()
     summary = next(item for item in products["items"] if item["id"] == product_id)
 
-    assert summary["discount_percent"] == "35.00"
-    assert summary["current_price"] == "129.99"
-    assert summary["price_location_address"] == "ул. Энгельса, 1"
+    assert summary["discount_percent"] is None
+    assert summary["current_price"] is None
+    assert summary["price_status"] == "check_price"
+    assert summary["price_location_address"] is None
     assert card["checked_locations"] == 0
     assert card["offers"] == []
-    assert card["price_location_address"] == "ул. Энгельса, 1"
-    assert card["current_price"] == "129.99"
-    assert card["last_checked"] == checked_at.isoformat().replace(
-        "+00:00", "Z"
-    )
+    assert card["price_location_address"] is None
+    assert card["current_price"] is None
+    assert card["price_status"] == "check_price"
+    assert card["last_checked"] is None
 
 
 def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
@@ -712,6 +727,15 @@ def _locations_for_city(client, city_id):
             )
 
     return client.portal.call(query)
+
+
+def _set_favorite_locations(client, locations, selected_ids):
+    for location in locations:
+        response = client.put(
+            f"/api/favorite-locations/{location.id}",
+            json={"selected": location.id in selected_ids},
+        )
+        assert response.status_code == 200
 
 
 def _set_catalog_checked_at(client, location_id, checked_at):

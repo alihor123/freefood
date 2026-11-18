@@ -1,10 +1,11 @@
 from datetime import timedelta
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
 
-from app.catalog.models import Product, ProductOffer, StoreLocation
+from app.catalog.models import Product, ProductOffer, Store, StoreLocation
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
 
@@ -74,14 +75,58 @@ def _save_offers(client, product_id: int, offers: dict[int, dict]) -> None:
     client.portal.call(save)
 
 
-def test_catalog_includes_stale_non_catalog_observations(client, catalog):
+def _set_favorites(client, locations: list[StoreLocation], selected_ids: set[int]) -> None:
+    for location in locations:
+        response = client.put(
+            f"/api/favorite-locations/{location.id}",
+            json={"selected": location.id in selected_ids},
+        )
+        assert response.status_code == 200
+
+
+def _create_other_network_location(client) -> tuple[int, int]:
+    async def create():
+        async with AsyncSessionLocal() as db:
+            store = Store(code=f"test{uuid4().hex[:12]}", name="Тестовая сеть")
+            db.add(store)
+            await db.flush()
+            location = StoreLocation(
+                store_id=store.id,
+                city_id=1,
+                external_id="test-location",
+                address="Тестовый адрес",
+            )
+            db.add(location)
+            await db.commit()
+            return store.id, location.id
+
+    return client.portal.call(create)
+
+
+def _delete_other_network_location(client, store_id: int, location_id: int) -> None:
+    async def delete_rows():
+        async with AsyncSessionLocal() as db:
+            location = await db.get(StoreLocation, location_id)
+            if location is not None:
+                await db.delete(location)
+            store = await db.get(Store, store_id)
+            if store is not None:
+                await db.delete(store)
+            await db.commit()
+
+    client.portal.call(delete_rows)
+
+
+def test_stale_favorite_offer_has_no_display_price(client, catalog):
     locations = client.portal.call(_locations_for_city, 1)
+    location = locations[1]
+    _set_favorites(client, locations, {location.id})
     old_checked = utc_now() - timedelta(days=3)
     _save_offers(
         client,
         catalog["chocolate"],
         {
-            locations[1].id: {
+            location.id: {
                 "current_price_kopecks": 7000,
                 "previous_price_kopecks": 9000,
                 "discount_percent": Decimal("22"),
@@ -93,10 +138,245 @@ def test_catalog_includes_stale_non_catalog_observations(client, catalog):
 
     products = client.get("/api/products", params={"search": "шоколад"}).json()
     item = next(row for row in products["items"] if row["id"] == catalog["chocolate"])
+    detail = client.get(f"/api/products/{catalog['chocolate']}").json()
 
-    assert Decimal(item["current_price"]) == Decimal("70")
-    assert item["price_location_id"] == locations[1].id
-    assert item["price_location_address"] == locations[1].address
+    assert item["current_price"] is None
+    assert item["price_status"] == "check_price"
+    assert item["price_location_id"] is None
+    assert item["price_location_address"] is None
+    assert detail["current_price"] is None
+    assert detail["price_status"] == "check_price"
+
+
+def test_catalog_and_detail_choose_lowest_fresh_favorite_offer(client, catalog):
+    locations = client.portal.call(_locations_for_city, 1)
+    favorites = {locations[1].id, locations[2].id}
+    _set_favorites(client, locations, favorites)
+    now = utc_now()
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            locations[1].id: dict(
+                current_price_kopecks=9000,
+                discount_percent=Decimal("10"),
+                in_stock=True,
+                last_checked=now,
+            ),
+            locations[2].id: dict(
+                current_price_kopecks=5000,
+                discount_percent=Decimal("50"),
+                in_stock=True,
+                last_checked=now,
+            ),
+            locations[3].id: dict(
+                current_price_kopecks=1000,
+                discount_percent=Decimal("90"),
+                in_stock=True,
+                last_checked=now,
+            ),
+        },
+    )
+
+    summary = next(
+        row
+        for row in client.get("/api/products", params={"search": "шоколад"}).json()["items"]
+        if row["id"] == catalog["chocolate"]
+    )
+    detail = client.get(f"/api/products/{catalog['chocolate']}").json()
+
+    for result in (summary, detail):
+        assert result["price_status"] == "available"
+        assert result["current_price"] == "50"
+        assert result["price_location_id"] == locations[2].id
+        assert result["price_location_address"] == locations[2].address
+
+
+def test_valid_explicit_addresses_override_favorites_for_catalog_and_detail(
+    client, catalog, monkeypatch
+):
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
+    locations = client.portal.call(_locations_for_city, 1)
+    favorite = locations[1]
+    explicit = locations[2]
+    _set_favorites(client, locations, {favorite.id})
+    now = utc_now()
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            favorite.id: dict(
+                current_price_kopecks=5000,
+                in_stock=True,
+                last_checked=now,
+            ),
+            explicit.id: dict(
+                current_price_kopecks=9000,
+                in_stock=True,
+                last_checked=now,
+            ),
+        },
+    )
+
+    listing = client.get(
+        "/api/products",
+        params=[("search", "шоколад"), ("location_ids", explicit.id)],
+    ).json()
+    summary = next(row for row in listing["items"] if row["id"] == catalog["chocolate"])
+    detail = client.get(
+        f"/api/products/{catalog['chocolate']}", params={"location_ids": explicit.id}
+    ).json()
+
+    for result in (summary, detail):
+        assert result["current_price"] == "90"
+        assert result["price_location_id"] == explicit.id
+        assert result["price_status"] == "available"
+
+
+def test_explicit_addresses_are_ignored_when_city_is_not_expanded(
+    client, catalog, monkeypatch
+):
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "")
+    locations = client.portal.call(_locations_for_city, 1)
+    favorite = locations[1]
+    requested = locations[2]
+    _set_favorites(client, locations, {favorite.id})
+    now = utc_now()
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            favorite.id: dict(
+                current_price_kopecks=5000,
+                in_stock=True,
+                last_checked=now,
+            ),
+            requested.id: dict(
+                current_price_kopecks=9000,
+                in_stock=True,
+                last_checked=now,
+            ),
+        },
+    )
+
+    listing = client.get(
+        "/api/products",
+        params=[("search", "шоколад"), ("location_ids", requested.id)],
+    ).json()
+    summary = next(row for row in listing["items"] if row["id"] == catalog["chocolate"])
+    detail = client.get(
+        f"/api/products/{catalog['chocolate']}", params={"location_ids": requested.id}
+    ).json()
+
+    for result in (summary, detail):
+        assert result["price_status"] == "available"
+        assert result["current_price"] == "50"
+        assert result["price_location_id"] == favorite.id
+
+
+def test_selected_address_for_another_network_falls_back_to_favorites(
+    client, catalog, monkeypatch
+):
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
+    locations = client.portal.call(_locations_for_city, 1)
+    favorite = locations[1]
+    _set_favorites(client, locations, {favorite.id})
+    now = utc_now()
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            favorite.id: dict(
+                current_price_kopecks=5000,
+                in_stock=True,
+                last_checked=now,
+            )
+        },
+    )
+    store_id, other_location_id = _create_other_network_location(client)
+    try:
+        listing = client.get(
+            "/api/products",
+            params=[("search", "шоколад"), ("location_ids", other_location_id)],
+        ).json()
+        summary = next(
+            row for row in listing["items"] if row["id"] == catalog["chocolate"]
+        )
+        # Фронт передаёт карточке только выбранные адреса этой сети.
+        detail = client.get(f"/api/products/{catalog['chocolate']}").json()
+
+        for result in (summary, detail):
+            assert result["price_status"] == "available"
+            assert result["current_price"] == "50"
+            assert result["price_location_id"] == favorite.id
+    finally:
+        _delete_other_network_location(client, store_id, other_location_id)
+
+
+def test_no_favorites_means_choose_stores(client, catalog):
+    locations = client.portal.call(_locations_for_city, 1)
+    _set_favorites(client, locations, set())
+
+    summary = next(
+        row
+        for row in client.get("/api/products", params={"search": "шоколад"}).json()["items"]
+        if row["id"] == catalog["chocolate"]
+    )
+    detail = client.get(f"/api/products/{catalog['chocolate']}").json()
+
+    for result in (summary, detail):
+        assert result["price_status"] == "choose_stores"
+        assert result["current_price"] is None
+        assert result["in_stock"] is None
+        assert result["price_location_id"] is None
+
+
+def test_price_status_requires_every_favorite_location_to_be_known_absent(
+    client, catalog
+):
+    locations = client.portal.call(_locations_for_city, 1)
+    targets = locations[:2]
+    _set_favorites(client, locations, {item.id for item in targets})
+    now = utc_now()
+    _save_offers(
+        client,
+        catalog["chocolate"],
+        {
+            targets[0].id: dict(
+                current_price_kopecks=0,
+                in_stock=False,
+                last_checked=now,
+            )
+        },
+    )
+
+    unknown_summary = next(
+        row
+        for row in client.get("/api/products", params={"search": "шоколад"}).json()["items"]
+        if row["id"] == catalog["chocolate"]
+    )
+    assert unknown_summary["price_status"] == "check_price"
+    assert unknown_summary["current_price"] is None
+    assert unknown_summary["in_stock"] is None
+
+    async def mark_other_target_checked():
+        async with AsyncSessionLocal() as db:
+            location = await db.get(StoreLocation, targets[1].id)
+            location.catalog_checked_at = now
+            await db.commit()
+
+    client.portal.call(mark_other_target_checked)
+    out_of_stock_summary = next(
+        row
+        for row in client.get("/api/products", params={"search": "шоколад"}).json()["items"]
+        if row["id"] == catalog["chocolate"]
+    )
+    out_of_stock_detail = client.get(f"/api/products/{catalog['chocolate']}").json()
+
+    for result in (out_of_stock_summary, out_of_stock_detail):
+        assert result["price_status"] == "out_of_stock"
+        assert result["current_price"] is None
+        assert result["in_stock"] is False
 
 
 def test_catalog_chooses_cheapest_in_stock_offer_before_filters(client, catalog):
@@ -177,14 +457,17 @@ def test_zero_and_missing_prices_do_not_create_product_price_summary(client, cat
     )
 
     assert detail["current_price"] is None
+    assert detail["price_status"] == "check_price"
     assert detail["previous_price"] is None
     assert detail["discount_percent"] is None
     assert detail["price_location_id"] is None
     assert summary["current_price"] is None
     assert summary["discount_percent"] is None
+    assert summary["price_status"] == "check_price"
 
 
-def test_selected_out_of_stock_zero_price_has_no_summary(client, catalog):
+def test_selected_out_of_stock_zero_price_has_no_summary(client, catalog, monkeypatch):
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     locations = client.portal.call(_locations_for_product, catalog["chocolate"])
     location = locations[0]
     _save_offers(

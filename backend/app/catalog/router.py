@@ -81,7 +81,16 @@ async def get_products(
     db: AsyncSession = Depends(get_db),
 ) -> ProductListResponse:
     """Страница товаров по заданным фильтрам."""
-    return await service.list_products(filters, user.city_id, db)
+    favorite_location_ids = set(
+        await db.scalars(
+            select(FavoriteLocation.location_id).where(
+                FavoriteLocation.user_id == user.id
+            )
+        )
+    )
+    return await service.list_products(
+        filters, user.city_id, db, favorite_location_ids
+    )
 
 
 @catalog_router.get("/products/{product_id}", response_model=ProductDetail)

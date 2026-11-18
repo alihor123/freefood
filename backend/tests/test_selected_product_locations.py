@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import delete, select
 
 from app.catalog.models import Product, ProductOffer, Store, StoreLocation
+from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
 
 
@@ -53,7 +54,10 @@ def _save_offers(client, product_id: int, values: dict[int, dict]) -> None:
     client.portal.call(save)
 
 
-def test_selected_offers_are_separate_and_drive_product_summary(client, catalog):
+def test_selected_offers_are_separate_and_drive_product_summary(
+    client, catalog, monkeypatch
+):
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     locations = client.portal.call(_locations, 1)
     catalog_location = client.portal.call(_catalog_location, catalog["chocolate"])
     candidates = [location for location in locations if location.id != catalog_location]
@@ -115,8 +119,9 @@ def test_selected_offers_are_separate_and_drive_product_summary(client, catalog)
         f"/api/products/{catalog['chocolate']}", params={"location_ids": selected.id}
     ).json()
     assert stale_selected["selected_offers"] == []
-    assert stale_selected["current_price"] == "75"
-    assert stale_selected["price_location_id"] == selected.id
+    assert stale_selected["current_price"] is None
+    assert stale_selected["price_status"] == "check_price"
+    assert stale_selected["price_location_id"] is None
 
 
 def test_selected_offer_ids_cannot_cross_cities_or_stores(client, catalog):
@@ -177,6 +182,7 @@ def test_selected_offer_ids_cannot_cross_cities_or_stores(client, catalog):
 def test_selected_refresh_uses_only_requested_locations(client, catalog, monkeypatch):
     from app.catalog.adapters import magnit
 
+    monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     locations = client.portal.call(_locations, 1)
     catalog_location = client.portal.call(_catalog_location, catalog["chocolate"])
     selected = next(location for location in locations if location.id != catalog_location)

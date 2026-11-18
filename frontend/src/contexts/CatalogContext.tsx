@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type PropsWithChildren } from "react"
 import { useToast } from "./ToastContext"
+import { useCity } from "./CityContext"
 import { fetchCatalogFilters, fetchProducts, type CatalogFilters, type CatalogLocation, type Category, type Product, type Store } from "../pages/CatalogPage/catalog.api"
 
 type CatalogContextValue = {
@@ -47,6 +48,7 @@ function mergeProducts(current: Product[], incoming: Product[]) {
 
 // Хранит каталог, применённые фильтры и позицию списка между экранами.
 export function CatalogProvider({ children }: PropsWithChildren) {
+  const { favoritesVersion } = useCity()
   const [products, setProducts] = useState<Product[]>([])
   const [stores, setStores] = useState<Store[]>([])
   const [locations, setLocations] = useState<CatalogLocation[]>([])
@@ -70,6 +72,8 @@ export function CatalogProvider({ children }: PropsWithChildren) {
   const requestIdRef = useRef(0)
   const appendInFlightRef = useRef(false)
   const filtersRef = useRef(defaultCatalogFilters)
+  // Отмечает версию избранных, которую каталог уже учёл.
+  const lastFavoritesVersion = useRef(favoritesVersion)
   const { showToast } = useToast()
 
   // Загружает общие справочники один раз за время жизни каталога.
@@ -140,6 +144,15 @@ export function CatalogProvider({ children }: PropsWithChildren) {
     initialRequestRef.current = request
     return request
   }, [showToast])
+
+  // После сохранения избранного обновляем цены с текущим поиском и фильтрами.
+  useEffect(function reloadAfterFavoritesChange() {
+    if (lastFavoritesVersion.current === favoritesVersion) return
+    lastFavoritesVersion.current = favoritesVersion
+    if (initializedRef.current || initialRequestRef.current) {
+      void loadFirstPage(filtersRef.current)
+    }
+  }, [favoritesVersion, loadFirstPage])
 
   // Возврат к готовому каталогу не запрашивает первую страницу заново.
   const initialize = useCallback(async function initialize() {

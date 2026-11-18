@@ -103,6 +103,11 @@
   line-height: 1.25;
 }
 
+.priceHint {
+  color: var(--text-muted);
+  font-size: 15px;
+}
+
 .prices {
   display: flex;
   align-items: baseline;

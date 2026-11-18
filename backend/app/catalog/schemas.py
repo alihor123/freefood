@@ -122,6 +122,7 @@ class ProductSummary(BaseModel):
 class CatalogProductSummary(ProductSummary):
     """Карточка в списке с адресом выбранного предложения."""
 
+    price_status: Literal["available", "check_price", "out_of_stock", "choose_stores"]
     price_location_id: int | None = None
     price_location_address: str | None = None
 
