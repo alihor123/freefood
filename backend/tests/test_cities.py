@@ -79,13 +79,13 @@ def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, logi
         client.get("/api/tracking", headers=headers).json()["items"][0]["id"] == rule_id
     )
 
-    async def notification_status():
+    async def old_city_notification():
         async with AsyncSessionLocal() as db:
             return await db.scalar(
-                select(Notification.status).where(Notification.rule_id == rule_id)
+                select(Notification.id).where(Notification.rule_id == rule_id)
             )
 
-    assert client.portal.call(notification_status) == "cancelled"
+    assert client.portal.call(old_city_notification) is None
 
 
 def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(

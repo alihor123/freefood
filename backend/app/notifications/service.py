@@ -107,7 +107,6 @@ async def create_offer_notifications(
             )
             .where(
                 Notification.city_id == city_id,
-                Notification.status != "cancelled",
                 Notification.user_id.in_({rule.user_id for rule in rules}),
                 Notification.product_id.in_(products),
             )

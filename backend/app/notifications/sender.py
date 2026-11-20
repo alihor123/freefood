@@ -1,18 +1,9 @@
-"""Отправка ожидающих уведомлений в Telegram.
-
-Задача запускается планировщиком раз в минуту. Событие отправляется только
-если правило ещё существует, активно и порог выполняется, иначе cancelled.
-Временная ошибка переносит попытку по графику RETRY_DELAYS, постоянная
-сразу даёт failed. События одного правила категории, готовые к отправке
-в одном проходе, уходят одним сообщением.
-"""
+"""Фоновая публикация уведомлений и отправка сообщений в Telegram и VK."""
 
 import asyncio
 import html
 import logging
-from collections import Counter
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -33,28 +24,23 @@ from aiogram.types import (
     WebAppInfo,
 )
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import select, update
 
 from app.auth.models import User
-from app.catalog.models import AppCategory as Category, Product, ProductOffer, StoreLocation
+from app.catalog.models import AppCategory
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
-from app.favorites.models import FavoriteLocation
 from app.notifications.models import Notification
-from app.notifications.service import rule_matches
 from app.tracking.models import TrackingRule
 
 
 logger = logging.getLogger(__name__)
 
-# Паузы между попытками, после последней попытки повторяются раз в час.
-RETRY_DELAYS = [timedelta(minutes=1), timedelta(minutes=5), timedelta(minutes=15)]
-HOURLY_RETRY = timedelta(hours=1)
+RETRY_DELAY = timedelta(minutes=15)
 MAX_AGE = timedelta(hours=24)
 BATCH_SIZE = 100
 # Telegram разрешает боту около 30 сообщений в секунду.
 SEND_DELAY_SECONDS = 0.05
-CLAIM_TIMEOUT = timedelta(minutes=5)
 
 
 class TemporaryError(Exception):
@@ -67,22 +53,6 @@ class TemporaryError(Exception):
 
 class PermanentError(Exception):
     """Сбой, который повтор не исправит: бот заблокирован или чата нет."""
-
-
-def next_attempt_at(created_at: datetime, now: datetime) -> datetime:
-    """Время следующей попытки по графику от создания события.
-
-    Счётчика попыток в таблице нет, поэтому график отсчитывается от created_at:
-    1, 6 и 21 минута после создания, дальше каждый час.
-    """
-    attempt_at = created_at
-    for delay in RETRY_DELAYS:
-        attempt_at += delay
-        if attempt_at > now:
-            return attempt_at
-    while attempt_at <= now:
-        attempt_at += HOURLY_RETRY
-    return attempt_at
 
 
 def _percent_label(percent: Decimal | str) -> str:
@@ -208,373 +178,142 @@ async def send_vk_message(api, user_id: int, text: str, product_id: int | None =
         raise TemporaryError(type(exc).__name__) from None
 
 
-def _skip_reason(
-    notification: Notification, rule: TrackingRule | None, product: Product | None
-) -> str | None:
-    """Почему событие больше не нужно отправлять, или None, если нужно."""
-    if rule is None:
-        return "правило удалено"
-    if not rule.is_active:
-        return "правило выключено"
-    if notification.offers is not None:
-        return None
-    if not rule_matches(rule, notification.discount_percent):
-        return "скидка ниже нового порога"
-    if (
-        product is not None
-        and product.discount_percent != notification.discount_percent
-    ):
-        # О новой скидке, если она подходит, создано своё событие.
-        return "скидка уже изменилась"
-    if product is None or product.in_stock is not True:
-        return "товара нет в наличии"
-    return None
-
-
-def _status_update(
-    notification_id: int,
-    claim: datetime,
-    status: str,
-    attempt_at: datetime | None = None,
-    offers: list[dict] | None = None,
-):
-    values = {"status": status, "next_attempt_at": attempt_at, "claimed_at": None}
-    if offers is not None:
-        values["offers"] = offers
-        cheapest_offer = min(offers, key=lambda offer: offer["price_kopecks"])
-        values["price_kopecks"] = cheapest_offer["price_kopecks"]
-        values["previous_price_kopecks"] = cheapest_offer.get("previous_price_kopecks")
-        values["discount_percent"] = max(
-            Decimal(offer["discount_percent"]) for offer in offers
-        )
-    return (
-        update(Notification)
-        .where(Notification.id == notification_id, Notification.claimed_at == claim)
-        .values(**values)
-    )
-
-
-async def _set_status(notification_id: int, claim: datetime, status: str) -> None:
-    """Записывает итог для события, отменённого до отправки."""
-    async with AsyncSessionLocal() as db:
-        await db.execute(_status_update(notification_id, claim, status))
-        await db.commit()
-
-
-async def _current_offers(notification: Notification, rule: TrackingRule) -> list[dict]:
-    snapshots = {
-        offer["location_id"]: offer for offer in (notification.offers or [])
-    }
-    fresh_since = utc_now() - timedelta(
-        hours=settings.tracked_offer_max_age_hours
-    )
-    async with AsyncSessionLocal() as db:
-        query = (
-            select(ProductOffer, StoreLocation.address, StoreLocation.id)
-            .join(StoreLocation, StoreLocation.id == ProductOffer.location_id)
-            .join(
-                FavoriteLocation,
-                (FavoriteLocation.location_id == StoreLocation.id)
-                & (FavoriteLocation.user_id == notification.user_id),
-            )
-            .where(
-                ProductOffer.product_id == notification.product_id,
-                ProductOffer.in_stock.is_(True),
-                ProductOffer.last_checked >= fresh_since,
-                ProductOffer.current_price_kopecks.is_not(None),
-                StoreLocation.is_active,
-            )
-        )
-        if notification.city_id is not None:
-            query = query.where(StoreLocation.city_id == notification.city_id)
-        if snapshots:
-            query = query.where(ProductOffer.location_id.in_(snapshots))
-        current = await db.execute(query)
-        valid = {}
-        for offer, address, location_id in current:
-            snapshot = snapshots.get(location_id)
-            if (
-                rule_matches(rule, offer.discount_percent)
-                and (
-                    snapshot is None
-                    or offer.discount_percent == Decimal(snapshot["discount_percent"])
-                )
-            ):
-                valid[location_id] = {
-                    **(snapshot or {}),
-                    "location_id": location_id,
-                    "address": address,
-                    "price_kopecks": offer.current_price_kopecks,
-                    "previous_price_kopecks": offer.previous_price_kopecks,
-                    "discount_percent": str(offer.discount_percent),
-                }
-    return [valid[location_id] for location_id in snapshots if location_id in valid] if snapshots else list(valid.values())
-
-
-@dataclass
-class ReadyNotification:
-    """Захваченное событие, прошедшее проверки перед отправкой."""
-
-    notification: Notification
-    claim: datetime
-    telegram_id: int
-    platform: str
-    # Название категории, если событие создано правилом категории.
-    category_name: str | None
-    offers: list[dict] | None
-
-
-def _ready_at(now: datetime):
-    """Условие для готового события, включая истёкший захват."""
-    return and_(
-        Notification.status.in_(("pending", "sending")),
-        Notification.next_attempt_at <= now,
-        or_(
-            Notification.claimed_at.is_(None),
-            Notification.claimed_at <= now - CLAIM_TIMEOUT,
-        ),
-    )
-
-
-async def _claim_group(scope, now: datetime, claim: datetime):
-    """Атомарно захватывает весь готовый список одной категории или один товар."""
-    async with AsyncSessionLocal() as db:
-        claimed = await db.execute(
-            update(Notification)
-            .where(scope, _ready_at(now))
-            .values(status="sending", claimed_at=claim)
-        )
-        if not claimed.rowcount:
-            return []
-        rows = (
-            await db.execute(
-                select(
-                    Notification,
-                    User.external_id,
-                    User.notifications_enabled,
-                    User.platform,
-                    User.city_id,
-                    User.onboarding_completed,
-                    TrackingRule,
-                    Product,
-                    Category.name,
-                )
-                .join(User, User.id == Notification.user_id)
-                .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
-                .outerjoin(Product, Product.id == Notification.product_id)
-                .outerjoin(Category, Category.id == TrackingRule.category_id)
-                .where(scope, Notification.claimed_at == claim)
-                .order_by(Notification.id)
-            )
-        ).all()
-        await db.commit()
-        return rows
-
-
-async def _check_notification(
-    row, claim: datetime, stats: Counter
-) -> ReadyNotification | None:
-    """Проверяет захваченное событие и отменяет его, если скидка устарела."""
-    (
-        notification,
-        telegram_id,
-        notifications_enabled,
-        platform,
-        city_id,
-        onboarding_completed,
-        rule,
-        product,
-        category_name,
-    ) = row
-    if not notifications_enabled:
-        logger.info(
-            "Уведомление %s отменено: пользователь отключил уведомления",
-            notification.id,
-        )
-        await _set_status(notification.id, claim, "cancelled")
-        stats["cancelled"] += 1
-        return None
-    if not onboarding_completed:
-        await _set_status(notification.id, claim, "cancelled")
-        stats["cancelled"] += 1
-        return None
-    reason = _skip_reason(notification, rule, product)
-    if notification.city_id is not None and notification.city_id != city_id:
-        reason = "пользователь сменил город"
-    offers = None
-    if reason is None:
-        offers = await _current_offers(notification, rule)
-        if not offers:
-            reason = "подтверждённых предложений больше нет"
-        else:
-            notification.offers = offers
-            notification.discount_percent = max(
-                Decimal(offer["discount_percent"]) for offer in offers
-            )
-    if reason is not None:
-        logger.info("Уведомление %s отменено: %s", notification.id, reason)
-        await _set_status(notification.id, claim, "cancelled")
-        stats["cancelled"] += 1
-        return None
-    if claim - notification.created_at >= MAX_AGE:
-        logger.warning("Уведомление %s не доставлено за сутки", notification.id)
-        await _set_status(notification.id, claim, "failed")
-        stats["failed"] += 1
-        return None
-
-    # Скидки по точкам требуют повторной проверки, пользователь мог
-    # выключить уведомления пока выполнялся запрос к каталогу.
-    async with AsyncSessionLocal() as db:
-        current_user = (
-            await db.execute(
-                select(
-                    User.notifications_enabled,
-                    User.city_id,
-                    User.onboarding_completed,
-                ).where(User.id == notification.user_id)
-            )
-        ).one_or_none()
-    if (
-        current_user is None
-        or not current_user[0]
-        or not current_user[2]
-        or (
-            notification.city_id is not None and notification.city_id != current_user[1]
-        )
-    ):
-        await _set_status(notification.id, claim, "cancelled")
-        stats["cancelled"] += 1
-        return None
-
-    return ReadyNotification(
-        notification=notification,
-        claim=claim,
-        telegram_id=telegram_id,
-        platform=platform,
-        category_name=category_name,
-        offers=offers,
-    )
-
-
 async def _send_group(
-    bot: Bot | None, group: list[ReadyNotification], stats: Counter, vk_api=None
+    bot: Bot | None,
+    vk_api,
+    notification: Notification,
+    platform: str,
+    external_id: int,
+    category_name: str | None,
 ) -> None:
-    """Отправляет одно сообщение и ставит общий итог всем его событиям."""
-    first = group[0]
-    if first.category_name is not None:
-        text = f"🔥 Скидки в категории {first.category_name}\n\nОткройте приложение, чтобы посмотреть подробности" if first.platform == "vk" else format_category_message(first.category_name)
-    else:
-        text = f"🔥 Скидка {_percent_label(first.notification.discount_percent)}%\n{first.notification.product_name}\n\nОткройте приложение, чтобы посмотреть подробности" if first.platform == "vk" else format_message(first.notification)
-    ids = ", ".join(str(item.notification.id) for item in group)
-    attempt_at = None
-    try:
-        sender = send_vk_message if first.platform == "vk" else send_message
-        if first.platform == "vk":
-            await sender(
-                vk_api, first.telegram_id, text,
-                product_id=first.notification.product_id if first.category_name is None else None,
-                notification_id=first.notification.id,
-            )
-        else:
-            await sender(
-                bot, first.telegram_id, text,
-                product_id=first.notification.product_id if first.category_name is None else None,
-                notification_id=first.notification.id if first.category_name is None else None,
-            )
-    except PermanentError as exc:
-        logger.warning("Уведомление %s не доставлено: %s", ids, exc)
-        status = "failed"
-    except TemporaryError as exc:
-        status = "pending"
-        now = utc_now()
-        attempt_at = max(
-            next_attempt_at(item.notification.created_at, now) for item in group
+    """Отправляет один товар или общее сообщение для категории."""
+    product_id = notification.product_id if category_name is None else None
+    if platform == "vk":
+        title = (
+            f"🔥 Скидки в категории {category_name}"
+            if category_name is not None
+            else f"🔥 Скидка {_percent_label(notification.discount_percent)}%\n{notification.product_name}"
         )
-        if exc.retry_after is not None:
-            attempt_at = max(attempt_at, now + timedelta(seconds=exc.retry_after))
-        logger.warning("Уведомление %s отложено: %s", ids, exc)
+        await send_vk_message(
+            vk_api, external_id, f"{title}\n\nОткройте приложение, чтобы посмотреть подробности",
+            product_id=product_id, notification_id=notification.id,
+        )
     else:
-        status = "sent"
-    async with AsyncSessionLocal() as db:
-        for item in group:
-            await db.execute(
-                _status_update(
-                    item.notification.id,
-                    item.claim,
-                    status,
-                    attempt_at,
-                    item.offers if status == "sent" else None,
-                )
-            )
-        await db.commit()
-    stats["postponed" if status == "pending" else status] += len(group)
+        text = (
+            format_category_message(category_name)
+            if category_name is not None
+            else format_message(notification)
+        )
+        await send_message(
+            bot, external_id, text, product_id=product_id,
+            notification_id=notification.id if category_name is None else None,
+        )
 
 
 async def send_pending_notifications(bot: Bot | None = None, vk_api=None) -> None:
-    """Отправляет готовые события, захватывая каждую категорию целиком."""
+    """Публикует сохранённые скидки и при необходимости отправляет их в чат."""
+    platforms = []
+    if bot is not None:
+        platforms.append("telegram")
+    if vk_api is not None:
+        platforms.append("vk")
+    if not platforms:
+        return
+
     now = utc_now()
+    retry_cutoff = now - MAX_AGE
+    # Дата первой попытки выставляется при создании. После ошибки она сдвигается.
+    ready = (
+        Notification.status == "pending",
+        Notification.next_attempt_at <= now,
+    )
     async with AsyncSessionLocal() as db:
-        candidate_query = (
-            select(
-                    Notification.id,
-                    Notification.user_id,
-                    Notification.rule_id,
-                    Notification.store_name,
-                    Notification.city_id,
-                    TrackingRule.category_id,
-                    User.platform,
-                )
-                .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
+        candidates = (
+            await db.execute(
+                select(Notification, User.platform, AppCategory.name)
                 .join(User, User.id == Notification.user_id)
-                .where(_ready_at(now))
+                .outerjoin(TrackingRule, TrackingRule.id == Notification.rule_id)
+                .outerjoin(AppCategory, AppCategory.id == TrackingRule.category_id)
+                .where(*ready, User.platform.in_(platforms))
                 .order_by(Notification.next_attempt_at, Notification.id)
                 .limit(BATCH_SIZE)
             )
-        if vk_api is None:
-            candidate_query = candidate_query.where(User.platform != "vk")
-        if bot is None:
-            candidate_query = candidate_query.where(User.platform != "telegram")
-        candidates = (await db.execute(candidate_query)).all()
-    if not candidates:
-        return
+        ).all()
 
-    stats = Counter()
+    sent = postponed = 0
     seen_categories = set()
-    for (
-        notification_id,
-        user_id,
-        rule_id,
-        store_name,
-        city_id,
-        category_id,
-        platform,
-    ) in candidates:
-        scope = Notification.id == notification_id
-        if category_id is not None:
-            key = (platform, user_id, rule_id, store_name, city_id)
-            if key in seen_categories:
+    for notification, platform, category_name in candidates:
+        ids = [notification.id]
+        expired = notification.created_at <= retry_cutoff
+        async with AsyncSessionLocal() as db:
+            if category_name is not None:
+                # Собираем всю готовую группу даже за границей первой сотни.
+                key = (
+                    notification.user_id, notification.rule_id,
+                    notification.store_name, notification.city_id, expired,
+                )
+                if key in seen_categories:
+                    continue
+                seen_categories.add(key)
+                group = (await db.scalars(
+                    select(Notification)
+                    .where(
+                        *ready,
+                        Notification.user_id == notification.user_id,
+                        Notification.rule_id == notification.rule_id,
+                        Notification.store_name == notification.store_name,
+                        Notification.city_id == notification.city_id,
+                        Notification.created_at <= retry_cutoff if expired
+                        else Notification.created_at > retry_cutoff,
+                    )
+                    .order_by(Notification.id)
+                )).all()
+                if not group:
+                    continue
+                # Первый ID группы используется VK для защиты от повторной отправки.
+                notification = group[0]
+                ids = [item.id for item in group]
+            # Пользователь мог выключить отправку или сменить город, пока очередь шла.
+            recipient = (
+                await db.execute(
+                    select(User.external_id, User.notifications_enabled, User.city_id)
+                    .where(User.id == notification.user_id)
+                )
+            ).one_or_none()
+            if recipient is None or recipient.city_id != notification.city_id:
                 continue
-            seen_categories.add(key)
-            scope = and_(
-                Notification.user_id == user_id,
-                Notification.rule_id == rule_id,
-                Notification.store_name == store_name,
-                Notification.city_id == city_id,
+
+        attempt_at = None
+        should_send = recipient.notifications_enabled and not expired
+        if should_send:
+            try:
+                await _send_group(
+                    bot, vk_api, notification, platform, recipient.external_id, category_name
+                )
+            except PermanentError as exc:
+                logger.warning("Уведомление %s не доставлено в чат: %s", notification.id, exc)
+            except TemporaryError as exc:
+                attempt_at = utc_now() + max(
+                    RETRY_DELAY, timedelta(seconds=exc.retry_after or 0)
+                )
+                logger.warning("Уведомление %s отложено: %s", notification.id, exc)
+
+        async with AsyncSessionLocal() as db:
+            result = await db.execute(
+                update(Notification)
+                .where(Notification.id.in_(ids), Notification.status == "pending")
+                .values(
+                    status="pending" if attempt_at is not None else "sent",
+                    next_attempt_at=attempt_at,
+                )
             )
-        claim = utc_now()
-        group = []
-        for row in await _claim_group(scope, now, claim):
-            item = await _check_notification(row, claim, stats)
-            if item is not None:
-                group.append(item)
-        if group:
-            await _send_group(bot, group, stats, vk_api)
+            await db.commit()
+        if attempt_at is None:
+            sent += result.rowcount
+        else:
+            postponed += result.rowcount
+        if should_send:
             await asyncio.sleep(SEND_DELAY_SECONDS)
 
-    logger.info(
-        "Отправка уведомлений: отправлено %s, отложено %s, отменено %s, не доставлено %s",
-        stats["sent"],
-        stats["postponed"],
-        stats["cancelled"],
-        stats["failed"],
-    )
+    if sent or postponed:
+        logger.info("Уведомления: опубликовано %s, отложено %s", sent, postponed)

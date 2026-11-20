@@ -495,13 +495,12 @@ async def complete_registration(
     )
     if previous_city_id is not None and previous_city_id != city.id:
         await db.execute(
-            update(Notification)
+            delete(Notification)
             .where(
                 Notification.user_id == user.id,
                 Notification.city_id != city.id,
-                Notification.status.in_(("pending", "sending")),
+                Notification.status == "pending",
             )
-            .values(status="cancelled", claimed_at=None, next_attempt_at=None)
         )
     return await create_or_update_session(user, device_id, db)
 

@@ -16,7 +16,7 @@ class NotificationCreate(BaseModel):
     price_kopecks: int | None = Field(default=None, ge=0)
     previous_price_kopecks: int | None = Field(default=None, ge=0)
     discount_percent: Decimal = Field(ge=0, le=100)
-    status: Literal["pending", "sent", "failed", "cancelled"] = "pending"
+    status: Literal["pending", "sent"] = "pending"
 
 
 class NotificationRead(BaseModel):

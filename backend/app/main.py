@@ -118,7 +118,6 @@ async def lifespan(app: FastAPI):
                     kwargs={"vk_api": vk_api},
                     seconds=settings.NOTIFICATIONS_SEND_INTERVAL_SECONDS,
                     id="send_notifications",
-                    max_instances=1,
                     coalesce=True,
                 )
             if scheduler.get_jobs():

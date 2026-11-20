@@ -1,5 +1,4 @@
-import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import Mock
 
@@ -13,10 +12,10 @@ from aiogram.exceptions import (
 )
 from aiogram.methods import SendMessage
 from aiohttp_socks import ProxyError
-from sqlalchemy import select, update
+from sqlalchemy import event, select, update
 
 from app.catalog.models import Product, ProductOffer, StoreLocation
-from app.database import AsyncSessionLocal, utc_now
+from app.database import AsyncSessionLocal, engine, utc_now
 from app.notifications import sender
 from app.notifications.models import Notification
 from app.notifications.service import build_offer_notification
@@ -116,36 +115,52 @@ def test_pending_notification_is_sent(client, notification, run_sender):
     assert run_sender() == []
 
 
-def test_disabled_telegram_notifications_cancel_pending_event(
+def test_disabled_telegram_notifications_still_appear_in_mini_app(
     client, notification, run_sender
 ):
-    client.patch(
+    response = client.patch(
         "/api/auth/me",
         json={"telegram_notifications_enabled": False},
         headers=notification["headers"],
     )
 
+    assert response.status_code == 200
+    assert client.get("/api/notifications", headers=notification["headers"]).json() == []
     assert run_sender() == []
-    assert _stored(client).status == "cancelled"
+    stored = _stored(client)
+    assert stored.status == "sent"
+    response = client.get("/api/notifications", headers=notification["headers"])
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [stored.id]
 
 
-def test_blocked_bot_fails_at_once(client, notification, run_sender):
-    run_sender(TelegramForbiddenError)
+def test_blocked_bot_does_not_hide_notification_or_retry(client, notification, run_sender):
+    assert len(run_sender(TelegramForbiddenError)) == 1
 
-    assert _stored(client).status == "failed"
+    stored = _stored(client)
+    assert stored.status == "sent"
+    assert stored.next_attempt_at is None
+    assert run_sender() == []
 
 
 @pytest.mark.parametrize(
     "error_type", [TelegramServerError, TelegramNetworkError, ProxyError]
 )
-def test_temporary_error_postpones_attempt(client, notification, run_sender, error_type):
-    run_sender(error_type)
+def test_temporary_error_postpones_attempt(
+    client, notification, run_sender, error_type, monkeypatch
+):
+    now = utc_now() + timedelta(minutes=7)
+    monkeypatch.setattr(sender, "utc_now", lambda: now)
+    assert len(run_sender(error_type)) == 1
 
     stored = _stored(client)
     assert stored.status == "pending"
-    assert stored.next_attempt_at == stored.created_at + timedelta(minutes=1)
+    assert stored.next_attempt_at == now + timedelta(minutes=15)
     # До следующей попытки событие не трогается.
     assert run_sender() == []
+    now = stored.next_attempt_at + timedelta(minutes=2)
+    assert len(run_sender(error_type)) == 1
+    assert _stored(client).next_attempt_at == now + timedelta(minutes=15)
 
 
 @pytest.mark.parametrize(
@@ -153,7 +168,7 @@ def test_temporary_error_postpones_attempt(client, notification, run_sender, err
     [{"is_active": False}, {"min_discount_percent": 40}, None],
     ids=["disabled", "threshold", "deleted"],
 )
-def test_outdated_rule_cancels_notification(
+def test_rule_changes_do_not_discard_saved_notification(
     client, notification, run_sender, rule_change
 ):
     url = f"/api/tracking/{notification['rule_id']}"
@@ -162,88 +177,67 @@ def test_outdated_rule_cancels_notification(
     else:
         client.patch(url, json=rule_change, headers=notification["headers"])
 
-    assert run_sender() == []
-    assert _stored(client).status == "cancelled"
-
-
-def test_changed_discount_cancels_stale_notification(client, notification, run_sender):
-    async def change_offer():
-        async with AsyncSessionLocal() as db:
-            await db.execute(update(ProductOffer).values(discount_percent=50))
-            await db.commit()
-
-    client.portal.call(change_offer)
-
-    assert run_sender() == []
-    assert _stored(client).status == "cancelled"
-
-
-def test_unavailable_offer_is_not_sent(client, notification, run_sender):
-    async def change_offer():
-        async with AsyncSessionLocal() as db:
-            await db.execute(update(ProductOffer).values(in_stock=False))
-            await db.commit()
-
-    client.portal.call(change_offer)
-    assert run_sender() == []
-    assert _stored(client).status == "cancelled"
-
-
-def test_telegram_retry_after_sets_earliest_retry(client, notification):
-    def handler(chat_id, text, **_kwargs):
-        method = SendMessage(chat_id=chat_id, text=text)
-        raise TelegramRetryAfter(method, "too many requests", retry_after=600)
-
-    before = utc_now()
-    client.portal.call(sender.send_pending_notifications, _fake_bot(handler))
-    stored = _stored(client)
-    assert stored.status == "pending"
-    assert stored.next_attempt_at >= before + timedelta(seconds=600)
-
-
-def test_concurrent_senders_send_one_message(client, notification):
-    calls = []
-
-    async def handler(**kwargs):
-        calls.append(kwargs)
-        await asyncio.sleep(0.05)
-
-    async def send_both():
-        bot = _fake_bot(handler)
-        await asyncio.gather(
-            sender.send_pending_notifications(bot),
-            sender.send_pending_notifications(bot),
-        )
-
-    client.portal.call(send_both)
-    assert len(calls) == 1
+    assert len(run_sender()) == 1
     assert _stored(client).status == "sent"
 
 
-def test_notification_older_than_day_fails(client, notification, run_sender):
+def test_sender_uses_saved_snapshot_after_offer_changes(client, notification, run_sender):
+    before = _stored(client)
+
+    async def change_offer():
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(ProductOffer).values(discount_percent=50, in_stock=False)
+            )
+            await db.commit()
+
+    client.portal.call(change_offer)
+
+    statements = []
+
+    def record_query(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", record_query)
+    try:
+        requests = run_sender()
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", record_query)
+
+    assert len(requests) == 1
+    assert "Скидка 35%" in requests[0]["text"]
+    assert all("product_offers" not in statement.lower() for statement in statements)
+    stored = _stored(client)
+    assert stored.status == "sent"
+    assert stored.offers == before.offers
+    assert stored.price_kopecks == before.price_kopecks
+
+
+@pytest.mark.parametrize("retry_after", [600, 1_200])
+def test_telegram_retry_after_can_extend_retry(
+    client, notification, monkeypatch, retry_after
+):
+    def handler(chat_id, text, **_kwargs):
+        method = SendMessage(chat_id=chat_id, text=text)
+        raise TelegramRetryAfter(method, "too many requests", retry_after=retry_after)
+
+    now = utc_now()
+    monkeypatch.setattr(sender, "utc_now", lambda: now)
+    client.portal.call(sender.send_pending_notifications, _fake_bot(handler))
+    stored = _stored(client)
+    assert stored.status == "pending"
+    assert stored.next_attempt_at == now + timedelta(seconds=max(900, retry_after))
+
+
+def test_notification_older_than_day_is_published_without_retry(
+    client, notification, run_sender
+):
     _change(client, created_at=utc_now() - timedelta(hours=25))
 
     assert run_sender() == []
-    assert _stored(client).status == "failed"
-
-
-def test_retry_schedule():
-    created = datetime(2026, 11, 7, 10, tzinfo=timezone.utc)
-
-    def after(minutes: int) -> int:
-        attempt = sender.next_attempt_at(created, created + timedelta(minutes=minutes))
-        return int((attempt - created).total_seconds() // 60)
-
-    assert [after(m) for m in (0, 1, 3, 6, 21, 50, 81, 90)] == [
-        1,
-        6,
-        6,
-        21,
-        81,
-        81,
-        141,
-        141,
-    ]
+    stored = _stored(client)
+    assert stored.status == "sent"
+    assert stored.next_attempt_at is None
 
 
 def test_message_escapes_product_name():
@@ -339,13 +333,13 @@ def test_category_message_failure_applies_to_all_events(
 def test_single_category_match_uses_category_message(
     client, category_notifications, run_sender
 ):
-    async def cancel_last_event():
+    async def remove_last_event():
         async with AsyncSessionLocal() as db:
             notification = await db.scalar(select(Notification).order_by(Notification.id.desc()))
-            notification.status = "cancelled"
+            await db.delete(notification)
             await db.commit()
 
-    client.portal.call(cancel_last_event)
+    client.portal.call(remove_last_event)
     requests = run_sender()
 
     assert len(requests) == 1

@@ -552,7 +552,6 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
                     "app_category_id",
                     "catalog_location_id",
                     "offers",
-                    "claimed_at",
                     "telegram_notifications_enabled",
                     "external_id",
                     "platform",

@@ -2,7 +2,7 @@ import asyncio
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
@@ -104,13 +104,12 @@ async def select_city(
         if await db.get(UserCitySettings, (user.id, city.id)) is None:
             await replace_favorites(db, user, city.id, [], randomize=True)
         await db.execute(
-            update(Notification)
+            delete(Notification)
             .where(
                 Notification.user_id == user.id,
                 Notification.city_id != city.id,
-                Notification.status.in_(("pending", "sending")),
+                Notification.status == "pending",
             )
-            .values(status="cancelled", claimed_at=None, next_attempt_at=None)
         )
         await db.commit()
     return await _city_status(city, request, db, retry=True)
