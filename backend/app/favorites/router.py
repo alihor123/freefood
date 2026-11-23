@@ -6,7 +6,7 @@ from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.catalog.models import StoreLocation
 from app.database import get_db
-from app.favorites import service
+from app.favorites import locations
 from app.favorites.models import FavoriteLocation
 from app.favorites.schemas import (
     FavoriteSelection,
@@ -42,7 +42,7 @@ async def favorite_stores(
             )
         ).all()
     )
-    return await service.list_stores(city_id, db, selected)
+    return await locations.list_stores(city_id, db, selected)
 
 
 @favorites_router.get("/favorite-locations", response_model=LocationListResponse)
@@ -65,7 +65,7 @@ async def favorite_locations(
             )
         ).all()
     )
-    return await service.location_page(
+    return await locations.location_page(
         user.city_id,
         store_id,
         db,
@@ -84,7 +84,7 @@ async def update_favorite(
     db: AsyncSession = Depends(get_db),
 ):
     """Изменяет избранное и возвращает новое состояние точки."""
-    await service.set_favorite(db, user, location_id, payload.selected)
+    await locations.set_favorite(db, user, location_id, payload.selected)
     return {"selected": payload.selected}
 
 
@@ -93,8 +93,8 @@ async def registration_cities(
     payload: RegistrationCityRequest, db: AsyncSession = Depends(get_db)
 ):
     """Возвращает страницу городов после проверки Telegram initData."""
-    await service.registration_user(payload.init_data, db, payload.platform)
-    return await service.city_directory(
+    await locations.registration_user(payload.init_data, db, payload.platform)
+    return await locations.city_directory(
         payload.search, payload.page, payload.page_size, db
     )
 
@@ -104,8 +104,8 @@ async def registration_stores(
     payload: RegistrationStoresRequest, db: AsyncSession = Depends(get_db)
 ):
     """Возвращает сети без предварительно выбранных точек."""
-    await service.registration_user(payload.init_data, db, payload.platform)
-    return await service.list_stores(payload.city_id, db)
+    await locations.registration_user(payload.init_data, db, payload.platform)
+    return await locations.list_stores(payload.city_id, db)
 
 
 @registration_router.post("/locations")
@@ -113,8 +113,8 @@ async def registration_locations(
     payload: RegistrationLocationsRequest, db: AsyncSession = Depends(get_db)
 ):
     """Возвращает страницу точек для выбранного города и сети."""
-    await service.registration_user(payload.init_data, db, payload.platform)
-    return await service.location_page(
+    await locations.registration_user(payload.init_data, db, payload.platform)
+    return await locations.location_page(
         payload.city_id,
         payload.store_id,
         db,

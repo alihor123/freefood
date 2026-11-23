@@ -60,14 +60,14 @@ backend/
 │   │   ├── router.py
 │   │   ├── schemas.py
 │   │   ├── models.py
-│   │   ├── service.py
+│   │   ├── authentication.py
 │   │   ├── dependencies.py
 │   │   ├── tokens.py
 │   │   └── telegram.py
 │   ├── catalog/
 │   │   ├── router.py
 │   │   ├── schemas.py
-│   │   ├── service.py
+│   │   ├── queries.py
 │   │   ├── models.py
 │   │   └── adapters/
 │   │       ├── schemas.py
@@ -75,12 +75,12 @@ backend/
 │   ├── tracking/
 │   │   ├── router.py
 │   │   ├── schemas.py
-│   │   ├── service.py
+│   │   ├── rules.py
 │   │   └── models.py
 │   ├── notifications/
 │   │   ├── models.py
 │   │   ├── schemas.py
-│   │   ├── service.py
+│   │   ├── creation.py
 │   │   └── sender.py
 │   ├── tasks/
 │   │   └── cleanup.py
@@ -127,30 +127,30 @@ backend/
 | --- | --- |
 | auth/router.py: telegram_auth | Принимает init_data и X-Device-Id, вызывает вход, возвращает пару и устанавливает cookies |
 | auth/telegram.py: verify_telegram_init_data | Разбирает исходную строку Telegram, проверяет HMAC и данные, возвращает сведения о пользователе или None |
-| auth/service.py: login_with_telegram | Проверяет Telegram, находит или создаёт пользователя, обновляет профиль и передаёт пользователя с устройством в функцию сессий |
-| auth/service.py: create_or_update_session | Находит сессию устройства, создаёт или обновляет запись, сохраняет хеш refresh и применяет лимит сессий |
+| auth/authentication.py: login_with_telegram | Проверяет Telegram, находит или создаёт пользователя, обновляет профиль и передаёт пользователя с устройством в функцию сессий |
+| auth/authentication.py: create_or_update_session | Находит сессию устройства, создаёт или обновляет запись, сохраняет хеш refresh и применяет лимит сессий |
 | auth/tokens.py: create_session_token_pair | Выпускает пару штатным механизмом AuthX с session_id в JWT и возвращает сроки действия |
 | auth/router.py: refresh | Получает refresh штатным get_refresh_token_from_request, вызывает ротацию и устанавливает новую пару cookies |
-| auth/service.py: refresh_tokens | Проверяет JWT через AuthX, получает действующую сессию, атомарно заменяет текущий refresh-хеш и expires_at |
-| auth/service.py: get_active_session | По данным проверенного JWT одним запросом получает действующую сессию и пользователя, проверяет соответствие владельца |
+| auth/authentication.py: refresh_tokens | Проверяет JWT через AuthX, получает действующую сессию, атомарно заменяет текущий refresh-хеш и expires_at |
+| auth/authentication.py: get_active_session | По данным проверенного JWT одним запросом получает действующую сессию и пользователя, проверяет соответствие владельца |
 | auth/dependencies.py: get_current_user | Получает payload через Depends(security.access_token_required), вызывает общую проверку сессии и возвращает User |
 | auth/router.py: me | Возвращает ORM User, FastAPI сериализует его по response_model=UserDTO |
-| auth/service.py: _build_response | Собирает пару, пользователя, тип bearer и оставшееся время access в ответ |
+| auth/authentication.py: _build_response | Собирает пару, пользователя, тип bearer и оставшееся время access в ответ |
 | database.py: get_db | Открывает и закрывает сессию SQLAlchemy на время запроса |
 | database.py: utc_now и UTCDateTime | Дают UTC-время и восстанавливают часовой пояс при чтении дат SQLite |
 | database.py: configure_sqlite_connection | Для каждого нового соединения SQLite включает foreign_keys, WAL и busy_timeout 5 с, это не операция на каждый HTTP-запрос |
-| catalog/service.py: list_products | Строит запрос по фильтрам, считает total, сортирует с NULL в конце и id для стабильных страниц |
-| catalog/service.py: product_summary | Переводит товар ORM в DTO, копейки в рубли |
+| catalog/queries.py: list_products | Строит запрос по фильтрам, считает total, сортирует с NULL в конце и id для стабильных страниц |
+| catalog/queries.py: product_summary | Переводит товар ORM в DTO, копейки в рубли |
 | catalog/models.py: normalize_search_text | casefold и замена ё на е, используется для search_name и строки поиска |
-| tracking/service.py: create_rule | Ищет цель, сохраняет правило, повтор цели превращает IntegrityError в 409 |
-| tracking/service.py: _rules_with_targets | Одним запросом получает правила пользователя вместе с товаром или категорией |
+| tracking/rules.py: create_rule | Ищет цель, сохраняет правило, повтор цели превращает IntegrityError в 409 |
+| tracking/rules.py: _rules_with_targets | Одним запросом получает правила пользователя вместе с товаром или категорией |
 | config.py: get_database_url | Строит абсолютный URL SQLite относительно backend |
 | tasks/cleanup.py: cleanup_old_sessions | Одним DELETE удаляет истёкшие и отозванные записи, возвращает число удалённых |
 | main.py: lifespan | Настраивает логи и планировщик. При остановке завершает планировщик и освобождает engine |
 | catalog/sync.py: update_catalog | Сохраняет полный снимок ассортимента первой точки, которая прошла обход |
 | catalog/sync.py: update_tracked_offers | Проверяет активные цели по точкам, сохраняет цены, наличие и новые события |
-| notifications/service.py: create_offer_notifications | Читает активные правила и создаёт одно событие на пользователя и товар со списком адресов |
-| notifications/service.py: build_offer_notification | Собирает событие и снимки предложений по адресам |
+| notifications/creation.py: create_offer_notifications | Читает активные правила и создаёт одно событие на пользователя и товар со списком адресов |
+| notifications/creation.py: build_offer_notification | Собирает событие и снимки предложений по адресам |
 | notifications/sender.py: send_pending_notifications | Читает пачку наступивших событий, отменяет устаревшие, отправляет остальные и пишет статус каждого отдельно |
 | notifications/sender.py: next_attempt_at | Время следующей попытки по графику от created_at |
 | logging_config.py: setup_logging | Подключает консоль и UTF-8 файл с ротацией |
@@ -254,7 +254,7 @@ CSRF-проверки и CSRF cookies в MVP отключены. Ролей, per
 
 CategoryFilters, ProductFilters и TrackingFilters собраны в schemas.py соответствующих модулей. Роут получает модель через Annotated[DTO, Query()], FastAPI заполняет её из параметров URL. Тела у GET-запросов нет. Ограничения полей и проверка min_price <= max_price находятся в DTO.
 
-DTO товара содержит внутренние ID, название, изображение, текущую цену, цену до скидки, процент скидки, доступность и last_checked. Карточка добавляет description. previous_price означает базовую цену до акции, а не нашу цену с предыдущего обхода. Цены API выражены в рублях Decimal, в БД и ProductData — целые копейки, перевод делает catalog/service.py. Неизвестные цена, скидка и наличие передаются как null.
+DTO товара содержит внутренние ID, название, изображение, текущую цену, цену до скидки, процент скидки, доступность и last_checked. Карточка добавляет description. previous_price означает базовую цену до акции, а не нашу цену с предыдущего обхода. Цены API выражены в рублях Decimal, в БД и ProductData — целые копейки, перевод делает catalog/queries.py. Неизвестные цена, скидка и наличие передаются как null.
 
 ### Отслеживания
 

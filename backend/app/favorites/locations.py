@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.models import User
 from app.catalog.models import Store, StoreLocation, normalize_search_text
 from app.cities.models import City
-from app.cities.service import city_is_enabled_query
+from app.cities.availability import city_is_enabled_query
 from app.config import settings
 from app.favorites.models import FavoriteLocation, UserCitySettings
 
@@ -355,7 +355,7 @@ async def city_directory(
     search: str | None, page: int, page_size: int, db: AsyncSession
 ) -> dict:
     """Возвращает страницу городов с активными точками магазинов."""
-    from app.cities.service import city_has_locations
+    from app.cities.availability import city_has_locations
 
     query = select(City).where(city_has_locations())
     rows = list((await db.scalars(query.order_by(City.name))).all())

@@ -17,11 +17,11 @@ from app.catalog.adapters.schemas import ProductData
 from app.catalog.category_mapping import product_category_code, source_category_code
 from app.catalog.models import AppCategory, Category, Product, ProductOffer, Store, StoreLocation
 from app.cities.models import City, CityCatalogState
-from app.cities.service import city_is_enabled_query
+from app.cities.availability import city_is_enabled_query
 from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
 from app.favorites.models import FavoriteLocation
-from app.notifications.service import create_offer_notifications
+from app.notifications.creation import create_offer_notifications
 from app.tracking.models import TrackingRule
 
 

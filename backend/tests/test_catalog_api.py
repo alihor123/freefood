@@ -220,13 +220,13 @@ def test_selected_address_without_offer_keeps_product_with_unknown_price(
     client, catalog, monkeypatch
 ):
     """Проверяет товар без предложения на выбранном адресе."""
-    from app.catalog import service
+    from app.catalog import queries
 
     async def expanded_catalog(*_args):
         """Возвращает подготовленные страницы расширенного каталога."""
         return True
 
-    monkeypatch.setattr(service, "_city_has_expanded_catalog", expanded_catalog)
+    monkeypatch.setattr(queries, "_city_has_expanded_catalog", expanded_catalog)
     product_id = catalog["chocolate"]
     locations = _locations_for_city(client, 1)
     offered_location = locations[0]

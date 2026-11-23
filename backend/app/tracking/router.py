@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
 from app.database import get_db
-from app.tracking import service
+from app.tracking import rules
 from app.tracking.schemas import (
     TrackingCreate,
     TrackingFilters,
@@ -28,7 +28,7 @@ async def get_tracking(
     db: AsyncSession = Depends(get_db),
 ) -> TrackingListResponse:
     """Список правил текущего пользователя."""
-    return await service.list_rules(filters, user.id, db)
+    return await rules.list_rules(filters, user.id, db)
 
 
 @tracking_router.post("", response_model=TrackingRead, status_code=201)
@@ -38,7 +38,7 @@ async def create_tracking(
     db: AsyncSession = Depends(get_db),
 ) -> TrackingRead:
     """Создать правило текущего пользователя."""
-    return await service.create_rule(payload, user.id, db)
+    return await rules.create_rule(payload, user.id, db)
 
 
 @tracking_router.get("/{tracking_id}", response_model=TrackingRead)
@@ -48,7 +48,7 @@ async def get_tracking_by_id(
     db: AsyncSession = Depends(get_db),
 ) -> TrackingRead:
     """Одно правило текущего пользователя."""
-    return await service.get_rule(tracking_id, user.id, db)
+    return await rules.get_rule(tracking_id, user.id, db)
 
 
 @tracking_router.patch("/{tracking_id}", response_model=TrackingRead)
@@ -59,7 +59,7 @@ async def update_tracking(
     db: AsyncSession = Depends(get_db),
 ) -> TrackingRead:
     """Обновить порог или активность правила."""
-    return await service.update_rule(tracking_id, payload, user.id, db)
+    return await rules.update_rule(tracking_id, payload, user.id, db)
 
 
 @tracking_router.delete(
@@ -73,4 +73,4 @@ async def delete_tracking(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Удалить правило текущего пользователя."""
-    await service.delete_rule(tracking_id, user.id, db)
+    await rules.delete_rule(tracking_id, user.id, db)

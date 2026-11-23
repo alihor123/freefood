@@ -7,7 +7,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal, utc_now
 from app.favorites.models import FavoriteLocation
 from app.notifications.models import Notification
-from app.notifications.service import create_offer_notifications
+from app.notifications.creation import create_offer_notifications
 from app.tracking.models import TrackingRule
 
 

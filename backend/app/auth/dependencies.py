@@ -3,7 +3,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
-from app.auth.service import get_active_session
+from app.auth.authentication import get_active_session
 from app.auth.tokens import security
 from app.database import get_db
 

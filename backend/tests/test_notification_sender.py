@@ -18,7 +18,7 @@ from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.database import AsyncSessionLocal, engine, utc_now
 from app.notifications import sender
 from app.notifications.models import Notification
-from app.notifications.service import build_offer_notification
+from app.notifications.creation import build_offer_notification
 from app.tracking.models import TrackingRule
 
 

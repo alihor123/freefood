@@ -23,13 +23,13 @@ from app.auth.schemas import (
     UserDTO,
 )
 from app.cities.models import City
-from app.cities.service import city_has_locations, default_city
+from app.cities.availability import city_has_locations, default_city
 from app.auth.telegram import verify_telegram_init_data
 from app.auth.vk import verify_vk_init_data
 from app.auth.tokens import create_session_token_pair, security
 from app.config import settings
 from app.database import utc_now
-from app.favorites.service import replace_favorites
+from app.favorites.locations import replace_favorites
 from app.notifications.models import Notification
 
 logger = logging.getLogger(__name__)

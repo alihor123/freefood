@@ -14,7 +14,7 @@ from app.config import settings
 from app.catalog.models import StoreLocation
 from app.auth.models import AuthSession, User
 from app.auth.tokens import security
-from app.auth.service import _fetch_telegram_avatar, _safe_telegram_photo_url
+from app.auth.authentication import _fetch_telegram_avatar, _safe_telegram_photo_url
 from app.database import AsyncSessionLocal
 from app.tasks.cleanup import cleanup_old_sessions
 from app.tracking.models import TrackingRule
@@ -235,7 +235,7 @@ def test_telegram_profile_keeps_names_without_language_code(client, init_data_fa
 
 def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatch):
     """Проверяет эндпоинт аватара и обновление изображения при входе."""
-    import app.auth.service as auth_service
+    import app.auth.authentication as auth_service
 
     fetch_calls = []
 
@@ -278,7 +278,7 @@ def test_telegram_avatar_retries_when_same_source_has_no_stored_image(
     client, init_data_factory, monkeypatch
 ):
     """Проверяет повторную загрузку аватара, если изображение ещё не сохранено."""
-    import app.auth.service as auth_service
+    import app.auth.authentication as auth_service
 
     fetch_results = [None, (b"\x89PNG\r\n\x1a\nimage", "image/png")]
     fetch_calls = []

@@ -14,7 +14,7 @@ from app.auth.schemas import (
     UserSettingsUpdate,
     UserDTO,
 )
-from app.auth.service import (
+from app.auth.authentication import (
     complete_registration,
     login_test_user,
     login_with_telegram,

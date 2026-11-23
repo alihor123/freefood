@@ -17,11 +17,11 @@ from app.catalog.models import (
     StoreLocation,
 )
 from app.catalog.schemas import CategoryRead, StoreRead
-from app.catalog.service import product_summary
+from app.catalog.queries import product_summary
 from app.config import settings
 from app.database import utc_now
 from app.favorites.models import FavoriteLocation
-from app.notifications.service import build_offer_notification
+from app.notifications.creation import build_offer_notification
 from app.tracking.models import TrackingRule
 from app.tracking.schemas import (
     TrackingCreate,

@@ -10,11 +10,11 @@ from app.auth.models import User
 from app.catalog.sync import update_catalog
 from app.cities.models import City, CityCatalogState
 from app.cities.schemas import CitySelection, CityStatus
-from app.cities.service import city_has_locations, city_is_enabled
+from app.cities.availability import city_has_locations, city_is_enabled
 from app.config import settings
 from app.database import get_db
 from app.notifications.models import Notification
-from app.favorites.service import city_directory, replace_favorites
+from app.favorites.locations import city_directory, replace_favorites
 from app.favorites.models import UserCitySettings
 
 

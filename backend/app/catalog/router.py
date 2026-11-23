@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
-from app.catalog import offer_refresh, service
+from app.catalog import offer_refresh, queries
 from app.catalog.schemas import (
     CategoryFilters,
     CategoryListResponse,
@@ -24,7 +24,7 @@ from app.catalog.schemas import (
 )
 from app.database import get_db
 from app.favorites.models import FavoriteLocation
-from app.cities.service import city_is_enabled
+from app.cities.availability import city_is_enabled
 
 
 async def require_catalog_city(user: User = Depends(get_current_user)) -> None:
@@ -45,7 +45,7 @@ async def get_locations(
     db: AsyncSession = Depends(get_db),
 ) -> LocationListResponse:
     """Активные точки города для фильтра по адресу."""
-    return await service.list_locations(user.city_id, db, store_ids)
+    return await queries.list_locations(user.city_id, db, store_ids)
 
 
 @catalog_router.get("/catalog/filters", response_model=CatalogFiltersResponse)
@@ -53,7 +53,7 @@ async def get_catalog_filters(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> CatalogFiltersResponse:
     """Справочники фильтров каталога для выбранного города."""
-    return await service.get_catalog_filters(user.city_id, db)
+    return await queries.get_catalog_filters(user.city_id, db)
 
 
 @catalog_router.get("/stores", response_model=StoreListResponse)
@@ -61,7 +61,7 @@ async def get_stores(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> StoreListResponse:
     """Список магазинов каталога."""
-    return await service.list_stores(user.city_id, db)
+    return await queries.list_stores(user.city_id, db)
 
 
 @catalog_router.get("/categories", response_model=CategoryListResponse)
@@ -71,7 +71,7 @@ async def get_categories(
     db: AsyncSession = Depends(get_db),
 ) -> CategoryListResponse:
     """Категории каталога."""
-    return await service.list_categories(filters, user.city_id, db)
+    return await queries.list_categories(filters, user.city_id, db)
 
 
 @catalog_router.get("/products", response_model=ProductListResponse)
@@ -88,7 +88,7 @@ async def get_products(
             )
         )
     )
-    return await service.list_products(
+    return await queries.list_products(
         filters, user.city_id, db, favorite_location_ids
     )
 
@@ -108,7 +108,7 @@ async def get_product(
             )
         )
     )
-    return await service.get_product(
+    return await queries.get_product(
         product_id,
         user.city_id,
         db,

@@ -15,7 +15,7 @@ from app.catalog.adapters.schemas import ProductData
 from app.favorites.models import FavoriteLocation
 from app.catalog.models import Product, ProductOffer, Store, StoreLocation
 from app.catalog.schemas import ProductOfferRefreshResponse
-from app.catalog.service import get_product, validate_product_location_ids
+from app.catalog.queries import get_product, validate_product_location_ids
 from app.config import settings
 from app.database import utc_now
 
