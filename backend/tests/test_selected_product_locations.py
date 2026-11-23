@@ -11,12 +11,14 @@ from app.database import AsyncSessionLocal, utc_now
 
 @pytest.fixture(autouse=True)
 def authenticate_requests(client, login):
+    """Добавляет авторизацию на время теста и затем удаляет её."""
     client.headers.update(login())
     yield
     client.headers.pop("Authorization", None)
 
 
 async def _locations(city_id: int) -> list[StoreLocation]:
+    """Возвращает активные магазины указанного города."""
     async with AsyncSessionLocal() as db:
         return list(
             await db.scalars(
@@ -28,6 +30,7 @@ async def _locations(city_id: int) -> list[StoreLocation]:
 
 
 async def _catalog_location(product_id: int) -> int | None:
+    """Возвращает место каталога товара."""
     async with AsyncSessionLocal() as db:
         return await db.scalar(
             select(Product.catalog_location_id).where(Product.id == product_id)
@@ -35,7 +38,9 @@ async def _catalog_location(product_id: int) -> int | None:
 
 
 def _save_offers(client, product_id: int, values: dict[int, dict]) -> None:
+    """Сохраняет тестовые предложения для местоположений."""
     async def save():
+        """Сохраняет тестовые предложения в базе данных."""
         async with AsyncSessionLocal() as db:
             for location_id, fields in values.items():
                 offer = await db.scalar(
@@ -57,6 +62,7 @@ def _save_offers(client, product_id: int, values: dict[int, dict]) -> None:
 def test_selected_offers_are_separate_and_drive_product_summary(
     client, catalog, monkeypatch
 ):
+    """Проверяет раздельное хранение выбранных предложений и сводку товара."""
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     locations = client.portal.call(_locations, 1)
     catalog_location = client.portal.call(_catalog_location, catalog["chocolate"])
@@ -125,7 +131,9 @@ def test_selected_offers_are_separate_and_drive_product_summary(
 
 
 def test_selected_offer_ids_cannot_cross_cities_or_stores(client, catalog):
+    """Проверяет запрет выбора предложений из другого города или магазина."""
     async def create_invalid_locations():
+        """Создаёт местоположения для проверки недопустимого выбора."""
         async with AsyncSessionLocal() as db:
             store_id = await db.scalar(select(Store.id).where(Store.is_active))
             other_city = StoreLocation(
@@ -167,6 +175,7 @@ def test_selected_offer_ids_cannot_cross_cities_or_stores(client, catalog):
             assert response.status_code == 422
     finally:
         async def remove_location():
+            """Удаляет последнее тестовое местоположение."""
             async with AsyncSessionLocal() as db:
                 await db.execute(
                     delete(StoreLocation).where(
@@ -180,6 +189,7 @@ def test_selected_offer_ids_cannot_cross_cities_or_stores(client, catalog):
 
 
 def test_selected_refresh_uses_only_requested_locations(client, catalog, monkeypatch):
+    """Проверяет обновление только выбранных местоположений."""
     from app.catalog.adapters import magnit
 
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
@@ -199,6 +209,7 @@ def test_selected_refresh_uses_only_requested_locations(client, catalog, monkeyp
     )
 
     async def fetch_product(store_code, product_id, **_kwargs):
+        """Возвращает тестовый товар из адаптера."""
         return {
             "productId": product_id,
             "name": "Тёмный ШОКОЛАД 70%",

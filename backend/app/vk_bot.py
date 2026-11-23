@@ -24,6 +24,7 @@ class VkBotPolling(BotPolling):
 
     @property
     def ts_state_path(self) -> Path:
+        """Возвращает путь к файлу состояния бота."""
         database = Path(settings.DATABASE_NAME)
         folder = database.parent if database.is_absolute() else BACKEND_DIR / database.parent
         return folder / "vk-bot" / f"{self.group_id}.json"
@@ -39,6 +40,7 @@ def create_vk_bot() -> Bot:
 
     @bot.on.message(text=["Начать", "начать", "/start"])
     async def welcome(message: Message):
+        """Отправляет приветствие с кнопкой мини-приложения."""
         keyboard = Keyboard(one_time=False, inline=False)
         keyboard.add(
             VKApps(
@@ -51,6 +53,7 @@ def create_vk_bot() -> Bot:
 
     @bot.on.message(text=["/users", "/stats"])
     async def admin_report(message: Message):
+        """Отправляет отчёт о пользователях или статистике."""
         if not authorized_vk_message(message):
             return
         if message.text == "/users":

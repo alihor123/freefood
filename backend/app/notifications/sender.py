@@ -47,6 +47,7 @@ class TemporaryError(Exception):
     """Сбой, после которого стоит попробовать ещё раз."""
 
     def __init__(self, message: str, retry_after: int | None = None):
+        """Инициализирует объект и его параметры."""
         super().__init__(message)
         self.retry_after = retry_after
 
@@ -56,6 +57,7 @@ class PermanentError(Exception):
 
 
 def _percent_label(percent: Decimal | str) -> str:
+    """Преобразует процент в строку без лишних нулей."""
     return f"{Decimal(percent).normalize():f}"
 
 
@@ -133,6 +135,7 @@ async def send_message(
 
 
 def _vk_app_url(product_id: int | None, notification_id: int | None) -> str | None:
+    """Формирует ссылку для уведомления VK с резервным адресом Telegram."""
     base_url = getattr(settings, "VK_MINI_APP_URL", None) or settings.TELEGRAM_MINI_APP_URL
     if base_url is None:
         return None

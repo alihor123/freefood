@@ -45,6 +45,7 @@ def category_page_count(store_code: str, category_id: str) -> int | None:
 def _remember_category_page_count(
     store_code: str, category_id: str, page_count: int
 ) -> None:
+    """Сохраняет число страниц категории в ограниченном кэше."""
     key = (store_code, str(category_id))
     _category_page_counts[key] = page_count
     _category_page_counts.move_to_end(key)
@@ -56,6 +57,7 @@ class MagnitRateLimitError(RuntimeError):
     """Обход нужно отложить из-за ограничения частоты запросов."""
 
     def __init__(self, path: str, retry_after: str | None):
+        """Инициализирует объект и его параметры."""
         super().__init__(f"Магнит ограничил запросы на {path}")
         self.retry_after = retry_after
 

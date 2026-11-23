@@ -40,5 +40,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Откатывает изменения этой миграции."""
     with op.batch_alter_table("products") as batch:
         batch.drop_column("search_name")

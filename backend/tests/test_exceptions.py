@@ -6,19 +6,23 @@ from app.exceptions import register_exception_handlers
 
 
 def _exception_app() -> FastAPI:
+    """Создаёт приложение с обработчиками ошибок."""
     app = FastAPI()
     register_exception_handlers(app)
 
     @app.get("/jwt-error")
     async def jwt_error():
+        """Создаёт ошибку декодирования JWT для тестового запроса."""
         raise JWTDecodeError("private-jwt-detail")
 
     @app.get("/token-error")
     async def token_error():
+        """Создаёт ошибку токена для тестового запроса."""
         raise TokenError("private-token-detail")
 
     @app.get("/http-error")
     async def http_error():
+        """Создаёт HTTP-ошибку для тестового запроса."""
         raise HTTPException(
             status_code=418,
             detail={"message": "teapot"},
@@ -27,16 +31,19 @@ def _exception_app() -> FastAPI:
 
     @app.get("/validation")
     async def validation(count: int):
+        """Создаёт ошибку валидации для тестового запроса."""
         return {"count": count}
 
     @app.get("/internal-error")
     async def internal_error():
+        """Создаёт внутреннюю ошибку для тестового запроса."""
         raise RuntimeError("private-database-detail")
 
     return app
 
 
 def test_authx_jwt_and_token_errors_return_401_with_bearer_challenge():
+    """Проверяет сценарий: authx jwt and token errors return 401 with bearer challenge."""
     with TestClient(_exception_app(), raise_server_exceptions=False) as client:
         for path, private_detail in (
             ("/jwt-error", "private-jwt-detail"),
@@ -51,6 +58,7 @@ def test_authx_jwt_and_token_errors_return_401_with_bearer_challenge():
 
 
 def test_http_exception_and_validation_response_keep_fastapi_shape():
+    """Проверяет сценарий: http exception and validation response keep fastapi shape."""
     with TestClient(_exception_app(), raise_server_exceptions=False) as client:
         http_response = client.get("/http-error")
         validation_response = client.get("/validation")
@@ -64,6 +72,7 @@ def test_http_exception_and_validation_response_keep_fastapi_shape():
 
 
 def test_unexpected_error_hides_response_detail_and_logs_traceback(caplog):
+    """Проверяет сценарий: unexpected error hides response detail and logs traceback."""
     with TestClient(_exception_app(), raise_server_exceptions=False) as client:
         response = client.get("/internal-error")
 

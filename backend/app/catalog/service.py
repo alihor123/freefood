@@ -50,6 +50,7 @@ def rubles_to_kopecks(rubles: Decimal, *, round_up: bool) -> int:
 
 
 def product_summary(product: Product) -> ProductSummary:
+    """Преобразует товар в краткое представление каталога."""
     return ProductSummary(
         id=product.id,
         store_id=product.store_id,
@@ -65,6 +66,7 @@ def product_summary(product: Product) -> ProductSummary:
 
 
 async def list_stores(city_id: int, db: AsyncSession) -> StoreListResponse:
+    """Возвращает активные магазины выбранного города."""
     query = (
         select(Store)
         .join(StoreLocation)
@@ -220,6 +222,7 @@ def _location_observations(
 
 
 def _offer_order(offers):
+    """Формирует порядок предложений по наличию и цене."""
     return (
         case(
             (offers.in_stock.is_(True) & (offers.current_price_kopecks > 0), 0),
@@ -239,6 +242,7 @@ def _catalog_summary(
     price_status: str,
     has_fresh_stock: bool = False,
 ) -> CatalogProductSummary:
+    """Формирует краткое представление товара и предложения."""
     has_price = offer is not None
     return CatalogProductSummary(
         id=product.id,
@@ -576,6 +580,7 @@ async def list_products(
 
 
 async def _city_has_expanded_catalog(city_id: int, db: AsyncSession) -> bool:
+    """Проверяет, включён ли расширенный каталог для города."""
     from app.cities.models import City
 
     city_code = await db.scalar(select(City.code).where(City.id == city_id))

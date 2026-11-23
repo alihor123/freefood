@@ -30,6 +30,7 @@ async def _moscow_location(store_id):
 
 
 def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, login):
+    """Проверяет сохранение правил и каталог нового города после смены города."""
     headers = login()
     moscow_location = client.portal.call(_moscow_location, catalog["store"])
     response = client.post(
@@ -41,6 +42,7 @@ def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, logi
     rule_id = response.json()["id"]
 
     async def create_offer():
+        """Добавляет предложение для магазина в Москве."""
         async with AsyncSessionLocal() as db:
             db.add(
                 ProductOffer(
@@ -83,6 +85,7 @@ def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, logi
     )
 
     async def old_city_notification():
+        """Находит уведомление, созданное для правила прежнего города."""
         async with AsyncSessionLocal() as db:
             return await db.scalar(
                 select(Notification.id).where(Notification.rule_id == rule_id)
@@ -94,6 +97,7 @@ def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, logi
 def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
     client, catalog, login, monkeypatch
 ):
+    """Проверяет совместное использование первой загрузки каталога и выбор Москвы для новых пользователей."""
     headers = login()
     other_headers = login(987654321)
     client.portal.call(_moscow_location, catalog["store"])
@@ -102,6 +106,7 @@ def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
     calls = []
 
     async def load_catalog(*, city_id):
+        """Записывает город и приостанавливает имитацию загрузки каталога."""
         calls.append(city_id)
         await gate.wait()
         async with AsyncSessionLocal() as db:
@@ -121,6 +126,7 @@ def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
         assert result.json()["status"] == "loading"
 
     async def finish_job():
+        """Освобождает загрузку каталога и дожидается фоновых задач."""
         jobs = list(client.app.state.city_catalog_jobs.values())
         gate.set()
         await asyncio.gather(*jobs)
@@ -137,6 +143,7 @@ def test_first_catalog_load_is_shared_and_new_users_default_to_moscow(
 
 
 def test_city_status_and_selection_report_expanded_catalog(client, login, monkeypatch):
+    """Проверяет статус города и полный охват расширенного каталога."""
     headers = login()
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 

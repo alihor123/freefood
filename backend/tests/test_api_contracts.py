@@ -1,4 +1,5 @@
 def test_openapi_documents_bearer_auth_and_has_no_logout(client):
+    """Проверяет сценарий: openapi documents bearer auth and has no logout."""
     response = client.get("/openapi.json")
 
     assert response.status_code == 200
@@ -26,6 +27,7 @@ def test_tracking_requires_authentication(
     client,
     init_data_factory,
 ):
+    """Проверяет сценарий: tracking requires authentication."""
     client.cookies.clear()
     unauthenticated = client.get("/api/tracking")
     assert unauthenticated.status_code == 401

@@ -11,6 +11,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Применяет изменения этой миграции."""
     cities = op.create_table(
         "cities",
         sa.Column("id", sa.Integer(), primary_key=True),
@@ -130,6 +131,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Откатывает изменения этой миграции."""
     with op.batch_alter_table("product_offers") as batch:
         batch.drop_column("is_catalog")
         batch.drop_column("needs_tracking_check")

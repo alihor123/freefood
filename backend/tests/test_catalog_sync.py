@@ -15,6 +15,7 @@ DAIRY = {"id": 33, "name": "Молоко, масло, яйца"}
 
 
 def _raw(product_id: str, discount: int | None, category=SWEETS, **fields) -> dict:
+    """Формирует исходную карточку для имитации ответа сети."""
     return {
         "productId": product_id,
         "name": f"Товар {product_id}",
@@ -34,7 +35,9 @@ def _raw(product_id: str, discount: int | None, category=SWEETS, **fields) -> di
 
 @pytest.fixture(autouse=True)
 def catalog_city(monkeypatch):
+    """Подготавливает город для тестов синхронизации."""
     async def selected_cities():
+        """Подменяет список городов для обхода."""
         return {1}
 
     monkeypatch.setattr(sync, "_catalog_cities", selected_cities)
@@ -47,12 +50,15 @@ def run_sync(client, monkeypatch):
     active_locations = sync._active_locations
 
     async def first_location():
+        """Возвращает первый активный адрес города."""
         return (await active_locations())[:1]
 
     monkeypatch.setattr(sync, "_active_locations", first_location)
 
     def _run(*pages: list[dict], fail: bool = False, tracked: bool = False) -> None:
+        """Запускает синхронизацию каталога в тесте."""
         async def fake_request(**_):
+            """Имитирует запрос каталога внешнего сервиса."""
             for page in pages:
                 yield [dict(raw) for raw in page]
             if fail:
@@ -61,6 +67,7 @@ def run_sync(client, monkeypatch):
         monkeypatch.setattr(sync.magnit, "request", fake_request)
 
         async def fake_product(_store_code, external_id, **_):
+            """Имитирует запрос отдельного товара."""
             return next(
                 raw for page in pages for raw in page if raw["productId"] == external_id
             )
@@ -74,7 +81,9 @@ def run_sync(client, monkeypatch):
 
 
 def _query(client, statement):
+    """Выполняет запрос к тестовой базе приложения."""
     async def run():
+        """Запускает синхронизацию с заданными карточками."""
         async with AsyncSessionLocal() as db:
             return (await db.scalars(statement)).all()
 
@@ -82,10 +91,12 @@ def _query(client, statement):
 
 
 def _product(client, external_id: str) -> Product:
+    """Находит товар по внешнему идентификатору."""
     return _query(client, select(Product).where(Product.external_id == external_id))[0]
 
 
 def _offer(client, external_id: str) -> ProductOffer:
+    """Находит предложение товара по внешнему идентификатору."""
     return _query(
         client,
         select(ProductOffer).where(
@@ -95,6 +106,7 @@ def _offer(client, external_id: str) -> ProductOffer:
 
 
 def _notifications(client) -> list[tuple[int, str, Decimal]]:
+    """Возвращает созданные уведомления."""
     return [
         (item.user_id, item.product_name, item.discount_percent)
         for item in _query(client, select(Notification).order_by(Notification.id))
@@ -102,16 +114,19 @@ def _notifications(client) -> list[tuple[int, str, Decimal]]:
 
 
 def _user_id(client, headers) -> int:
+    """Читает идентификатор пользователя из авторизации."""
     return client.get("/api/auth/me", headers=headers).json()["id"]
 
 
 def _track(client, headers, **target) -> dict:
+    """Создаёт правило отслеживания товара или категории."""
     response = client.post("/api/tracking", json=target, headers=headers)
     assert response.status_code == 201
     return response.json()
 
 
 def test_first_import_creates_categories_and_products(client, run_sync):
+    """Проверяет создание категорий и товаров при первом импорте."""
     run_sync([_raw("1", 35), _raw("2", None, DAIRY, quantity=0)])
 
     categories = _query(client, select(Category).order_by(Category.external_id))
@@ -129,6 +144,7 @@ def test_first_import_creates_categories_and_products(client, run_sync):
 
 
 def test_discount_changes_follow_agreed_table(client, run_sync, login):
+    """Проверяет обработку изменений скидки по заданным условиям."""
     run_sync([_raw("1", 35)])
     headers = login()
     user_id = _user_id(client, headers)
@@ -151,6 +167,7 @@ def test_discount_changes_follow_agreed_table(client, run_sync, login):
 
 
 def test_product_and_category_rules_give_one_message_per_user(client, run_sync, login):
+    """Проверяет объединение уведомлений по правилам товара и категории."""
     run_sync([_raw("1", 10), _raw("2", 0)])
     first = login()
     second = login(987654321)
@@ -173,6 +190,7 @@ def test_product_and_category_rules_give_one_message_per_user(client, run_sync, 
 
 
 def test_new_product_in_tracked_category_notifies(client, run_sync, login):
+    """Проверяет уведомление о новом товаре отслеживаемой категории."""
     run_sync([_raw("1", 0)])
     headers = login()
     _track(
@@ -191,6 +209,7 @@ def test_new_product_in_tracked_category_notifies(client, run_sync, login):
 def test_tracked_product_reuses_valid_category_item(
     client, run_sync, login, monkeypatch, page_failed
 ):
+    """Проверяет использование товара из уже загруженной категории."""
     run_sync([_raw("1", 0), _raw("2", 0)])
     headers = login()
     first = _product(client, "1")
@@ -200,6 +219,7 @@ def test_tracked_product_reuses_valid_category_item(
         _track(client, headers, product_id=product.id, min_discount_percent=10)
 
     async def request(**_):
+        """Имитирует постраничный запрос каталога."""
         yield [_raw("1", 30), _raw("2", 20, price=-5)]
         if page_failed:
             raise RuntimeError("Следующая страница не загрузилась")
@@ -207,6 +227,7 @@ def test_tracked_product_reuses_valid_category_item(
     requested = []
 
     async def fetch_product(_store_code, external_id, **_):
+        """Имитирует запрос карточки товара."""
         requested.append(external_id)
         return _raw(external_id, 20)
 
@@ -219,6 +240,7 @@ def test_tracked_product_reuses_valid_category_item(
 
 
 def test_inactive_rules_and_low_discount_do_not_notify(client, run_sync, login):
+    """Проверяет отсутствие уведомлений для неактивных правил и малой скидки."""
     run_sync([_raw("1", 15)])
     headers = login()
     product_id = _product(client, "1").id
@@ -233,6 +255,7 @@ def test_inactive_rules_and_low_discount_do_not_notify(client, run_sync, login):
 
 
 def test_only_full_crawl_marks_missing_products_out_of_stock(client, run_sync):
+    """Проверяет отметку отсутствующих товаров только после полного обхода."""
     run_sync([_raw("1", 10), _raw("2", 20)])
 
     run_sync([_raw("1", 10)], fail=True)
@@ -247,6 +270,7 @@ def test_only_full_crawl_marks_missing_products_out_of_stock(client, run_sync):
 def test_partial_catalog_updates_valid_items_and_preserves_missing_offer(
     client, run_sync
 ):
+    """Проверяет частичное обновление без потери предложения при ошибке."""
     run_sync([_raw("1", 10), _raw("2", 20)])
     previous_check = _offer(client, "2").last_checked
     run_sync([_raw("1", 40), _raw("2", 10, price=-5)])
@@ -258,15 +282,18 @@ def test_partial_catalog_updates_valid_items_and_preserves_missing_offer(
 
 
 def test_valid_duplicate_repairs_invalid_card(client, run_sync):
+    """Проверяет замену некорректной карточки корректным дублем."""
     run_sync([_raw("1", 20, price=-5)], [_raw("1", 30)])
 
     assert _offer(client, "1").discount_percent == Decimal("30.00")
 
 
 def test_daily_crawl_uses_first_successful_location(client, monkeypatch):
+    """Проверяет переход к следующему адресу после ошибки обхода."""
     calls = []
 
     async def request(*, store_code, **_):
+        """Имитирует постраничный запрос каталога."""
         calls.append(store_code)
         if store_code == "860497":
             yield [_raw("1", 10)]
@@ -283,6 +310,7 @@ def test_daily_crawl_uses_first_successful_location(client, monkeypatch):
 
 
 def test_first_load_keeps_existing_catalog(client, run_sync):
+    """Проверяет сохранение каталога при предварительной загрузке."""
     run_sync([_raw("1", 10)])
     last_checked = _offer(client, "1").last_checked
 
@@ -294,15 +322,18 @@ def test_first_load_keeps_existing_catalog(client, run_sync):
 def test_preload_keeps_missing_offers_until_full_refresh_confirms_absence(
     client, monkeypatch
 ):
+    """Проверяет ожидание полного обхода перед удалением отсутствующих предложений."""
     location = _query(
         client, select(StoreLocation).where(StoreLocation.external_id == "860497")
     )[0]
     calls = []
 
     async def active_locations():
+        """Возвращает настроенные активные адреса."""
         return [location]
 
     async def request(**kwargs):
+        """Имитирует постраничный запрос каталога."""
         calls.append(kwargs.get("max_pages"))
         yield [_raw("1" if kwargs.get("max_pages") else "2", 30)]
 
@@ -328,10 +359,12 @@ def test_preload_keeps_missing_offers_until_full_refresh_confirms_absence(
 
 
 def test_rate_limit_stops_fallback_and_pauses_tracked_job(client, monkeypatch):
+    """Проверяет остановку при лимите запросов и паузу задачи."""
     calls = []
     monkeypatch.setattr(sync, "_paused_until", None)
 
     async def request(*, store_code, **_):
+        """Имитирует постраничный запрос каталога."""
         calls.append(store_code)
         yield [_raw("1", 10)]
         raise sync.magnit.MagnitRateLimitError("/test", "120")
@@ -348,6 +381,7 @@ def test_rate_limit_stops_fallback_and_pauses_tracked_job(client, monkeypatch):
 def test_tracked_product_is_requested_once_per_location_and_addresses_are_grouped(
     client, run_sync, login, monkeypatch
 ):
+    """Проверяет запрос товара по адресам и группировку уведомлений."""
     run_sync([_raw("1", 0)])
     product = _product(client, "1")
     for user in (login(), login(987654321)):
@@ -356,9 +390,11 @@ def test_tracked_product_is_requested_once_per_location_and_addresses_are_groupe
     calls = []
 
     async def active_locations():
+        """Возвращает настроенные активные адреса."""
         return locations
 
     async def lookup(store_code, external_id, **_):
+        """Имитирует поиск товара по адресу."""
         calls.append((store_code, external_id))
         return _raw(
             external_id,
@@ -386,6 +422,7 @@ def test_tracked_product_is_requested_once_per_location_and_addresses_are_groupe
 def test_unknown_category_size_uses_direct_product_request(
     client, run_sync, login, monkeypatch
 ):
+    """Проверяет прямой запрос при неизвестном размере категории."""
     run_sync([_raw("1", 0)])
     product = _product(client, "1")
     headers = login()
@@ -395,10 +432,12 @@ def test_unknown_category_size_uses_direct_product_request(
     product_requests = []
 
     async def request(**kwargs):
+        """Имитирует постраничный запрос каталога."""
         category_requests.append(kwargs.get("categories"))
         yield []
 
     async def fetch_product(store_code, external_id, **_):
+        """Имитирует запрос карточки товара."""
         product_requests.append((store_code, external_id))
         return _raw(external_id, 25, storeCode=store_code)
 
@@ -414,6 +453,7 @@ def test_unknown_category_size_uses_direct_product_request(
 def test_tracked_category_is_scanned_to_end_even_without_page_count(
     client, run_sync, login, monkeypatch
 ):
+    """Проверяет полный обход категории без числа страниц."""
     run_sync([_raw("1", 0), _raw("2", 0)])
     first = _product(client, "1")
     _track(client, login(), category_id=first.app_category_id, min_discount_percent=20)
@@ -422,11 +462,13 @@ def test_tracked_category_is_scanned_to_end_even_without_page_count(
     requested_pages = []
 
     async def request(**kwargs):
+        """Имитирует постраничный запрос каталога."""
         requested_pages.append(kwargs.get("categories"))
         yield [_raw("1", 25)]
         yield [_raw("2", 30)]
 
     async def fetch_product(_store_code, external_id, **_):
+        """Имитирует запрос карточки товара."""
         pytest.fail(f"category result should satisfy {external_id}")
 
     monkeypatch.setattr(sync.magnit, "request", request)
@@ -440,6 +482,7 @@ def test_tracked_category_is_scanned_to_end_even_without_page_count(
 def test_manual_observation_is_not_lost_before_scheduled_notification(
     client, run_sync, login, monkeypatch
 ):
+    """Проверяет обработку ручного наблюдения плановой задачей."""
     run_sync([_raw("1", 0)])
     product = _product(client, "1")
     headers = login()
@@ -447,6 +490,7 @@ def test_manual_observation_is_not_lost_before_scheduled_notification(
     location = _query(client, select(StoreLocation))[0]
 
     async def save_observation():
+        """Сохраняет ручное наблюдение предложения."""
         async with AsyncSessionLocal() as db:
             offer = await sync.save_manual_offer_observation(
                 db, location, sync.magnit.parse_product(_raw("1", 30))
@@ -460,6 +504,7 @@ def test_manual_observation_is_not_lost_before_scheduled_notification(
     requested = []
 
     async def fetch_product(store_code, external_id, **_):
+        """Имитирует запрос карточки товара."""
         requested.append(external_id)
         return _raw(external_id, 30, storeCode=store_code)
 
@@ -476,6 +521,7 @@ def test_manual_observation_is_not_lost_before_scheduled_notification(
 def test_catalog_scan_defers_notification_until_tracked_offer_check(
     client, run_sync, login, monkeypatch
 ):
+    """Проверяет отложенную отправку до проверки отслеживаемых предложений."""
     run_sync([_raw("1", 0)])
     product = _product(client, "1")
     headers = login()
@@ -484,6 +530,7 @@ def test_catalog_scan_defers_notification_until_tracked_offer_check(
     location = _query(client, select(StoreLocation))[0]
 
     async def read_catalog(_location, **_):
+        """Имитирует чтение каталога выбранного адреса."""
         item = sync.magnit.parse_product(
             _raw("1", 30, storeCode=location.external_id)
         )
@@ -503,6 +550,7 @@ def test_catalog_scan_defers_notification_until_tracked_offer_check(
 def test_individual_rules_share_cheaper_category_and_stop_early(
     client, run_sync, login, monkeypatch
 ):
+    """Проверяет общий обход категории и раннее завершение запросов."""
     goods = ["1", "2", "3", "4"]
     run_sync([_raw(code, 0) for code in goods])
     headers = login()
@@ -512,11 +560,13 @@ def test_individual_rules_share_cheaper_category_and_stop_early(
     monkeypatch.setattr(sync.magnit, "category_page_count", lambda *_: 2)
 
     async def request(**kwargs):
+        """Имитирует постраничный запрос каталога."""
         assert kwargs["categories"] == [str(SWEETS["id"])]
         yield [_raw(code, 30) for code in goods]
         pytest.fail("the remaining category pages should be skipped")
 
     async def fetch_product(*_args, **_kwargs):
+        """Имитирует запрос карточки товара."""
         pytest.fail("the category already returned all tracked products")
 
     monkeypatch.setattr(sync.magnit, "request", request)

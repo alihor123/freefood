@@ -30,6 +30,7 @@ auth_router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
 def _set_auth_cookies(tokens: AccessRefreshDTO, response: Response) -> None:
+    """Устанавливает токены доступа и обновления в cookies ответа."""
     security.set_access_cookies(
         tokens.access_token, response, max_age=settings.JWT_ACCESS_TTL_MINUTES * 60
     )

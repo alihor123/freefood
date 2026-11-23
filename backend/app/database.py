@@ -10,6 +10,7 @@ from app.config import settings
 
 
 def utc_now() -> datetime:
+    """Возвращает текущее время в часовом поясе UTC."""
     return datetime.now(timezone.utc)
 
 
@@ -20,6 +21,7 @@ class UTCDateTime(TypeDecorator):
     cache_ok = True
 
     def process_bind_param(self, value: datetime | None, _dialect) -> datetime | None:
+        """Нормализует дату перед сохранением в базе данных."""
         if value is None:
             return None
         if value.tzinfo is None:
@@ -27,6 +29,7 @@ class UTCDateTime(TypeDecorator):
         return value.astimezone(timezone.utc)
 
     def process_result_value(self, value: datetime | None, _dialect) -> datetime | None:
+        """Нормализует дату, полученную из базы данных."""
         if value is None:
             return None
         if value.tzinfo is None:

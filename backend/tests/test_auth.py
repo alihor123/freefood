@@ -21,9 +21,11 @@ from app.tracking.models import TrackingRule
 
 
 def _login(client, init_data: str, device_id: str | None = None) -> dict:
+    """Выполняет вход через Telegram и завершает регистрацию при необходимости."""
     device_id = device_id or str(uuid4())
 
     async def default_favorites() -> list[int]:
+        """Возвращает активные магазины Москвы для регистрации по умолчанию."""
         async with AsyncSessionLocal() as db:
             return list(
                 (
@@ -58,6 +60,7 @@ def _login(client, init_data: str, device_id: str | None = None) -> dict:
 
 
 def _claims(token: str, token_type: str) -> tuple[int, str]:
+    """Извлекает идентификаторы пользователя и сессии из токена."""
     location = "headers" if token_type == "access" else "json"
     payload = security.verify_token(
         RequestToken(token=token, type=token_type, location=location)
@@ -66,6 +69,7 @@ def _claims(token: str, token_type: str) -> tuple[int, str]:
 
 
 def _expiry(token: str, token_type: str) -> datetime:
+    """Возвращает срок действия токена заданного типа."""
     location = "headers" if token_type == "access" else "json"
     payload = security.verify_token(
         RequestToken(token=token, type=token_type, location=location)
@@ -74,6 +78,7 @@ def _expiry(token: str, token_type: str) -> datetime:
 
 
 def _tamper_signature(token: str) -> str:
+    """Изменяет подпись токена для проверки её валидации."""
     header, payload, signature = token.split(".")
     first = "A" if signature[0] != "A" else "B"
     return f"{header}.{payload}.{first}{signature[1:]}"
@@ -82,6 +87,7 @@ def _tamper_signature(token: str) -> str:
 def test_new_telegram_user_registers_before_a_session_is_created(
     client, init_data_factory
 ):
+    """Проверяет, что новый пользователь регистрируется до создания сессии."""
     init_data = init_data_factory(telegram_id=7654321)
     headers = {"X-Device-Id": str(uuid4())}
 
@@ -117,9 +123,11 @@ def test_new_telegram_user_registers_before_a_session_is_created(
 def test_existing_incomplete_user_keeps_tracking_when_registration_finishes(
     client, init_data_factory, catalog
 ):
+    """Проверяет, что правило отслеживания сохраняется после завершения регистрации."""
     telegram_id = 7654322
 
     async def add_legacy_user_and_rule():
+        """Создаёт незавершённого пользователя и его правило отслеживания."""
         async with AsyncSessionLocal() as db:
             user = User(
                 telegram_id=telegram_id,
@@ -153,6 +161,7 @@ def test_existing_incomplete_user_keeps_tracking_when_registration_finishes(
     assert completed.json()["user"]["onboarding_completed"] is True
 
     async def tracking_state():
+        """Возвращает идентификаторы правила и его владельца."""
         async with AsyncSessionLocal() as db:
             rule = await db.get(TrackingRule, rule_id)
             return rule.id, rule.user_id
@@ -161,6 +170,7 @@ def test_existing_incomplete_user_keeps_tracking_when_registration_finishes(
 
 
 async def _session_state(session_id: str):
+    """Читает токен, время завершения и статус сессии."""
     async with AsyncSessionLocal() as db:
         session = await db.get(AuthSession, session_id)
         if session is None:
@@ -173,6 +183,7 @@ async def _session_state(session_id: str):
 
 
 async def _invalidate_session(session_id: str, state: str) -> None:
+    """Удаляет или отзывает указанную сессию."""
     async with AsyncSessionLocal() as db:
         if state == "deleted":
             statement = delete(AuthSession).where(AuthSession.id == session_id)
@@ -190,6 +201,7 @@ async def _invalidate_session(session_id: str, state: str) -> None:
 
 
 async def _session_ids(user_id: int) -> list[str]:
+    """Возвращает отсортированные идентификаторы сессий пользователя."""
     async with AsyncSessionLocal() as db:
         result = await db.scalars(
             select(AuthSession.id).where(AuthSession.user_id == user_id)
@@ -198,11 +210,13 @@ async def _session_ids(user_id: int) -> list[str]:
 
 
 async def _count_users() -> int:
+    """Подсчитывает записи пользователей в базе данных."""
     async with AsyncSessionLocal() as db:
         return await db.scalar(select(func.count()).select_from(User))
 
 
 def test_telegram_profile_keeps_names_without_language_code(client, init_data_factory):
+    """Проверяет, что имя и фамилия Telegram-профиля сохраняются без кода языка."""
     tokens = _login(client, init_data_factory())
     response = client.get(
         "/api/auth/me",
@@ -220,11 +234,13 @@ def test_telegram_profile_keeps_names_without_language_code(client, init_data_fa
 
 
 def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatch):
+    """Проверяет эндпоинт аватара и обновление изображения при входе."""
     import app.auth.service as auth_service
 
     fetch_calls = []
 
     async def fetch_avatar(photo_url):
+        """Возвращает тестовое изображение и записывает адрес загрузки."""
         fetch_calls.append(photo_url)
         return b"\x89PNG\r\n\x1a\nimage", "image/png"
 
@@ -248,6 +264,7 @@ def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatc
     assert avatar.headers["x-content-type-options"] == "nosniff"
 
     async def fetch_missing(photo_url):
+        """Имитирует отсутствие изображения по адресу аватара."""
         return None
 
     monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch_missing)
@@ -260,12 +277,14 @@ def test_avatar_endpoint_and_login_refresh(client, init_data_factory, monkeypatc
 def test_telegram_avatar_retries_when_same_source_has_no_stored_image(
     client, init_data_factory, monkeypatch
 ):
+    """Проверяет повторную загрузку аватара, если изображение ещё не сохранено."""
     import app.auth.service as auth_service
 
     fetch_results = [None, (b"\x89PNG\r\n\x1a\nimage", "image/png")]
     fetch_calls = []
 
     async def fetch_avatar(photo_url):
+        """Возвращает тестовое изображение и записывает адрес загрузки."""
         fetch_calls.append(photo_url)
         return fetch_results.pop(0)
 
@@ -280,9 +299,11 @@ def test_telegram_avatar_retries_when_same_source_has_no_stored_image(
 
 
 def test_telegram_avatar_accepts_svg_after_trusted_redirect():
+    """Проверяет загрузку SVG после перенаправления на доверенный домен."""
     svg = b'<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>'
 
     def serve_avatar(request):
+        """Отдаёт изображение после разрешённого перенаправления Telegram."""
         if request.url.host == "t.me":
             return httpx.Response(
                 302, headers={"location": "https://cdn.telegram.org/avatar.svg"}
@@ -300,9 +321,11 @@ def test_telegram_avatar_accepts_svg_after_trusted_redirect():
 
 @pytest.mark.parametrize("cdn_host", ["cdn4.telesco.pe", "cdn4.cdn-telegram.org"])
 def test_telegram_avatar_accepts_redirect_to_telegram_photo_cdns(cdn_host):
+    """Проверяет перенаправление на CDN фотографий Telegram."""
     image = b"\x89PNG\r\n\x1a\nimage"
 
     def serve_avatar(request):
+        """Отдаёт изображение после разрешённого перенаправления Telegram."""
         if request.url.host == "t.me":
             return httpx.Response(
                 302, headers={"location": f"https://{cdn_host}/file/avatar.png"}
@@ -319,7 +342,9 @@ def test_telegram_avatar_accepts_redirect_to_telegram_photo_cdns(cdn_host):
 
 
 def test_telegram_avatar_rejects_redirect_to_another_origin():
+    """Проверяет отказ от перенаправления аватара на другой домен."""
     def redirect_avatar(request):
+        """Имитирует перенаправление аватара на внешний домен."""
         assert request.url.host == "t.me"
         return httpx.Response(
             302, headers={"location": "https://external.example/image.svg"}
@@ -332,6 +357,7 @@ def test_telegram_avatar_rejects_redirect_to_another_origin():
 
 
 def test_telegram_avatar_url_is_restricted():
+    """Проверяет разрешённые схемы и домены URL аватара."""
     assert _safe_telegram_photo_url("https://t.me/i/userpic/1.jpg")
     assert _safe_telegram_photo_url("https://cdn.telegram.org/avatar.jpg")
     assert _safe_telegram_photo_url("https://cdn4.telesco.pe/file/avatar.jpg")
@@ -343,6 +369,7 @@ def test_telegram_avatar_url_is_restricted():
 
 
 def test_user_can_update_telegram_notification_setting(client, init_data_factory):
+    """Проверяет изменение настройки уведомлений Telegram."""
     tokens = _login(client, init_data_factory())
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
 
@@ -360,6 +387,7 @@ def test_user_can_update_telegram_notification_setting(client, init_data_factory
 
 
 async def _count_sessions() -> int:
+    """Подсчитывает записи сессий в базе данных."""
     async with AsyncSessionLocal() as db:
         return await db.scalar(select(func.count()).select_from(AuthSession))
 
@@ -368,6 +396,7 @@ def test_login_rotation_rejects_old_refresh_and_keeps_one_session(
     client,
     init_data_factory,
 ):
+    """Проверяет замену refresh-токена без создания второй сессии."""
     init_data = init_data_factory(extra={"signature": "signed-extra-field"})
     first = _login(client, init_data)
     user_id = first["user"]["id"]
@@ -423,6 +452,7 @@ def test_login_rotation_rejects_old_refresh_and_keeps_one_session(
 
 @pytest.mark.parametrize("state", ["revoked", "expired", "deleted"])
 def test_inactive_session_rejects_access_and_refresh(client, init_data_factory, state):
+    """Проверяет отказ для access- и refresh-токенов неактивной сессии."""
     tokens = _login(client, init_data_factory())
     session_id = _claims(tokens["access_token"], "access")[1]
     client.portal.call(_invalidate_session, session_id, state)
@@ -441,6 +471,7 @@ def test_inactive_session_rejects_access_and_refresh(client, init_data_factory, 
 
 
 def test_different_devices_create_independent_sessions(client, init_data_factory):
+    """Проверяет создание независимых сессий на разных устройствах."""
     init_data = init_data_factory()
     first = _login(client, init_data)
     second = _login(client, init_data)
@@ -455,6 +486,7 @@ def test_different_devices_create_independent_sessions(client, init_data_factory
 
 
 def test_same_device_login_reuses_session_and_replaces_refresh(client, init_data_factory):
+    """Проверяет повторное использование сессии и замену refresh-токена на том же устройстве."""
     init_data = init_data_factory()
     device_id = str(uuid4())
     first = _login(client, init_data, device_id)
@@ -475,6 +507,7 @@ def test_same_device_login_reuses_session_and_replaces_refresh(client, init_data
 def test_login_creates_new_session_after_previous_one_ended(
     client, init_data_factory, state
 ):
+    """Проверяет создание сессии после завершения прежней."""
     init_data = init_data_factory()
     device_id = str(uuid4())
     first = _login(client, init_data, device_id)
@@ -499,6 +532,7 @@ def test_login_creates_new_session_after_previous_one_ended(
 
 
 def test_same_device_can_have_sessions_of_different_users(client, init_data_factory):
+    """Проверяет раздельные сессии пользователей на одном устройстве."""
     device_id = str(uuid4())
     first = _login(client, init_data_factory(), device_id)
     other = _login(client, init_data_factory(telegram_id=987654321), device_id)
@@ -514,6 +548,7 @@ def test_same_device_can_have_sessions_of_different_users(client, init_data_fact
 def test_concurrent_logins_on_same_device_keep_one_session(
     client, init_data_factory, existing
 ):
+    """Проверяет сохранение одной сессии при параллельном входе с устройства."""
     init_data = init_data_factory()
     device_id = str(uuid4())
     if existing:
@@ -555,6 +590,7 @@ def test_concurrent_first_logins_request_registration_without_creating_users(
     client,
     init_data_factory,
 ):
+    """Проверяет запрос регистрации при параллельном первом входе без создания пользователя."""
     init_data = init_data_factory()
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [
@@ -578,6 +614,7 @@ def test_new_login_removes_oldest_active_session_only_for_current_user(
     client,
     init_data_factory,
 ):
+    """Проверяет удаление старейшей сессии только у вошедшего пользователя."""
     init_data = init_data_factory()
     tokens = [_login(client, init_data) for _ in range(5)]
     other = _login(client, init_data_factory(telegram_id=987654321))
@@ -608,6 +645,7 @@ def test_expired_and_revoked_sessions_do_not_count_toward_limit(
     client,
     init_data_factory,
 ):
+    """Проверяет исключение истёкших и отозванных сессий из лимита."""
     init_data = init_data_factory()
     first = _login(client, init_data)
     user_id = first["user"]["id"]
@@ -623,6 +661,7 @@ def test_expired_and_revoked_sessions_do_not_count_toward_limit(
 
 
 def test_concurrent_logins_keep_active_session_limit(client, init_data_factory):
+    """Проверяет соблюдение лимита активных сессий при параллельном входе."""
     init_data = init_data_factory()
     first = [_login(client, init_data) for _ in range(4)]
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -646,6 +685,7 @@ def test_concurrent_logins_keep_active_session_limit(client, init_data_factory):
 
 
 def test_reusing_device_at_session_limit_keeps_other_sessions(client, init_data_factory):
+    """Проверяет повторный вход на устройстве при заполненном лимите сессий."""
     init_data = init_data_factory()
     devices = [str(uuid4()) for _ in range(5)]
     tokens = [_login(client, init_data, device) for device in devices]
@@ -659,6 +699,7 @@ def test_reusing_device_at_session_limit_keeps_other_sessions(client, init_data_
 
 @pytest.mark.parametrize("device_id", [None, "not-a-uuid"])
 def test_login_requires_valid_device_header(client, init_data_factory, device_id):
+    """Проверяет обязательный корректный заголовок устройства."""
     client.headers.pop("X-Device-Id", None)
     headers = {} if device_id is None else {"X-Device-Id": device_id}
     response = client.post(
@@ -674,6 +715,7 @@ def test_me_and_refresh_reject_missing_tampered_and_wrong_token_types(
     client,
     init_data_factory,
 ):
+    """Проверяет отказ для отсутствующего, изменённого или неверно типизированного токена."""
     tokens = _login(client, init_data_factory())
     client.cookies.clear()
     assert client.get("/api/auth/me").status_code == 401
@@ -706,6 +748,7 @@ def test_me_and_refresh_reject_signed_tokens_with_invalid_claims(
     client,
     init_data_factory,
 ):
+    """Проверяет отказ для подписанного токена с некорректными claims."""
     tokens = _login(client, init_data_factory())
     user_id, session_id = _claims(tokens["access_token"], "access")
     missing_session_access = security.create_access_token(uid=str(user_id), data={})
@@ -746,6 +789,7 @@ def test_me_and_refresh_reject_signed_tokens_with_invalid_claims(
 
 
 def test_expired_access_is_rejected_but_refresh_still_works(client, init_data_factory):
+    """Проверяет отказ для истёкшего access-токена при работающем refresh-токене."""
     tokens = _login(client, init_data_factory())
     user_id, session_id = _claims(tokens["access_token"], "access")
     expired_access = security.create_access_token(
@@ -769,6 +813,7 @@ def test_expired_access_is_rejected_but_refresh_still_works(client, init_data_fa
 
 
 def test_expired_refresh_does_not_change_session(client, init_data_factory):
+    """Проверяет неизменность сессии при истёкшем refresh-токене."""
     tokens = _login(client, init_data_factory())
     user_id, session_id = _claims(tokens["refresh_token"], "refresh")
     expired_refresh = security.create_refresh_token(
@@ -796,6 +841,7 @@ def test_telegram_login_rejects_invalid_init_data(
     init_data_factory,
     invalid_kind: str,
 ):
+    """Проверяет отказ при некорректных init data Telegram."""
     now = int(time.time())
     if invalid_kind == "bad_signature":
         init_data = init_data_factory()
@@ -822,6 +868,7 @@ def test_telegram_login_rejects_invalid_init_data(
 def test_telegram_login_accepts_signed_init_data_from_23_hours_ago(
     client, init_data_factory
 ):
+    """Проверяет приём подписанных init data возрастом 23 часа."""
     init_data = init_data_factory(auth_date=int(time.time()) - 23 * 60 * 60)
 
     response = client.post("/api/auth/telegram", json={"init_data": init_data})
@@ -835,6 +882,7 @@ def test_dev_mode_accepts_stale_data_but_keeps_other_init_data_checks(
     init_data_factory,
     monkeypatch,
 ):
+    """Проверяет проверки init data в dev-режиме при устаревшей метке времени."""
     monkeypatch.setattr(settings, "DEV_MODE", True)
 
     old_but_signed = client.post(
@@ -869,6 +917,7 @@ def test_dev_mode_accepts_stale_data_but_keeps_other_init_data_checks(
 
 
 def test_concurrent_refresh_has_one_winner(client, init_data_factory):
+    """Проверяет единственный успешный запрос при параллельном обновлении токена."""
     tokens = _login(client, init_data_factory())
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -894,6 +943,7 @@ def test_concurrent_refresh_has_one_winner(client, init_data_factory):
 
 
 async def _add_cleanup_rows(user_id: int, now: datetime) -> None:
+    """Добавляет тестовые сессии разных состояний для очистки."""
     async with AsyncSessionLocal() as db:
         db.add_all(
             [
@@ -931,6 +981,7 @@ def test_cleanup_removes_expired_and_revoked_sessions_without_retention(
     client,
     init_data_factory,
 ):
+    """Проверяет удаление истёкших и отозванных сессий без срока хранения."""
     tokens = _login(client, init_data_factory())
     user_id = tokens["user"]["id"]
     active_session_id = _claims(tokens["access_token"], "access")[1]
@@ -952,10 +1003,12 @@ def test_cleanup_removes_expired_and_revoked_sessions_without_retention(
 
 
 def test_test_login_is_disabled_by_default(client):
+    """Проверяет отключённый по умолчанию тестовый вход."""
     assert client.post("/api/auth/test-login").status_code == 404
 
 
 def test_test_login_uses_one_shared_test_user(client, monkeypatch):
+    """Проверяет использование общей учётной записи для тестового входа."""
     monkeypatch.setattr(settings, "TEST_LOGIN_ENABLED", True)
 
     first = client.post("/api/auth/test-login")

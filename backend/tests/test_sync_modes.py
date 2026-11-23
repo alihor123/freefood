@@ -11,6 +11,7 @@ SWEETS = {"id": 22, "name": "Шоколад и конфеты"}
 
 
 def _raw(product_id: str, discount: int, store_code: str) -> dict:
+    """Создаёт исходные данные товара Magnit."""
     return {
         "productId": product_id,
         "name": f"Товар {product_id}",
@@ -28,6 +29,7 @@ def _raw(product_id: str, discount: int, store_code: str) -> dict:
 
 
 async def _add_offer(location: StoreLocation, product_id: int) -> None:
+    """Добавляет предложение товара в базу данных."""
     async with AsyncSessionLocal() as db:
         offer = await db.scalar(
             select(ProductOffer).where(
@@ -48,6 +50,7 @@ async def _add_offer(location: StoreLocation, product_id: int) -> None:
 
 
 async def _offer(product_id: int, location_id: int) -> ProductOffer:
+    """Возвращает сохранённое предложение товара."""
     async with AsyncSessionLocal() as db:
         return await db.scalar(
             select(ProductOffer).where(
@@ -60,6 +63,7 @@ async def _offer(product_id: int, location_id: int) -> ProductOffer:
 def test_default_scan_continues_after_failure_then_stops_at_first_complete(
     client, catalog, monkeypatch
 ):
+    """Проверяет продолжение сканирования после ошибки и остановку после полного результата."""
     locations = [
         location
         for location in client.portal.call(sync._active_locations)
@@ -68,6 +72,7 @@ def test_default_scan_continues_after_failure_then_stops_at_first_complete(
     assert len(locations) >= 2
 
     async def get_missing_product():
+        """Ищет товар, отсутствующий в каталоге."""
         async with AsyncSessionLocal() as db:
             return await db.scalar(select(Product).where(Product.external_id == "p-2"))
 
@@ -81,6 +86,7 @@ def test_default_scan_continues_after_failure_then_stops_at_first_complete(
     monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "")
 
     async def read(location, **_):
+        """Читает предложения для местоположений в тестовом сценарии."""
         calls.append(location.id)
         if location.id == locations[0].id:
             raise RuntimeError("point unavailable")
@@ -101,6 +107,7 @@ def test_default_scan_continues_after_failure_then_stops_at_first_complete(
 
 
 def test_all_locations_scan_continues_after_first_complete(client, catalog, monkeypatch):
+    """Проверяет сканирование всех местоположений после первого полного результата."""
     locations = [
         location
         for location in client.portal.call(sync._active_locations)
@@ -111,6 +118,7 @@ def test_all_locations_scan_continues_after_first_complete(client, catalog, monk
     monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 
     async def read(location, **_):
+        """Читает предложения для местоположений в тестовом сценарии."""
         calls.append(location.id)
         discount = 20 if location.id == locations[0].id else 35
         item = sync.magnit.parse_product(_raw("p-1", discount, location.external_id))
@@ -121,6 +129,7 @@ def test_all_locations_scan_continues_after_first_complete(client, catalog, monk
 
     assert calls == [location.id for location in locations]
     async def discounts_by_location():
+        """Возвращает скидки товара по местоположениям."""
         async with AsyncSessionLocal() as db:
             product = await db.scalar(select(Product).where(Product.external_id == "p-1"))
             offers = await db.scalars(
@@ -139,6 +148,7 @@ def test_all_locations_scan_continues_after_first_complete(client, catalog, monk
 def test_partial_response_does_not_invalidate_and_catalog_preserves_pending_change(
     client, catalog, monkeypatch
 ):
+    """Проверяет сохранение данных при частичном ответе и ожидаемом изменении."""
     locations = [
         location
         for location in client.portal.call(sync._active_locations)
@@ -146,6 +156,7 @@ def test_partial_response_does_not_invalidate_and_catalog_preserves_pending_chan
     ][:2]
 
     async def mark_pending():
+        """Отмечает предложение как ожидающее обновления."""
         async with AsyncSessionLocal() as db:
             product = await db.scalar(select(Product).where(Product.external_id == "p-1"))
             offer = await db.scalar(
@@ -167,6 +178,7 @@ def test_partial_response_does_not_invalidate_and_catalog_preserves_pending_chan
     monkeypatch.setattr(sync.settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 
     async def read(location, **_):
+        """Читает предложения для местоположений в тестовом сценарии."""
         item = sync.magnit.parse_product(_raw("p-1", 30, location.external_id))
         return {item.external_id: item}, location.id == locations[1].id
 
@@ -186,6 +198,7 @@ def test_partial_response_does_not_invalidate_and_catalog_preserves_pending_chan
 
 
 async def _catalog_markers(location_ids: list[int]) -> dict[int, object]:
+    """Возвращает маркеры каталога для местоположений."""
     async with AsyncSessionLocal() as db:
         locations = await db.scalars(
             select(StoreLocation).where(StoreLocation.id.in_(location_ids))

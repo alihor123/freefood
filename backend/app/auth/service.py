@@ -46,6 +46,7 @@ AVATAR_SIGNATURES = {
 
 
 def _safe_telegram_photo_url(photo_url: str | None) -> bool:
+    """Проверяет, разрешён ли адрес фотографии Telegram."""
     if not photo_url:
         return False
     try:
@@ -75,6 +76,7 @@ def _safe_telegram_photo_url(photo_url: str | None) -> bool:
 
 
 def _safe_vk_photo_url(photo_url: str | None) -> bool:
+    """Проверяет, разрешён ли адрес фотографии VK."""
     if not photo_url:
         return False
     try:
@@ -616,6 +618,7 @@ def _build_response(
     refresh_token: str,
     access_expires_at: datetime,
 ) -> AccessRefreshDTO:
+    """Формирует ответ с токенами и данными пользователя."""
     expires_in = max(
         0,
         int(access_expires_at.timestamp()) - int(utc_now().timestamp()),

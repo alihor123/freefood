@@ -39,6 +39,7 @@ LOCATIONS = (
 
 
 def upgrade() -> None:
+    """Применяет изменения этой миграции."""
     op.create_table(
         "store_locations",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
@@ -135,6 +136,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Откатывает изменения этой миграции."""
     op.drop_index("ix_product_offers_location", table_name="product_offers")
     op.drop_table("product_offers")
     with op.batch_alter_table("notifications") as batch:

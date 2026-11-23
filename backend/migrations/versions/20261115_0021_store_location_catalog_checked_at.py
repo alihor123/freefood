@@ -11,6 +11,7 @@ depends_on = None
 
 
 def upgrade():
+    """Применяет изменения этой миграции."""
     op.add_column(
         "store_locations",
         sa.Column("catalog_checked_at", sa.DateTime(timezone=True), nullable=True),
@@ -18,4 +19,5 @@ def upgrade():
 
 
 def downgrade():
+    """Откатывает изменения этой миграции."""
     op.drop_column("store_locations", "catalog_checked_at")

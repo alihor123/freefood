@@ -10,10 +10,12 @@ from app.favorites.models import FavoriteLocation
 def test_selection_limit_uses_full_active_store_count(
     client, init_data_factory, catalog, monkeypatch
 ):
+    """Проверяет лимит выбора по полному числу активных магазинов."""
     monkeypatch.setattr(settings, "FAVORITE_LOCATIONS_LIMIT_PER_STORE", 9999)
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
 
     async def add_locations():
+        """Добавляет магазины и избранное для проверки границы лимита."""
         async with AsyncSessionLocal() as db:
             db.add_all(
                 StoreLocation(
@@ -65,9 +67,11 @@ def test_selection_limit_uses_full_active_store_count(
 def test_inactive_favorite_does_not_consume_selection_limit(
     client, init_data_factory, catalog, monkeypatch
 ):
+    """Проверяет, что неактивный избранный магазин не занимает лимит выбора."""
     monkeypatch.setattr(settings, "FAVORITE_LOCATIONS_LIMIT_PER_STORE", 1)
 
     async def add_locations_and_inactive_favorite(telegram_id: int):
+        """Добавляет магазины и избранное для проверки границы лимита."""
         async with AsyncSessionLocal() as db:
             active = StoreLocation(
                 store_id=catalog["store"],

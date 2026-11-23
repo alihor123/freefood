@@ -147,6 +147,7 @@ async def stats_report(html: bool = False) -> str:
     total_week = sum(active_week_counts.values())
     # В Telegram выделяются только слова заголовка, а эмодзи остаются обычным текстом.
     def title(text: str) -> str:
+        """Возвращает заголовок с HTML-разметкой, если она включена."""
         return f"<b>{text}</b>" if html else text
 
     message_text = (

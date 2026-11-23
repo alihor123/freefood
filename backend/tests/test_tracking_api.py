@@ -1,6 +1,7 @@
 def test_create_product_and_category_rules_with_target_details(
     client, catalog, login
 ):
+    """Проверяет создание товарного и категорийного правил с параметрами цели."""
     headers = login()
 
     product_rule = client.post(
@@ -46,6 +47,7 @@ def test_create_product_and_category_rules_with_target_details(
 def test_create_rejects_duplicates_missing_targets_and_zero_threshold(
     client, catalog, login
 ):
+    """Проверяет отказ для дубликатов, отсутствующих целей и нулевого порога."""
     headers = login()
     payload = {"product_id": catalog["milk"], "min_discount_percent": 10}
 
@@ -78,6 +80,7 @@ def test_create_rejects_duplicates_missing_targets_and_zero_threshold(
 
 
 def test_patch_and_delete_only_own_rules(client, catalog, login):
+    """Проверяет изменение и удаление только собственных правил."""
     owner = login()
     stranger = login(987654321)
     created = client.post(
@@ -112,6 +115,7 @@ def test_patch_and_delete_only_own_rules(client, catalog, login):
 
 
 def test_list_is_paginated_newest_first(client, catalog, login):
+    """Проверяет пагинация списка правил с новыми записями в начале."""
     headers = login()
     ids = [
         client.post(

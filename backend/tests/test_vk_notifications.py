@@ -8,6 +8,7 @@ from app.notifications import sender
 
 
 def test_vk_product_message_uses_open_app_hash(monkeypatch):
+    """Проверяет ссылка на товар через хэш открытия приложения в сообщении VK."""
     monkeypatch.setattr(sender.settings, "VK_APP_ID", 123, raising=False)
     monkeypatch.setattr(sender.settings, "VK_GROUP_ID", 456, raising=False)
     api = Mock()
@@ -41,6 +42,7 @@ def test_vk_product_message_uses_open_app_hash(monkeypatch):
 
 
 def test_vk_category_message_opens_notifications_without_notification_id(monkeypatch):
+    """Проверяет переход к уведомлениям категории без ID уведомления."""
     monkeypatch.setattr(sender.settings, "VK_APP_ID", 123, raising=False)
     monkeypatch.setattr(sender.settings, "VK_GROUP_ID", 456, raising=False)
     api = Mock()
@@ -55,6 +57,7 @@ def test_vk_category_message_opens_notifications_without_notification_id(monkeyp
 
 
 def test_telegram_send_message_remains_html(monkeypatch):
+    """Проверяет сохранение HTML-разметки в сообщении Telegram."""
     monkeypatch.setattr(sender.settings, "TELEGRAM_MINI_APP_URL", None)
     bot = Mock()
     bot.send_message = AsyncMock()
@@ -69,6 +72,7 @@ def test_telegram_send_message_remains_html(monkeypatch):
 
 @pytest.mark.parametrize("code", [5, 15, 900, 901])
 def test_vk_permission_errors_are_permanent(monkeypatch, code):
+    """Проверяет постоянную классификацию ошибок прав VK."""
     monkeypatch.setattr(sender.settings, "VK_APP_ID", 123, raising=False)
     monkeypatch.setattr(sender.settings, "VK_GROUP_ID", 456, raising=False)
     api = Mock()
@@ -81,6 +85,7 @@ def test_vk_permission_errors_are_permanent(monkeypatch, code):
 
 
 def test_vk_rate_limit_is_temporary(monkeypatch):
+    """Проверяет временную классификацию ошибки ограничения частоты VK."""
     monkeypatch.setattr(sender.settings, "VK_APP_ID", 123, raising=False)
     monkeypatch.setattr(sender.settings, "VK_GROUP_ID", 456, raising=False)
     error = RuntimeError("VK request failed")

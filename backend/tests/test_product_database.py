@@ -62,6 +62,7 @@ MODEL_CLASSES = (
 
 
 def _run_migration(monkeypatch, database_path, revision="head"):
+    """Запускает миграцию на указанной временной базе данных."""
     monkeypatch.setattr(settings, "DATABASE_NAME", str(database_path))
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     with patch("logging.config.fileConfig"):
@@ -69,10 +70,12 @@ def _run_migration(monkeypatch, database_path, revision="head"):
 
 
 def _normalize_sql(value):
+    """Нормализует пробелы в SQL-выражении."""
     return " ".join(value.split()) if value is not None else None
 
 
 def _metadata_foreign_keys(table):
+    """Возвращает внешние ключи таблицы из метаданных."""
     constraints = set()
     for constraint in table.foreign_key_constraints:
         elements = list(constraint.elements)
@@ -91,6 +94,7 @@ def _metadata_foreign_keys(table):
 def test_fresh_migration_creates_product_tables_and_only_magnit_seed(
     tmp_path, monkeypatch
 ):
+    """Проверяет создание таблиц товаров и начальных данных Magnit."""
     database_path = tmp_path / "fresh.db"
     _run_migration(monkeypatch, database_path)
 
@@ -118,6 +122,7 @@ def test_fresh_migration_creates_product_tables_and_only_magnit_seed(
 
 
 def test_product_migration_matches_sqlalchemy_table_metadata(tmp_path, monkeypatch):
+    """Проверяет соответствие миграции метаданным таблиц SQLAlchemy."""
     database_path = tmp_path / "metadata.db"
     _run_migration(monkeypatch, database_path)
     assert {model.__tablename__ for model in MODEL_CLASSES} == APP_TABLES
@@ -215,6 +220,7 @@ def test_product_migration_matches_sqlalchemy_table_metadata(tmp_path, monkeypat
 def test_product_migration_preserves_auth_rows_created_at_auth_only_revision(
     tmp_path, monkeypatch
 ):
+    """Проверяет сохранение данных авторизации при миграции товаров."""
     database_path = tmp_path / "existing-auth.db"
     session_id = str(uuid4())
     created_at = datetime(2026, 10, 25, tzinfo=timezone.utc).isoformat()
@@ -263,6 +269,7 @@ def test_product_migration_preserves_auth_rows_created_at_auth_only_revision(
 def test_database_constraints_protect_targets_scope_and_notification_history(
     tmp_path, monkeypatch
 ):
+    """Проверяет ограничения базы для целей, областей и истории уведомлений."""
     database_path = tmp_path / "constraints.db"
     _run_migration(monkeypatch, database_path)
     timestamp = "2026-10-25 00:00:00"
@@ -378,6 +385,7 @@ def test_database_constraints_protect_targets_scope_and_notification_history(
 def test_validation_migration_preserves_catalog_rules_and_notifications(
     tmp_path, monkeypatch
 ):
+    """Проверяет сохранение каталога, правил и уведомлений при миграции."""
     database_path = tmp_path / "validation-migration.db"
     _run_migration(monkeypatch, database_path, "20261025_0003")
     timestamp = "2026-10-25 00:00:00"
@@ -451,6 +459,7 @@ def test_validation_migration_preserves_catalog_rules_and_notifications(
 def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
     tmp_path, monkeypatch
 ):
+    """Проверяет сохранение данных при обновлении и откате миграции."""
     database_path = tmp_path / "simplification.db"
     _run_migration(monkeypatch, database_path, "20261025_0004")
     timestamp = "2026-10-24 12:34:56"
@@ -603,6 +612,7 @@ def test_simplification_preserves_remaining_data_on_upgrade_and_downgrade(
 
 
 def test_search_name_migration_fills_existing_products(tmp_path, monkeypatch):
+    """Проверяет заполнение поисковых названий существующих товаров."""
     database_path = tmp_path / "search_name.db"
     _run_migration(monkeypatch, database_path, "20261025_0005")
     with closing(sqlite3.connect(database_path)) as db, db:

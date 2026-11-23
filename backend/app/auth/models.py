@@ -57,6 +57,7 @@ class User(Base):
 
     @property
     def has_avatar(self) -> bool:
+        """Проверяет, сохранён ли тип содержимого аватара."""
         return self.avatar_content_type is not None
 
 

@@ -76,6 +76,7 @@ REQUEST_COOKIE_HEADERS: list[tuple[str, str | None]] = []
 
 @app.middleware("http")
 async def capture_auth_cookie_headers(request, call_next):
+    """Записывает cookies запросов к выбранным маршрутам."""
     if request.url.path in {
         "/api/auth/me",
         "/api/auth/refresh",
@@ -126,6 +127,7 @@ def build_init_data(
 
 
 async def _clear_database() -> None:
+    """Очищает таблицы тестовой базы данных."""
     async with AsyncSessionLocal() as db:
         await db.execute(delete(Notification))
         await db.execute(delete(TrackingRule))
@@ -173,6 +175,7 @@ def isolate_database(client: TestClient):
 
 @pytest.fixture
 def init_data_factory():
+    """Возвращает фабрику тестовых данных авторизации."""
     return build_init_data
 
 
@@ -181,7 +184,9 @@ def login(client: TestClient):
     """Входит пользователем Telegram и возвращает заголовок с его access."""
 
     def _login(telegram_id: int = 123456789) -> dict[str, str]:
+        """Выполняет вход тестового пользователя и возвращает cookies."""
         async def default_favorites() -> list[int]:
+            """Возвращает идентификаторы избранных точек по умолчанию."""
             async with AsyncSessionLocal() as db:
                 return list(
                     (
@@ -220,6 +225,7 @@ def login(client: TestClient):
 
 
 async def _create_catalog() -> dict[str, int]:
+    """Создаёт и возвращает тестовые данные каталога."""
     async with AsyncSessionLocal() as db:
         store_id = await db.scalar(
             select(catalog_models_module.Store.id).where(
@@ -332,5 +338,6 @@ def catalog(client: TestClient) -> dict[str, int]:
 
 @pytest.fixture
 def request_cookie_headers():
+    """Очищает и возвращает список заголовков cookies."""
     REQUEST_COOKIE_HEADERS.clear()
     return REQUEST_COOKIE_HEADERS

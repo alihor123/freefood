@@ -11,6 +11,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Применяет изменения этой миграции."""
     op.add_column(
         "users",
         sa.Column(
@@ -41,6 +42,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Откатывает изменения этой миграции."""
     op.drop_index("ix_favorite_locations_location_id", table_name="favorite_locations")
     op.drop_index("ix_favorite_locations_user_id", table_name="favorite_locations")
     op.drop_table("favorite_locations")

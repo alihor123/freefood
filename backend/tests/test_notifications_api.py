@@ -9,11 +9,13 @@ from app.notifications.models import Notification
 
 
 def test_history_returns_only_sent_notifications_of_current_user(client, login):
+    """Проверяет выдачу только отправленных уведомлений текущего пользователя."""
     assert client.get("/api/notifications").status_code == 401
     owner = login(123456789)
     login(987654321)
 
     async def add_notifications():
+        """Создаёт отправленные и ожидающие уведомления для двух пользователей."""
         async with AsyncSessionLocal() as db:
             users = dict((await db.execute(select(User.telegram_id, User.id))).all())
             for telegram_id, status, name in (
@@ -50,10 +52,12 @@ def test_history_returns_only_sent_notifications_of_current_user(client, login):
 
 
 def test_read_notification_is_owner_scoped_and_idempotent(client, login):
+    """Проверяет доступ владельца и повторное прочтение уведомления."""
     owner = login(123456789)
     login(987654321)
 
     async def add_notifications():
+        """Создаёт отправленное, чужое и ожидающее уведомления."""
         async with AsyncSessionLocal() as db:
             users = dict((await db.execute(select(User.telegram_id, User.id))).all())
             sent = Notification(
@@ -101,10 +105,12 @@ def test_read_notification_is_owner_scoped_and_idempotent(client, login):
 
 
 def test_history_cursor_pages_all_rows_with_stable_ties_and_owner_scope(client, login):
+    """Проверяет постраничную историю с устойчивой сортировкой и областью владельца."""
     owner = login(123456789)
     login(987654321)
 
     async def add_notifications():
+        """Создаёт 67 событий владельца, чужое и ожидающее уведомления."""
         async with AsyncSessionLocal() as db:
             users = dict((await db.execute(select(User.telegram_id, User.id))).all())
             created_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
@@ -167,12 +173,14 @@ def test_history_cursor_pages_all_rows_with_stable_ties_and_owner_scope(client, 
 
 
 def test_read_all_marks_unloaded_sent_history_of_current_user(client, login):
+    """Проверяет прочтение всей отправленной истории пользователя."""
     assert client.patch("/api/notifications/read-all").status_code == 401
     owner = login(123456789)
     other_user = login(987654321)
     created_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
 
     async def add_notifications():
+        """Создаёт прочитанные, непрочитанные, ожидающие и чужие записи."""
         async with AsyncSessionLocal() as db:
             users = dict((await db.execute(select(User.telegram_id, User.id))).all())
             rows = [
@@ -213,6 +221,7 @@ def test_read_all_marks_unloaded_sent_history_of_current_user(client, login):
     assert foreign.json()[0]["read_at"] is None
 
     async def pending_read_at():
+        """Возвращает время прочтения ожидающего уведомления."""
         async with AsyncSessionLocal() as db:
             return await db.scalar(
                 select(Notification.read_at).where(Notification.status == "pending")

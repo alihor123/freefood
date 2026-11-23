@@ -40,6 +40,7 @@ def source_retry_after() -> int:
 
 
 async def _active_locations() -> list[StoreLocation]:
+    """Возвращает активные точки магазинов для синхронизации."""
     async with AsyncSessionLocal() as db:
         return list(
             await db.scalars(
@@ -102,6 +103,7 @@ async def update_expanded_tracked_offers() -> None:
 
 
 def pause_source(error: magnit.MagnitRateLimitError) -> None:
+    """Приостанавливает источник до времени, заданного ошибкой ограничения."""
     global _paused_until
     now = utc_now()
     retry_after = error.retry_after or ""
@@ -520,6 +522,7 @@ async def _save_offers(
     defer_tracking: bool = False,
     update_category: bool = False,
 ) -> None:
+    """Сохраняет предложения товаров и связанные наблюдения."""
     if not items:
         return
     products = await _save_products(

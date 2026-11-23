@@ -11,6 +11,7 @@ depends_on = None
 
 
 def upgrade():
+    """Применяет изменения этой миграции."""
     op.add_column(
         "product_offers",
         sa.Column("quantity", sa.Numeric(12, 3), nullable=True),
@@ -18,4 +19,5 @@ def upgrade():
 
 
 def downgrade():
+    """Откатывает изменения этой миграции."""
     op.drop_column("product_offers", "quantity")

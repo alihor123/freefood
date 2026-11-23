@@ -12,12 +12,14 @@ from app.database import AsyncSessionLocal, utc_now
 
 @pytest.fixture(autouse=True)
 def authenticate_requests(client, login):
+    """Добавляет авторизацию к запросам теста и удаляет её после теста."""
     client.headers.update(login())
     yield
     client.headers.pop("Authorization", None)
 
 
 async def _locations_for_city(city_id: int) -> list[StoreLocation]:
+    """Возвращает активные адреса выбранного города."""
     async with AsyncSessionLocal() as db:
         return list(
             await db.scalars(
@@ -29,6 +31,7 @@ async def _locations_for_city(city_id: int) -> list[StoreLocation]:
 
 
 async def _locations_for_product(product_id: int) -> list[StoreLocation]:
+    """Возвращает активные адреса сети товара в городе."""
     async with AsyncSessionLocal() as db:
         store_id = await db.scalar(
             select(Product.store_id).where(Product.id == product_id)
@@ -47,6 +50,7 @@ async def _locations_for_product(product_id: int) -> list[StoreLocation]:
 
 
 async def _catalog_location_id(product_id: int) -> int | None:
+    """Читает адрес, закреплённый за товаром в каталоге."""
     from app.catalog.models import Product
 
     async with AsyncSessionLocal() as db:
@@ -56,7 +60,9 @@ async def _catalog_location_id(product_id: int) -> int | None:
 
 
 def _save_offers(client, product_id: int, offers: dict[int, dict]) -> None:
+    """Создаёт или обновляет предложения товара по адресам."""
     async def save():
+        """Сохраняет предложения товара в базе."""
         async with AsyncSessionLocal() as db:
             for location_id, values in offers.items():
                 offer = await db.scalar(
@@ -76,6 +82,7 @@ def _save_offers(client, product_id: int, offers: dict[int, dict]) -> None:
 
 
 def _set_favorites(client, locations: list[StoreLocation], selected_ids: set[int]) -> None:
+    """Выбирает избранные адреса пользователя."""
     for location in locations:
         response = client.put(
             f"/api/favorite-locations/{location.id}",
@@ -85,7 +92,9 @@ def _set_favorites(client, locations: list[StoreLocation], selected_ids: set[int
 
 
 def _create_other_network_location(client) -> tuple[int, int]:
+    """Создаёт адрес отдельной торговой сети."""
     async def create():
+        """Создаёт тестовую сеть и её адрес."""
         async with AsyncSessionLocal() as db:
             store = Store(code=f"test{uuid4().hex[:12]}", name="Тестовая сеть")
             db.add(store)
@@ -104,7 +113,9 @@ def _create_other_network_location(client) -> tuple[int, int]:
 
 
 def _delete_other_network_location(client, store_id: int, location_id: int) -> None:
+    """Удаляет созданные тестом адрес и сеть."""
     async def delete_rows():
+        """Удаляет тестовую локацию и связанную сеть."""
         async with AsyncSessionLocal() as db:
             location = await db.get(StoreLocation, location_id)
             if location is not None:
@@ -118,6 +129,7 @@ def _delete_other_network_location(client, store_id: int, location_id: int) -> N
 
 
 def test_stale_favorite_offer_has_no_display_price(client, catalog):
+    """Проверяет, что устаревшее предложение не показывается как цена."""
     locations = client.portal.call(_locations_for_city, 1)
     location = locations[1]
     _set_favorites(client, locations, {location.id})
@@ -149,6 +161,7 @@ def test_stale_favorite_offer_has_no_display_price(client, catalog):
 
 
 def test_catalog_and_detail_choose_lowest_fresh_favorite_offer(client, catalog):
+    """Проверяет выбор самой низкой свежей цены среди избранных адресов."""
     locations = client.portal.call(_locations_for_city, 1)
     favorites = {locations[1].id, locations[2].id}
     _set_favorites(client, locations, favorites)
@@ -195,6 +208,7 @@ def test_catalog_and_detail_choose_lowest_fresh_favorite_offer(client, catalog):
 def test_valid_explicit_addresses_override_favorites_for_catalog_and_detail(
     client, catalog, monkeypatch
 ):
+    """Проверяет приоритет явно выбранного адреса в расширенном городе."""
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     locations = client.portal.call(_locations_for_city, 1)
     favorite = locations[1]
@@ -236,6 +250,7 @@ def test_valid_explicit_addresses_override_favorites_for_catalog_and_detail(
 def test_explicit_addresses_are_ignored_when_city_is_not_expanded(
     client, catalog, monkeypatch
 ):
+    """Проверяет игнорирование адресного фильтра вне расширенного города."""
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "")
     locations = client.portal.call(_locations_for_city, 1)
     favorite = locations[1]
@@ -277,6 +292,7 @@ def test_explicit_addresses_are_ignored_when_city_is_not_expanded(
 def test_selected_address_for_another_network_falls_back_to_favorites(
     client, catalog, monkeypatch
 ):
+    """Проверяет возврат к избранным адресам при выборе чужой сети."""
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     locations = client.portal.call(_locations_for_city, 1)
     favorite = locations[1]
@@ -314,6 +330,7 @@ def test_selected_address_for_another_network_falls_back_to_favorites(
 
 
 def test_no_favorites_means_choose_stores(client, catalog):
+    """Проверяет статус выбора магазинов при пустом списке избранного."""
     locations = client.portal.call(_locations_for_city, 1)
     _set_favorites(client, locations, set())
 
@@ -334,6 +351,7 @@ def test_no_favorites_means_choose_stores(client, catalog):
 def test_price_status_requires_every_favorite_location_to_be_known_absent(
     client, catalog
 ):
+    """Проверяет, что отсутствие цены подтверждается для каждого избранного адреса."""
     locations = client.portal.call(_locations_for_city, 1)
     targets = locations[:2]
     _set_favorites(client, locations, {item.id for item in targets})
@@ -360,6 +378,7 @@ def test_price_status_requires_every_favorite_location_to_be_known_absent(
     assert unknown_summary["in_stock"] is None
 
     async def mark_other_target_checked():
+        """Отмечает второй избранный адрес проверенным без предложения."""
         async with AsyncSessionLocal() as db:
             location = await db.get(StoreLocation, targets[1].id)
             location.catalog_checked_at = now
@@ -380,6 +399,7 @@ def test_price_status_requires_every_favorite_location_to_be_known_absent(
 
 
 def test_catalog_chooses_cheapest_in_stock_offer_before_filters(client, catalog):
+    """Проверяет выбор минимальной цены до применения фильтров каталога."""
     locations = client.portal.call(_locations_for_city, 1)
     now = utc_now()
     _save_offers(
@@ -427,6 +447,7 @@ def test_catalog_chooses_cheapest_in_stock_offer_before_filters(client, catalog)
 
 
 def test_zero_and_missing_prices_do_not_create_product_price_summary(client, catalog):
+    """Проверяет, что нулевая и неизвестная цены не попадают в сводку товара."""
     locations = client.portal.call(_locations_for_product, catalog["chocolate"])
     _save_offers(
         client,
@@ -467,6 +488,7 @@ def test_zero_and_missing_prices_do_not_create_product_price_summary(client, cat
 
 
 def test_selected_out_of_stock_zero_price_has_no_summary(client, catalog, monkeypatch):
+    """Проверяет отсутствие сводной цены для выбранного адреса без товара."""
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     locations = client.portal.call(_locations_for_product, catalog["chocolate"])
     location = locations[0]
@@ -495,6 +517,7 @@ def test_selected_out_of_stock_zero_price_has_no_summary(client, catalog, monkey
 
 
 def test_location_endpoint_and_optional_location_filter(client, catalog, monkeypatch):
+    """Проверяет список адресов и фильтрацию по выбранному адресу."""
     locations = client.portal.call(_locations_for_city, 1)
     response = client.get("/api/locations")
     assert response.status_code == 200
@@ -536,6 +559,7 @@ def test_location_endpoint_and_optional_location_filter(client, catalog, monkeyp
 
 
 def test_catalog_routes_reject_city_outside_pilot(client, monkeypatch):
+    """Проверяет запрет каталога для города вне пилотного списка."""
     monkeypatch.setattr(settings, "CITY_PILOT_CODES", "not-enabled")
     response = client.get("/api/products")
     assert response.status_code == 403
@@ -545,6 +569,7 @@ def test_catalog_routes_reject_city_outside_pilot(client, monkeypatch):
 def test_catalog_filters_include_locations_only_for_expanded_city(
     client, catalog, monkeypatch
 ):
+    """Проверяет доступность адресных фильтров только в расширенном городе."""
     monkeypatch.setattr(settings, "EXPANDED_CITY_CODES", "khanty-mansiysk")
     response = client.get("/api/catalog/filters")
     assert response.status_code == 200

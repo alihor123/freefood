@@ -8,6 +8,7 @@ from app.auth.tokens import security
 
 
 def _login(client, init_data: str):
+    """Выполняет вход через Telegram и завершает регистрацию при необходимости."""
     response = client.post("/api/auth/telegram", json={"init_data": init_data})
     if response.status_code == 202:
         response = client.post(
@@ -19,6 +20,7 @@ def _login(client, init_data: str):
 
 
 def _cookie_morsels(response, name: str):
+    """Формирует запрос или ответ с cookie для проверки указанного сценария."""
     morsels = []
     for header in response.headers.get_list("set-cookie"):
         if header.partition("=")[0] == name:
@@ -30,6 +32,7 @@ def _cookie_morsels(response, name: str):
 
 
 def _cookie_has_flag(response, name: str, flag: str, path: str | None = None) -> bool:
+    """Формирует запрос или ответ с cookie для проверки указанного сценария."""
     return any(
         bool(cookie[flag]) and (path is None or cookie["path"] == path)
         for cookie in _cookie_morsels(response, name)
@@ -43,6 +46,7 @@ def _cookie_attribute_is(
     expected: str,
     path: str | None = None,
 ) -> bool:
+    """Формирует запрос или ответ с cookie для проверки указанного сценария."""
     return any(
         cookie[attribute].lower() == expected.lower()
         and (path is None or cookie["path"] == path)
@@ -51,6 +55,7 @@ def _cookie_attribute_is(
 
 
 def _response_cookie_matches(response, name: str, token: str) -> bool:
+    """Формирует запрос или ответ с cookie для проверки указанного сценария."""
     return any(
         hmac.compare_digest(cookie.value, token)
         for cookie in _cookie_morsels(response, name)
@@ -58,6 +63,7 @@ def _response_cookie_matches(response, name: str, token: str) -> bool:
 
 
 def _cookiejar_entries(client, name: str) -> list[tuple[str, str]]:
+    """Формирует запрос или ответ с cookie для проверки указанного сценария."""
     return sorted(
         (cookie.path, cookie.value)
         for cookie in client.cookies.jar
@@ -66,6 +72,7 @@ def _cookiejar_entries(client, name: str) -> list[tuple[str, str]]:
 
 
 def _assert_auth_cookiejar(client, tokens: dict) -> None:
+    """Формирует запрос или ответ с cookie для проверки указанного сценария."""
     assert _cookiejar_entries(client, "access_token_cookie") == [
         ("/api", tokens["access_token"])
     ]
@@ -77,6 +84,7 @@ def _assert_auth_cookiejar(client, tokens: dict) -> None:
 
 
 def _request_cookie_names(request_cookie_headers, path: str) -> set[str]:
+    """Формирует запрос или ответ с cookie для проверки указанного сценария."""
     headers = [
         header
         for request_path, header in request_cookie_headers
@@ -92,6 +100,7 @@ def test_login_returns_json_pair_and_sets_scoped_auth_cookies(
     client,
     init_data_factory,
 ):
+    """Проверяет пара токенов в JSON и cookie с ограниченными путями."""
     response = _login(client, init_data_factory())
     tokens = response.json()
     access_max_age = str(settings.JWT_ACCESS_TTL_MINUTES * 60)
@@ -135,6 +144,7 @@ def test_cookiejar_sends_refresh_only_to_refresh_route(
     init_data_factory,
     request_cookie_headers,
 ):
+    """Проверяет отправку refresh-cookie только на маршрут обновления."""
     login = _login(client, init_data_factory())
 
     me_response = client.get("/api/auth/me")
@@ -166,6 +176,7 @@ def test_refresh_replaces_auth_cookies_without_duplicates(
     client,
     init_data_factory,
 ):
+    """Проверяет замену авторизационных cookie без создания дубликатов."""
     login = _login(client, init_data_factory())
     tokens = login.json()
 
@@ -188,6 +199,7 @@ def test_configured_sources_prefer_json_then_cookies_then_headers(
     client,
     init_data_factory,
 ):
+    """Проверяет приоритет JSON, cookie и заголовков при поиске токена."""
     first_login = _login(client, init_data_factory())
     first_tokens = first_login.json()
     second_login = _login(
@@ -234,6 +246,7 @@ def test_refresh_cookie_works_when_access_is_in_authorization_header(
     client,
     init_data_factory,
 ):
+    """Проверяет обновление по cookie при access-токене в Authorization."""
     tokens = _login(client, init_data_factory()).json()
     response = client.post(
         "/api/auth/refresh",
@@ -247,6 +260,7 @@ def test_invalid_json_refresh_does_not_fall_back_to_valid_cookie(
     client,
     init_data_factory,
 ):
+    """Проверяет отказ для неверного JSON-токена без перехода к cookie."""
     tokens = _login(client, init_data_factory()).json()
     response = client.post("/api/auth/refresh", json={"refresh_token": "invalid"})
     assert response.status_code == 401
@@ -254,6 +268,7 @@ def test_invalid_json_refresh_does_not_fall_back_to_valid_cookie(
 
 
 def test_refresh_without_token_returns_401(client):
+    """Проверяет ответ 401 при запросе обновления без токена."""
     assert client.post("/api/auth/refresh").status_code == 401
 
 
@@ -268,6 +283,7 @@ def test_auth_cookie_secure_flag_follows_config(
     secure,
     same_site,
 ):
+    """Проверяет флаг Secure в соответствии с настройкой."""
     monkeypatch.setattr(security.config, "JWT_COOKIE_SECURE", secure)
     monkeypatch.setattr(security.config, "JWT_COOKIE_SAMESITE", same_site)
 

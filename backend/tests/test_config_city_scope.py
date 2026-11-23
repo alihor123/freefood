@@ -9,6 +9,7 @@ from app.database import AsyncSessionLocal, utc_now
 
 
 def test_city_pilot_codes_trim_deduplicate_and_skip_blanks():
+    """Проверяет очистку, дедупликацию и пропуск пустых кодов городов."""
     configured = Settings(
         JWT_SECRET_KEY="test-jwt-secret",
         CITY_PILOT_CODES=" moscow, , khanty-mansiysk,moscow ,, ",
@@ -21,9 +22,11 @@ def test_city_pilot_codes_trim_deduplicate_and_skip_blanks():
 def test_existing_user_disabled_city_is_excluded_from_catalog_scope(
     client, catalog, login, monkeypatch
 ):
+    """Проверяет исключение отключённого города из области обхода каталога."""
     headers = login()
 
     async def add_existing_user_city_data():
+        """Создаёт тестовые данные отключённого города для пользователя."""
         async with AsyncSessionLocal() as db:
             user = await db.scalar(select(User).where(User.external_id == 123456789))
             assert user is not None

@@ -57,6 +57,7 @@ def test_webhook_checks_signature_branch_and_repository(client, monkeypatch, tmp
     payload = {"ref": "refs/heads/main", "repository": {"full_name": "alihor123/freefood"}}
 
     def send_push():
+        """Формирует подписанный push-запрос для проверки вебхука."""
         body = json.dumps(payload).encode()
         signature = "sha256=" + hmac.new(b"test-secret", body, hashlib.sha256).hexdigest()
         return client.post(

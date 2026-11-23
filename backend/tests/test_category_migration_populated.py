@@ -11,6 +11,7 @@ from app.catalog.category_migration import remap_tracking_rules
 
 
 def test_mixed_category_rules_expand_and_duplicates_keep_highest_threshold():
+    """Проверяет перенос правил категорий и выбор большего порога при слиянии."""
     engine = sa.create_engine("sqlite://")
     metadata = sa.MetaData()
     rules = sa.Table(

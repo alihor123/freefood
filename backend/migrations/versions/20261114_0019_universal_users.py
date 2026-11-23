@@ -12,6 +12,7 @@ depends_on = None
 
 def upgrade():
     # SQLite 3.25+ renames columns in place and keeps child foreign keys intact.
+    """Применяет изменения этой миграции."""
     op.execute("ALTER TABLE users RENAME COLUMN telegram_id TO external_id")
     op.execute(
         "ALTER TABLE users RENAME COLUMN "
@@ -31,6 +32,7 @@ def upgrade():
 
 
 def downgrade():
+    """Откатывает изменения этой миграции."""
     connection = op.get_bind()
     vk_users = connection.execute(
         sa.text("SELECT count(*) FROM users WHERE platform != 'telegram'")

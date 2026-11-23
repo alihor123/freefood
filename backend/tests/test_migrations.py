@@ -13,6 +13,7 @@ from app.config import BACKEND_DIR, settings
 def test_device_migration_preserves_existing_data_and_matches_models(
     tmp_path, monkeypatch
 ):
+    """Проверяет сохранение данных миграцией устройств и соответствие ORM-моделям."""
     database_path = tmp_path / "existing.db"
     monkeypatch.setattr(settings, "DATABASE_NAME", str(database_path))
     config = Config(str(BACKEND_DIR / "alembic.ini"))
@@ -60,6 +61,7 @@ def test_device_migration_preserves_existing_data_and_matches_models(
 
 
 def test_catalog_checked_marker_migration_preserves_location_data(tmp_path, monkeypatch):
+    """Проверяет сохранение данных магазинов миграцией отметки каталога."""
     database_path = tmp_path / "catalog-marker.db"
     monkeypatch.setattr(settings, "DATABASE_NAME", str(database_path))
     config = Config(str(BACKEND_DIR / "alembic.ini"))

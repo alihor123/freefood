@@ -11,6 +11,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Применяет изменения этой миграции."""
     op.add_column("store_locations", sa.Column("city_name", sa.String(128)))
     op.add_column("store_locations", sa.Column("city_fias_id", sa.String(36)))
     op.add_column("store_locations", sa.Column("latitude", sa.Float()))
@@ -24,6 +25,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Откатывает изменения этой миграции."""
     with op.batch_alter_table("store_locations") as batch:
         batch.drop_column("longitude")
         batch.drop_column("latitude")

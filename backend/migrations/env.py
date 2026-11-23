@@ -65,6 +65,7 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
+    """Настраивает и выполняет миграции для соединения."""
     context.configure(
         connection=connection,
         target_metadata=target_metadata,

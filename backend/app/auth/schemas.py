@@ -68,11 +68,13 @@ class UserDTO(BaseModel):
     @computed_field
     @property
     def telegram_id(self) -> int | None:
+        """Возвращает внешний идентификатор аккаунта Telegram."""
         return self.external_id if self.platform == "telegram" else None
 
     @computed_field
     @property
     def telegram_notifications_enabled(self) -> bool | None:
+        """Возвращает настройку уведомлений аккаунта Telegram."""
         return self.notifications_enabled if self.platform == "telegram" else None
 
 
@@ -82,6 +84,7 @@ class UserSettingsUpdate(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def accept_legacy_name(cls, value):
+        """Переносит старое имя настройки в актуальное поле."""
         if isinstance(value, dict) and "notifications_enabled" not in value:
             value = {**value, "notifications_enabled": value.get("telegram_notifications_enabled")}
         return value

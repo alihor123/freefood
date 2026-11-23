@@ -11,6 +11,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Применяет изменения этой миграции."""
     op.add_column(
         "users",
         sa.Column(
@@ -23,4 +24,5 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Откатывает изменения этой миграции."""
     op.drop_column("users", "telegram_notifications_enabled")

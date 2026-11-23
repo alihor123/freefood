@@ -12,6 +12,7 @@ depends_on = None
 
 def upgrade() -> None:
     # Не показываем в приложении отменённые и окончательно недоставленные события.
+    """Применяет изменения этой миграции."""
     op.execute("DELETE FROM notifications WHERE status IN ('failed', 'cancelled')")
     # Незавершённую отправку возвращаем в очередь, сохраняя назначенное время повтора.
     op.execute("UPDATE notifications SET status = 'pending' WHERE status = 'sending'")
@@ -25,4 +26,5 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Возвращаем прежнюю схему. Удалённые события остаются в резервной копии БД.
+    """Откатывает изменения этой миграции."""
     op.add_column("notifications", sa.Column("claimed_at", sa.DateTime(), nullable=True))

@@ -12,6 +12,7 @@ from app.tracking.models import TrackingRule
 
 
 async def _favorite_state(telegram_id: int):
+    """Создаёт данные регистрации для проверки выбора магазинов."""
     async with AsyncSessionLocal() as db:
         user = await db.scalar(select(User).where(User.telegram_id == telegram_id))
         if user is None:
@@ -29,6 +30,7 @@ async def _favorite_state(telegram_id: int):
 def test_skip_registration_randomly_selects_at_most_the_limit_and_is_stable(
     client, init_data_factory, catalog
 ):
+    """Проверяет случайный стабильный выбор магазинов в пределах лимита при пропуске регистрации."""
     telegram_id = 918273645
     init_data = init_data_factory(telegram_id=telegram_id)
     response = client.post(
@@ -41,6 +43,7 @@ def test_skip_registration_randomly_selects_at_most_the_limit_and_is_stable(
     assert user_id == response.json()["user"]["id"]
 
     async def expected_random_count():
+        """Создаёт данные регистрации для проверки выбора магазинов."""
         async with AsyncSessionLocal() as db:
             counts = (
                 await db.execute(
@@ -69,6 +72,7 @@ def test_skip_registration_randomly_selects_at_most_the_limit_and_is_stable(
 def test_registration_stores_returns_no_default_selection(
     client, init_data_factory, catalog
 ):
+    """Проверяет сохранение выбранных магазинов без выбора по умолчанию."""
     response = client.post(
         "/api/registration/stores",
         json={
@@ -85,6 +89,7 @@ def test_registration_stores_returns_no_default_selection(
 def test_manual_registration_with_empty_selection_persists_zero_favorites(
     client, init_data_factory, catalog
 ):
+    """Проверяет пустой список избранного после ручной регистрации."""
     telegram_id = 918273652
     response = client.post(
         "/api/auth/register",
@@ -106,7 +111,9 @@ def test_manual_registration_with_empty_selection_persists_zero_favorites(
 def test_registration_rejects_location_from_another_city(
     client, init_data_factory, catalog
 ):
+    """Проверяет отказ при регистрации с магазином из другого города."""
     async def add_other_city_location():
+        """Создаёт данные регистрации для проверки выбора магазинов."""
         async with AsyncSessionLocal() as db:
             location = StoreLocation(
                 store_id=catalog["store"],
@@ -135,7 +142,9 @@ def test_registration_rejects_location_from_another_city(
 def test_registration_location_search_matches_cyrillic_address(
     client, init_data_factory, catalog
 ):
+    """Проверяет поиск магазина по кириллическому адресу при регистрации."""
     async def add_location():
+        """Создаёт данные регистрации для проверки выбора магазинов."""
         async with AsyncSessionLocal() as db:
             location = StoreLocation(
                 store_id=catalog["store"],
@@ -165,6 +174,7 @@ def test_registration_location_search_matches_cyrillic_address(
 def test_manual_refresh_with_no_favorites_does_not_call_the_store(
     client, init_data_factory, catalog, monkeypatch
 ):
+    """Проверяет отсутствие запроса к магазину при ручном обновлении без избранного."""
     from app.catalog import offer_refresh
 
     init_data = init_data_factory(telegram_id=918273648)
@@ -182,6 +192,7 @@ def test_manual_refresh_with_no_favorites_does_not_call_the_store(
     calls = []
 
     async def fetch_product(*args, **kwargs):
+        """Создаёт данные регистрации для проверки выбора магазинов."""
         calls.append((args, kwargs))
         raise AssertionError("Пустой список избранного не должен запускать запрос")
 
@@ -200,11 +211,13 @@ def test_manual_refresh_with_no_favorites_does_not_call_the_store(
 def test_favorite_toggle_enforces_limit_and_allows_repeated_removal(
     client, init_data_factory, catalog, monkeypatch
 ):
+    """Проверяет лимит добавления избранного и повторное удаление."""
     from app.config import settings
 
     monkeypatch.setattr(settings, "FAVORITE_LOCATIONS_LIMIT_PER_STORE", 1)
 
     async def add_locations():
+        """Создаёт данные регистрации для проверки выбора магазинов."""
         async with AsyncSessionLocal() as db:
             locations = [
                 StoreLocation(
@@ -260,7 +273,9 @@ def test_favorite_toggle_enforces_limit_and_allows_repeated_removal(
 def test_offer_notification_uses_each_users_own_favorite_locations(
     client, catalog
 ):
+    """Проверяет уведомление по магазинам, выбранным конкретным пользователем."""
     async def create_users_and_observation():
+        """Создаёт данные регистрации для проверки выбора магазинов."""
         async with AsyncSessionLocal() as db:
             first_location = await db.scalar(
                 select(StoreLocation).where(

@@ -14,6 +14,7 @@ depends_on = None
 
 
 def upgrade() -> None:
+    """Применяет изменения этой миграции."""
     db = op.get_bind()
     addresses = db.execute(
         sa.text(

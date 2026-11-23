@@ -24,6 +24,7 @@ from app.tracking.models import TrackingRule
 
 @pytest.fixture(autouse=True)
 def no_send_delay(monkeypatch):
+    """Отключает задержку отправки уведомлений."""
     monkeypatch.setattr(sender, "SEND_DELAY_SECONDS", 0)
 
 
@@ -32,6 +33,7 @@ def notification(client, catalog, login):
     """Правило на шоколад со скидкой 35% сразу создаёт событие."""
 
     async def add_offer():
+        """Добавляет тестовое предложение товара."""
         async with AsyncSessionLocal() as db:
             location_id = await db.scalar(
                 select(StoreLocation.id).where(StoreLocation.external_id == "860497")
@@ -57,6 +59,7 @@ def notification(client, catalog, login):
 
 
 def _fake_bot(handler):
+    """Создаёт тестового Telegram-бота с заданным обработчиком."""
     bot = Mock(spec=Bot)
     bot.send_message.side_effect = handler
     return bot
@@ -67,9 +70,11 @@ def run_sender(client):
     """Запускает отправку, Telegram отвечает заданным кодом или ошибкой сети."""
 
     def _run(error_type=None) -> list[dict]:
+        """Запускает отправитель и возвращает отправленные запросы."""
         requests = []
 
         def handler(**kwargs):
+            """Имитирует ответ Telegram на отправку сообщения."""
             kwargs.pop("request_timeout")
             method = SendMessage(**kwargs)
             requests.append(method.model_dump(exclude_none=True))
@@ -85,7 +90,9 @@ def run_sender(client):
 
 
 def _stored(client) -> Notification:
+    """Возвращает сохранённое уведомление."""
     async def run():
+        """Читает сохранённое уведомление из базы данных."""
         async with AsyncSessionLocal() as db:
             return (await db.scalars(select(Notification))).one()
 
@@ -93,7 +100,9 @@ def _stored(client) -> Notification:
 
 
 def _change(client, **values) -> None:
+    """Изменяет сохранённое уведомление."""
     async def run():
+        """Обновляет уведомление в базе данных."""
         async with AsyncSessionLocal() as db:
             await db.execute(update(Notification).values(**values))
             await db.commit()
@@ -102,6 +111,7 @@ def _change(client, **values) -> None:
 
 
 def test_pending_notification_is_sent(client, notification, run_sender):
+    """Проверяет отправку ожидающего уведомления."""
     requests = run_sender()
 
     assert len(requests) == 1
@@ -118,6 +128,7 @@ def test_pending_notification_is_sent(client, notification, run_sender):
 def test_disabled_telegram_notifications_still_appear_in_mini_app(
     client, notification, run_sender
 ):
+    """Проверяет доступность уведомления в приложении при отключённом Telegram."""
     response = client.patch(
         "/api/auth/me",
         json={"telegram_notifications_enabled": False},
@@ -135,6 +146,7 @@ def test_disabled_telegram_notifications_still_appear_in_mini_app(
 
 
 def test_blocked_bot_does_not_hide_notification_or_retry(client, notification, run_sender):
+    """Проверяет публикацию уведомления без повторной отправки заблокированному боту."""
     assert len(run_sender(TelegramForbiddenError)) == 1
 
     stored = _stored(client)
@@ -149,6 +161,7 @@ def test_blocked_bot_does_not_hide_notification_or_retry(client, notification, r
 def test_temporary_error_postpones_attempt(
     client, notification, run_sender, error_type, monkeypatch
 ):
+    """Проверяет перенос отправки после временной ошибки."""
     now = utc_now() + timedelta(minutes=7)
     monkeypatch.setattr(sender, "utc_now", lambda: now)
     assert len(run_sender(error_type)) == 1
@@ -171,6 +184,7 @@ def test_temporary_error_postpones_attempt(
 def test_rule_changes_do_not_discard_saved_notification(
     client, notification, run_sender, rule_change
 ):
+    """Проверяет сохранение уведомления после изменения правила."""
     url = f"/api/tracking/{notification['rule_id']}"
     if rule_change is None:
         client.delete(url, headers=notification["headers"])
@@ -182,9 +196,11 @@ def test_rule_changes_do_not_discard_saved_notification(
 
 
 def test_sender_uses_saved_snapshot_after_offer_changes(client, notification, run_sender):
+    """Проверяет отправку сохранённого снимка после изменения предложения."""
     before = _stored(client)
 
     async def change_offer():
+        """Изменяет тестовое предложение товара."""
         async with AsyncSessionLocal() as db:
             await db.execute(
                 update(ProductOffer).values(discount_percent=50, in_stock=False)
@@ -196,6 +212,7 @@ def test_sender_uses_saved_snapshot_after_offer_changes(client, notification, ru
     statements = []
 
     def record_query(conn, cursor, statement, parameters, context, executemany):
+        """Записывает SQL-запрос для проверки."""
         statements.append(statement)
 
     event.listen(engine.sync_engine, "before_cursor_execute", record_query)
@@ -217,7 +234,9 @@ def test_sender_uses_saved_snapshot_after_offer_changes(client, notification, ru
 def test_telegram_retry_after_can_extend_retry(
     client, notification, monkeypatch, retry_after
 ):
+    """Проверяет увеличение задержки повтора по ответу Telegram."""
     def handler(chat_id, text, **_kwargs):
+        """Обрабатывает тестовый HTTP-запрос."""
         method = SendMessage(chat_id=chat_id, text=text)
         raise TelegramRetryAfter(method, "too many requests", retry_after=retry_after)
 
@@ -232,6 +251,7 @@ def test_telegram_retry_after_can_extend_retry(
 def test_notification_older_than_day_is_published_without_retry(
     client, notification, run_sender
 ):
+    """Проверяет публикацию старого уведомления без повтора."""
     _change(client, created_at=utc_now() - timedelta(hours=25))
 
     assert run_sender() == []
@@ -241,6 +261,7 @@ def test_notification_older_than_day_is_published_without_retry(
 
 
 def test_message_escapes_product_name():
+    """Проверяет экранирование названия товара в сообщении."""
     item = Notification(
         product_name="Сыр <Российский> & Ко",
         discount_percent=Decimal("50.00"),
@@ -263,6 +284,7 @@ def category_notifications(client, catalog, login):
     ).json()
 
     async def add_events():
+        """Создаёт события уведомлений по категории."""
         async with AsyncSessionLocal() as db:
             location = await db.scalar(
                 select(StoreLocation).where(StoreLocation.external_id == "860497")
@@ -298,7 +320,9 @@ def category_notifications(client, catalog, login):
 
 
 def _statuses(client) -> list[str]:
+    """Возвращает статусы сохранённых уведомлений."""
     async def run():
+        """Выполняет асинхронную операцию с тестовой базой данных."""
         async with AsyncSessionLocal() as db:
             return (
                 await db.scalars(select(Notification.status).order_by(Notification.id))
@@ -310,6 +334,7 @@ def _statuses(client) -> list[str]:
 def test_category_events_are_sent_as_one_message(
     client, category_notifications, run_sender, monkeypatch
 ):
+    """Проверяет объединение событий категории в одно сообщение."""
     monkeypatch.setattr(sender, "BATCH_SIZE", 1)
     requests = run_sender()
 
@@ -325,6 +350,7 @@ def test_category_events_are_sent_as_one_message(
 def test_category_message_failure_applies_to_all_events(
     client, category_notifications, run_sender
 ):
+    """Проверяет применение ошибки отправки ко всем событиям категории."""
     run_sender(TelegramServerError)
 
     assert _statuses(client) == ["pending", "pending"]
@@ -333,7 +359,9 @@ def test_category_message_failure_applies_to_all_events(
 def test_single_category_match_uses_category_message(
     client, category_notifications, run_sender
 ):
+    """Проверяет формат сообщения для одного совпадения категории."""
     async def remove_last_event():
+        """Удаляет последнее событие уведомления."""
         async with AsyncSessionLocal() as db:
             notification = await db.scalar(select(Notification).order_by(Notification.id.desc()))
             await db.delete(notification)
@@ -347,10 +375,12 @@ def test_single_category_match_uses_category_message(
 
 
 def test_category_message_escapes_category_name():
+    """Проверяет экранирование названия категории."""
     assert "<b>Сладости &lt;&amp;&gt;</b>" in sender.format_category_message("Сладости <&>")
 
 
 def test_message_has_mini_app_button(client, notification, run_sender, monkeypatch):
+    """Проверяет наличие кнопки мини-приложения в сообщении."""
     monkeypatch.setattr(
         sender.settings, "TELEGRAM_MINI_APP_URL", "https://freefood.example/?source=bot#app"
     )

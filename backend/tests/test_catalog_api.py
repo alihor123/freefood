@@ -11,12 +11,14 @@ from app.database import AsyncSessionLocal, utc_now
 
 @pytest.fixture(autouse=True)
 def authenticate_catalog_requests(client, login):
+    """Авторизует запросы каталога на время теста."""
     client.headers.update(login())
     yield
     client.headers.pop("Authorization", None)
 
 
 def test_catalog_requires_authenticated_user(client, catalog, login):
+    """Проверяет требование авторизации для каталога."""
     client.headers.pop("Authorization", None)
     paths = [
         "/api/stores",
@@ -40,11 +42,13 @@ def test_catalog_requires_authenticated_user(client, catalog, login):
 
 
 def _names(response) -> list[str]:
+    """Возвращает имена элементов ответа каталога."""
     assert response.status_code == 200
     return [item["name"] for item in response.json()["items"]]
 
 
 def test_stores_and_categories_with_product_counts(client, catalog):
+    """Проверяет сети и категории с количеством товаров."""
     stores = client.get("/api/stores").json()
     assert stores["total"] == 1
     assert stores["items"][0]["name"] == "Магнит"
@@ -61,6 +65,7 @@ def test_stores_and_categories_with_product_counts(client, catalog):
 
 
 def test_search_ignores_case_and_yo_and_escapes_like_wildcards(client, catalog):
+    """Проверяет поиск без учёта регистра и экранирование шаблонов."""
     assert _names(client.get("/api/products", params={"search": "темный шоколад"})) == [
         "Тёмный ШОКОЛАД 70%"
     ]
@@ -77,6 +82,7 @@ def test_search_ignores_case_and_yo_and_escapes_like_wildcards(client, catalog):
 
 
 def test_filters_convert_rubles_to_kopecks(client, catalog):
+    """Проверяет преобразование ценовых фильтров в копейки."""
     by_price = client.get(
         "/api/products", params={"min_price": "89.5", "max_price": "130"}
     )
@@ -97,6 +103,7 @@ def test_filters_convert_rubles_to_kopecks(client, catalog):
 
 
 def test_filters_accept_multiple_store_ids(client, catalog):
+    """Проверяет фильтрацию по нескольким сетям."""
     params = [("store_ids", 999), ("store_ids", catalog["store"])]
     assert len(_names(client.get("/api/products", params=params))) == 4
     assert len(_names(client.get("/api/categories", params=params))) == 2
@@ -158,6 +165,7 @@ def test_global_product_without_city_offer_is_listed_openable_and_trackable(
     calls = []
 
     async def fetch_product(store_code, external_id, **_):
+        """Имитирует получение данных о товаре."""
         calls.append(store_code)
         return {
             "productId": external_id,
@@ -188,6 +196,7 @@ def test_global_product_without_city_offer_is_listed_openable_and_trackable(
 
 
 def test_global_product_does_not_leak_other_city_price(client, catalog):
+    """Проверяет изоляцию цен товаров между городами."""
     product_id = _create_product_with_city_offer(client, catalog)
     selected = client.post("/api/cities/select", json={"city_id": 2})
     assert selected.status_code == 200
@@ -210,9 +219,11 @@ def test_global_product_does_not_leak_other_city_price(client, catalog):
 def test_selected_address_without_offer_keeps_product_with_unknown_price(
     client, catalog, monkeypatch
 ):
+    """Проверяет товар без предложения на выбранном адресе."""
     from app.catalog import service
 
     async def expanded_catalog(*_args):
+        """Возвращает подготовленные страницы расширенного каталога."""
         return True
 
     monkeypatch.setattr(service, "_city_has_expanded_catalog", expanded_catalog)
@@ -248,6 +259,7 @@ def test_selected_address_without_offer_keeps_product_with_unknown_price(
 
 
 def test_price_filters_exclude_products_with_unknown_display_price(client, catalog):
+    """Проверяет исключение товаров с неизвестной отображаемой ценой."""
     locations = _locations_for_city(client, 1)
     _save_offers(
         client,
@@ -280,6 +292,7 @@ def test_price_filters_exclude_products_with_unknown_display_price(client, catal
 def test_price_sorting_keeps_unknowns_last_without_duplicates_across_pages(
     client, catalog, sort
 ):
+    """Проверяет сортировку неизвестных цен и пагинацию без дублей."""
     first = client.get(
         "/api/products", params={"sort": sort, "page": 1, "page_size": 2}
     ).json()
@@ -299,6 +312,7 @@ def test_price_sorting_keeps_unknowns_last_without_duplicates_across_pages(
 
 
 def test_category_counts_include_global_product_without_city_offer(client, catalog):
+    """Проверяет подсчёт общих товаров без предложения в городе."""
     product_id = _create_product_with_city_offer(client, catalog)
     listing = client.get(
         "/api/products", params={"category_ids": catalog["sweets"]}
@@ -313,6 +327,7 @@ def test_category_counts_include_global_product_without_city_offer(client, catal
 
 
 def test_sorting_keeps_unknown_values_last_and_paginates(client, catalog):
+    """Проверяет сортировку неизвестных значений и пагинацию."""
     assert _names(client.get("/api/products")) == [
         "Тёмный ШОКОЛАД 70%",
         "Молоко 3,2%",
@@ -336,6 +351,7 @@ def test_sorting_keeps_unknown_values_last_and_paginates(client, catalog):
 
 
 def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
+    """Проверяет цену в рублях и ответ 404 для отсутствующего товара."""
     response = client.get(f"/api/products/{catalog['chocolate']}")
     assert response.status_code == 200
     card = response.json()
@@ -365,6 +381,7 @@ def test_product_card_returns_rubles_and_404_for_missing(client, catalog):
 def test_detail_does_not_use_nonfavorite_offer_for_summary(
     client, catalog
 ):
+    """Проверяет, что сводка не использует предложение вне избранного."""
     card_before = client.get(
         f"/api/products/{catalog['chocolate']}"
     ).json()
@@ -385,7 +402,9 @@ def test_detail_does_not_use_nonfavorite_offer_for_summary(
 
 
 def _save_offers(client, product_id, offers):
+    """Сохраняет предложения товара по указанным адресам."""
     async def add_offers():
+        """Добавляет тестовые предложения в базу."""
         async with AsyncSessionLocal() as db:
             locations = {
                 location.external_id: location
@@ -413,7 +432,9 @@ def _save_offers(client, product_id, offers):
 
 
 def _create_product_with_city_offer(client, catalog):
+    """Создаёт товар с предложением в тестовом городе."""
     async def create():
+        """Создаёт товар и предложение для сценария теста."""
         async with AsyncSessionLocal() as db:
             location = await db.scalar(
                 select(StoreLocation).where(
@@ -455,6 +476,7 @@ def _create_product_with_city_offer(client, catalog):
 def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
     client, catalog
 ):
+    """Проверяет свежую лучшую цену и отдельное хранение устаревшей."""
     product_id = catalog["chocolate"]
     now = utc_now()
     _save_offers(
@@ -526,6 +548,7 @@ def test_product_detail_uses_best_fresh_offer_and_keeps_stale_fallback_separate(
 
 
 def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catalog):
+    """Проверяет замену предложения отсутствующим товаром по адресу."""
     locations = _locations_for_city(client, 1)
     location = next(item for item in locations if item.external_id == "860497")
     _set_favorite_locations(client, locations, {location.id})
@@ -548,6 +571,7 @@ def test_newer_out_of_stock_offer_replaces_catalog_at_same_address(client, catal
 
 
 def test_stale_snapshot_remains_summary_but_is_not_a_fresh_offer(client, catalog):
+    """Проверяет сохранение устаревшего снимка без статуса свежего предложения."""
     product_id = catalog["chocolate"]
     locations = _locations_for_city(client, 1)
     location = next(item for item in locations if item.external_id == "860497")
@@ -581,6 +605,7 @@ def test_stale_snapshot_remains_summary_but_is_not_a_fresh_offer(client, catalog
 def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
     client, catalog, monkeypatch
 ):
+    """Проверяет пропуск свежего отсутствующего товара и обновление старого."""
     from app.catalog.adapters import magnit
 
     locations = _locations_for_city(client, 1)
@@ -600,6 +625,7 @@ def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
     calls = []
 
     async def fetch_product(store_code, product_id, **_):
+        """Имитирует получение данных о товаре."""
         calls.append(store_code)
         return {
             "productId": product_id,
@@ -630,6 +656,7 @@ def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
     )
 
     async def refreshed_offer():
+        """Читает обновлённое предложение из базы."""
         async with AsyncSessionLocal() as db:
             return await db.scalar(
                 select(ProductOffer).where(
@@ -648,12 +675,14 @@ def test_manual_refresh_skips_fresh_out_of_stock_offer_and_refreshes_stale(
 def test_manual_refresh_skips_missing_offer_after_fresh_full_scan(
     client, catalog, monkeypatch
 ):
+    """Проверяет пропуск отсутствующего товара после полного обхода."""
     locations = _locations_for_city(client, 1)
     missing = _locations_for_product(client, catalog["chocolate"], locations)[-1]
     _set_catalog_checked_at(client, missing.id, utc_now())
     calls = []
 
     async def fetch_product(*_args, **_kwargs):
+        """Имитирует получение данных о товаре."""
         calls.append(True)
         raise AssertionError("A fresh full scan already checked this missing product")
 
@@ -680,12 +709,14 @@ def test_manual_refresh_skips_missing_offer_after_fresh_full_scan(
 def test_manual_refresh_does_not_trust_stale_full_scan_marker(
     client, catalog, monkeypatch
 ):
+    """Проверяет повторное обновление при старой отметке обхода."""
     locations = _locations_for_city(client, 1)
     stale = _locations_for_product(client, catalog["chocolate"], locations)[-1]
     _set_catalog_checked_at(client, stale.id, utc_now() - timedelta(days=2))
     calls = []
 
     async def fetch_product(store_code, product_id, **_kwargs):
+        """Имитирует получение данных о товаре."""
         calls.append(store_code)
         return {
             "productId": product_id,
@@ -716,7 +747,9 @@ def test_manual_refresh_does_not_trust_stale_full_scan_marker(
 
 
 def _locations_for_city(client, city_id):
+    """Возвращает активные адреса выбранного города."""
     async def query():
+        """Получает адреса товара из тестовой базы."""
         async with AsyncSessionLocal() as db:
             return list(
                 await db.scalars(
@@ -730,6 +763,7 @@ def _locations_for_city(client, city_id):
 
 
 def _set_favorite_locations(client, locations, selected_ids):
+    """Устанавливает избранные адреса пользователя."""
     for location in locations:
         response = client.put(
             f"/api/favorite-locations/{location.id}",
@@ -739,7 +773,9 @@ def _set_favorite_locations(client, locations, selected_ids):
 
 
 def _set_catalog_checked_at(client, location_id, checked_at):
+    """Обновляет время проверки каталога для адреса."""
     async def save():
+        """Сохраняет предложение товара в базе."""
         async with AsyncSessionLocal() as db:
             location = await db.get(StoreLocation, location_id)
             location.catalog_checked_at = checked_at
@@ -749,7 +785,9 @@ def _set_catalog_checked_at(client, location_id, checked_at):
 
 
 def _locations_for_product(client, product_id, locations):
+    """Возвращает адреса сети товара."""
     async def query():
+        """Получает адреса товара из тестовой базы."""
         async with AsyncSessionLocal() as db:
             store_id = await db.scalar(
                 select(Product.store_id).where(Product.id == product_id)
@@ -762,6 +800,7 @@ def _locations_for_product(client, product_id, locations):
 def test_manual_refresh_failure_preserves_offer_and_advances_cursor(
     client, catalog, monkeypatch
 ):
+    """Проверяет сохранение предложения и продвижение курсора после сбоя."""
     from app.catalog.adapters import magnit
 
     locations = _locations_for_city(client, 1)
@@ -781,6 +820,7 @@ def test_manual_refresh_failure_preserves_offer_and_advances_cursor(
     )
 
     async def fail_fetch(*_args, **_kwargs):
+        """Имитирует ошибку запроса товара."""
         raise RuntimeError("Магнит не ответил")
 
     monkeypatch.setattr(magnit, "fetch_product", fail_fetch)
@@ -795,6 +835,7 @@ def test_manual_refresh_failure_preserves_offer_and_advances_cursor(
     assert result["failed_locations"] == 1
 
     async def saved_offer():
+        """Читает сохранённое предложение после обновления."""
         async with AsyncSessionLocal() as db:
             return await db.scalar(
                 select(ProductOffer).where(

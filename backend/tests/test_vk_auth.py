@@ -15,11 +15,13 @@ from sqlalchemy import select
 
 @pytest.fixture(autouse=True)
 def vk_test_settings(monkeypatch):
+    """Задаёт тестовые ID приложения и секрет VK для каждого теста."""
     monkeypatch.setattr(settings, "VK_APP_ID", 123456)
     monkeypatch.setattr(settings, "VK_APP_SECRET", "test-vk-app-secret")
 
 
 def _signed_vk_data(user_id: int = 87654321) -> str:
+    """Формирует параметры запуска VK с корректной подписью пользователя."""
     params = {
         "vk_app_id": str(settings.VK_APP_ID),
         "vk_ts": str(int(time.time())),
@@ -32,6 +34,7 @@ def _signed_vk_data(user_id: int = 87654321) -> str:
 
 
 def test_vk_launch_signature_returns_verified_identity():
+    """Проверяет получение личности из корректно подписанных параметров запуска VK."""
     assert verify_vk_init_data(_signed_vk_data()) == {
         "external_id": 87654321,
         "username": None,
@@ -41,16 +44,19 @@ def test_vk_launch_signature_returns_verified_identity():
 
 
 def test_vk_launch_rejects_duplicate_parameters():
+    """Проверяет отказ при повторяющихся параметрах запуска VK."""
     data = _signed_vk_data()
     assert verify_vk_init_data(f"{data}&vk_ts=1") is None
 
 
 def test_vk_launch_rejects_tampering():
+    """Проверяет обнаружение изменения подписанных параметров запуска VK."""
     data = _signed_vk_data().replace("87654321", "87654322")
     assert verify_vk_init_data(data) is None
 
 
 def test_signature_matches_official_vk_example_vector():
+    """Проверяет корректность подписи на официальном примере VK."""
     check_string = (
         "vk_access_token_settings=&vk_app_id=6736218&vk_are_notifications_enabled=1"
         "&vk_is_app_user=1&vk_language=ru&vk_platform=android&vk_user_id=494075"
@@ -65,6 +71,7 @@ def test_signature_matches_official_vk_example_vector():
 def test_vk_registration_and_telegram_user_can_share_external_id(
     client, init_data_factory, monkeypatch
 ):
+    """Проверяет регистрацию VK-пользователя с внешним ID, совпадающим с ID Telegram-пользователя."""
     monkeypatch.setattr(settings, "VK_APP_ID", 123456)
     monkeypatch.setattr(settings, "VK_APP_SECRET", "test-vk-app-secret")
     vk_data = _signed_vk_data(user_id=700001)
@@ -105,6 +112,7 @@ def test_vk_registration_and_telegram_user_can_share_external_id(
     assert tg_user["id"] != vk_user["id"]
 
     async def load_platforms():
+        """Возвращает платформы учётных записей с одним внешним ID."""
         async with AsyncSessionLocal() as db:
             return list(
                 (await db.scalars(select(User.platform).where(User.external_id == 700001))).all()
@@ -116,6 +124,7 @@ def test_vk_registration_and_telegram_user_can_share_external_id(
 def test_vk_onboarding_can_load_city_store_and_locations_before_signup(
     client, catalog
 ):
+    """Проверяет загрузку города и магазинов VK-пользователем до регистрации."""
     launch_data = _signed_vk_data(user_id=700002)
     headers = {"X-Device-Id": "53c7a49f-8c60-4c47-a8e6-8e4ac238f73e"}
     pending = client.post(
@@ -152,6 +161,7 @@ def test_vk_onboarding_can_load_city_store_and_locations_before_signup(
 
 @pytest.mark.parametrize("offset", [-settings.VK_LAUNCH_PARAMS_TTL_SECONDS - 1, settings.VK_CLOCK_SKEW_SECONDS + 1])
 def test_vk_launch_rejects_expired_and_future_timestamps(offset, monkeypatch):
+    """Проверяет отказ для устаревшей метки времени и метки из будущего."""
     monkeypatch.setattr(settings, "VK_APP_ID", 123456)
     monkeypatch.setattr(settings, "VK_APP_SECRET", "test-vk-app-secret")
     params = {
@@ -166,6 +176,7 @@ def test_vk_launch_rejects_expired_and_future_timestamps(offset, monkeypatch):
 
 
 def test_vk_launch_rejects_empty_app_secret(monkeypatch):
+    """Проверяет отказ при пустом секрете приложения VK."""
     monkeypatch.setattr(settings, "VK_APP_ID", 123456)
     monkeypatch.setattr(settings, "VK_APP_SECRET", "")
     assert verify_vk_init_data(_signed_vk_data()) is None

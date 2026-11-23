@@ -37,6 +37,7 @@ async def unexpected_exception_handler(request: Request, exc: Exception) -> JSON
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    """Регистрирует обработчики ошибок приложения."""
     for exception in (JWTDecodeError, TokenError, NoAuthorizationError):
         app.add_exception_handler(exception, auth_exception_handler)
     app.add_exception_handler(Exception, unexpected_exception_handler)

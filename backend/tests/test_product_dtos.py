@@ -20,6 +20,7 @@ from app.tracking.schemas import TrackingCreate, TrackingFilters
     ],
 )
 def test_notification_dto_validates_values_before_saving(invalid_field):
+    """Проверяет валидацию полей DTO уведомления."""
     values = {
         "user_id": 1,
         "product_name": "Товар",
@@ -32,6 +33,7 @@ def test_notification_dto_validates_values_before_saving(invalid_field):
 
 
 def test_catalog_and_tracking_query_dtos_validate_filter_bounds():
+    """Проверяет границы фильтров каталога и отслеживания."""
     assert CategoryFilters(store_id=1).store_id == 1
     assert TrackingFilters(page=2, page_size=50).page_size == 50
     assert ProductFilters(min_price=Decimal("1"), max_price=Decimal("2")).max_price == 2
@@ -49,6 +51,7 @@ def test_catalog_and_tracking_query_dtos_validate_filter_bounds():
 
 
 def test_tracking_and_adapter_dtos_reject_invalid_targets_and_money():
+    """Проверяет отклонение недопустимых целей и денежных значений."""
     with pytest.raises(ValidationError, match="ровно одно поле"):
         TrackingCreate(min_discount_percent=20)
     with pytest.raises(ValidationError, match="ровно одно поле"):
@@ -69,6 +72,7 @@ def test_tracking_and_adapter_dtos_reject_invalid_targets_and_money():
 
 
 def test_get_contracts_use_query_parameters_and_reject_invalid_ranges(client, login):
+    """Проверяет GET-контракты и отклонение недопустимых диапазонов."""
     openapi = client.get("/openapi.json").json()
     for path in ("/api/stores", "/api/categories", "/api/products", "/api/tracking"):
         assert "requestBody" not in openapi["paths"][path]["get"]

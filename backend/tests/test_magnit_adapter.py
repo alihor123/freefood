@@ -9,6 +9,7 @@ from app.catalog.adapters import magnit
 
 
 def _category(category_id: int, name: str, children: list[dict] | None = None):
+    """Создаёт категорию каталога для тестовых ответов."""
     return {"id": category_id, "name": name, "children": children or []}
 
 
@@ -30,6 +31,7 @@ TREE = {
 
 
 def _item(product_id: str, **fields) -> dict:
+    """Создаёт товар Magnit с заданными полями."""
     return {
         "productId": product_id,
         "name": f"Товар {product_id}",
@@ -56,14 +58,18 @@ GOODS = {
 
 @pytest.fixture(autouse=True)
 def no_delays(monkeypatch):
+    """Отключает задержки между запросами в тестах."""
     async def instant(_seconds):
+        """Заменяет задержку асинхронной пустой операцией."""
         return None
 
     monkeypatch.setattr(magnit.asyncio, "sleep", instant)
 
 
 def _catalog_handler(calls: list):
+    """Создаёт обработчик запросов к тестовому каталогу."""
     def handler(request: httpx.Request) -> httpx.Response:
+        """Обрабатывает тестовый HTTP-запрос."""
         calls.append(request)
         assert request.headers["x-client-name"] == "magnit"
         if request.url.path.startswith("/webgate/v3/categories/store/860497"):
@@ -84,10 +90,12 @@ def _catalog_handler(calls: list):
 
 
 async def _collect(transport) -> list[list[dict]]:
+    """Собирает страницы каталога из асинхронного запроса."""
     return [page async for page in magnit.request("860497", transport=transport)]
 
 
 def test_request_skips_marketing_and_crawls_real_categories_first():
+    """Проверяет обход настоящих категорий без маркетинговых разделов."""
     calls = []
     pages = asyncio.run(_collect(httpx.MockTransport(_catalog_handler(calls))))
 
@@ -110,9 +118,11 @@ def test_request_skips_marketing_and_crawls_real_categories_first():
 
 
 def test_request_retries_temporary_errors_and_gives_up_after_three_attempts():
+    """Проверяет три попытки запроса при временных ошибках."""
     attempts = []
 
     def flaky(request: httpx.Request) -> httpx.Response:
+        """Имитирует временные ошибки перед успешным ответом."""
         attempts.append(request)
         if len(attempts) < 3:
             return httpx.Response(503)
@@ -122,6 +132,7 @@ def test_request_retries_temporary_errors_and_gives_up_after_three_attempts():
     assert sum(len(page) for page in pages) == 5
 
     def broken(_request: httpx.Request) -> httpx.Response:
+        """Имитирует ошибку подключения к каталогу."""
         raise httpx.ConnectError("нет сети")
 
     with pytest.raises(RuntimeError, match="Магнит не ответил"):
@@ -129,9 +140,11 @@ def test_request_retries_temporary_errors_and_gives_up_after_three_attempts():
 
 
 def test_client_errors_are_not_retried():
+    """Проверяет, что ошибки клиента не приводят к повторным запросам."""
     attempts = []
 
     def bad_request(request: httpx.Request) -> httpx.Response:
+        """Возвращает ошибку проверки клиентского запроса."""
         attempts.append(request)
         return httpx.Response(400, json={"code": "validation_error"})
 
@@ -141,9 +154,11 @@ def test_client_errors_are_not_retried():
 
 
 def test_request_accepts_store_and_category_selection():
+    """Проверяет выбор магазина и категорий при запросе каталога."""
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """Обрабатывает тестовый HTTP-запрос."""
         calls.append(request)
         if "/categories/store/123" in request.url.path:
             return httpx.Response(200, json=TREE)
@@ -155,19 +170,24 @@ def test_request_accepts_store_and_category_selection():
 
 
 def test_request_passes_optional_proxy_to_http_client(monkeypatch):
+    """Проверяет передачу прокси HTTP-клиенту."""
     proxies = []
 
     class FakeClient:
         def __init__(self, **kwargs):
+            """Сохраняет параметры тестового HTTP-клиента."""
             proxies.append(kwargs.get("proxy"))
 
         async def __aenter__(self):
+            """Возвращает тестовый HTTP-клиент для асинхронного контекста."""
             return self
 
         async def __aexit__(self, *_):
+            """Завершает асинхронный контекст тестового клиента."""
             return None
 
     async def call(_client, method, path, **_kwargs):
+        """Возвращает тестовые ответы для вызовов клиента."""
         if method == "GET":
             return TREE
         return {"items": [], "pagination": {"hasMore": False}}
@@ -180,6 +200,7 @@ def test_request_passes_optional_proxy_to_http_client(monkeypatch):
 
 
 async def _collect_selected(transport):
+    """Собирает каталог для выбранного магазина и категории."""
     return [
         page
         async for page in magnit.request(
@@ -189,6 +210,7 @@ async def _collect_selected(transport):
 
 
 async def _collect_with_proxy(transport, proxy):
+    """Собирает каталог с заданным прокси."""
     return [
         page
         async for page in magnit.request(
@@ -198,9 +220,11 @@ async def _collect_with_proxy(transport, proxy):
 
 
 def test_fetch_locations_uses_offset_for_next_page():
+    """Проверяет смещение при загрузке следующей страницы местоположений."""
     offsets = []
 
     def handler(request):
+        """Обрабатывает тестовый HTTP-запрос."""
         assert request.url.path == "/webgate/v1/stores-facade/search/detail"
         offset = json.loads(request.content)["pagination"]["offset"]
         offsets.append(offset)
@@ -229,9 +253,11 @@ def test_fetch_locations_uses_offset_for_next_page():
 
 
 def test_fetch_product_uses_documented_lookup_and_preserves_404():
+    """Проверяет поиск товара и сохранение ответа 404."""
     calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        """Обрабатывает тестовый HTTP-запрос."""
         calls.append(request)
         return httpx.Response(404)
 
@@ -242,7 +268,9 @@ def test_fetch_product_uses_documented_lookup_and_preserves_404():
 
 
 def test_rate_limit_exposes_retry_after():
+    """Проверяет передачу времени ожидания из ответа 429."""
     def limited(_request: httpx.Request) -> httpx.Response:
+        """Возвращает ответ с ограничением частоты запросов."""
         return httpx.Response(429, headers={"Retry-After": "15"})
 
     with pytest.raises(magnit.MagnitRateLimitError) as error:
@@ -251,6 +279,7 @@ def test_rate_limit_exposes_retry_after():
 
 
 def test_parse_detail_reads_numeric_categories_and_explicit_missing():
+    """Проверяет разбор числовых категорий и отсутствующего товара."""
     item = magnit.parse_product(
         {
             "id": "8000068049",
@@ -270,6 +299,7 @@ def test_parse_detail_reads_numeric_categories_and_explicit_missing():
 
 
 def test_parse_product_with_percent_discount():
+    """Проверяет разбор товара со скидкой в процентах."""
     raw = _item(
         "8000068049",
         name="Йогурт Epica 130г",
@@ -308,6 +338,7 @@ def test_parse_product_with_percent_discount():
 def test_parse_product_without_percent_counts_as_zero_discount(
     promotion, quantity, expected_in_stock
 ):
+    """Проверяет нулевую скидку при отсутствии процента в акции."""
     raw = _item(
         "1",
         promotion=promotion,

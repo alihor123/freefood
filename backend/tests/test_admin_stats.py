@@ -18,12 +18,14 @@ from app.vk_bot import vk_bot_lifespan
 
 class FakeMessage:
     def __init__(self, user_id: int, chat_type: str = "private"):
+        """Инициализирует объект и его параметры."""
         self.from_user = SimpleNamespace(id=user_id)
         self.chat = SimpleNamespace(type=chat_type)
         self.answers: list[str] = []
         self.answer_options: list[dict] = []
 
     async def answer(self, text: str, **kwargs):
+        """Сохраняет ответ тестового сообщения."""
         self.answers.append(text)
         self.answer_options.append(kwargs)
 
@@ -38,6 +40,7 @@ async def _add_account(
     created_at: datetime,
     last_login: datetime | None,
 ) -> None:
+    """Добавляет тестовый аккаунт с заданными данными."""
     async with AsyncSessionLocal() as db:
         user = User(
             platform=platform,
@@ -66,6 +69,7 @@ async def _add_account(
 
 @pytest.fixture
 def stats_accounts(client):
+    """Создаёт аккаунты и события для тестов статистики."""
     now = datetime.now(timezone.utc)
     created = now - timedelta(days=30)
     client.portal.call(
@@ -126,6 +130,7 @@ def stats_accounts(client):
 
 
 def test_users_lists_platform_sections_and_account_details(client, stats_accounts):
+    """Проверяет сценарий: users lists platform sections and account details."""
     message = FakeMessage(1745772441)
 
     client.portal.call(send_users, message)
@@ -143,6 +148,7 @@ def test_users_lists_platform_sections_and_account_details(client, stats_account
 
 
 def test_stats_counts_platform_and_activity_without_names(client, stats_accounts):
+    """Проверяет сценарий: stats counts platform and activity without names."""
     message = FakeMessage(1745772441)
 
     client.portal.call(send_stats, message)
@@ -162,6 +168,7 @@ def test_stats_counts_platform_and_activity_without_names(client, stats_accounts
 
 
 def test_vk_stats_report_is_plain_text(client, stats_accounts):
+    """Проверяет сценарий: vk stats report is plain text."""
     result = client.portal.call(stats_report)
 
     assert result.startswith("👥 Пользователей\n")
@@ -171,6 +178,7 @@ def test_vk_stats_report_is_plain_text(client, stats_accounts):
 
 @pytest.mark.parametrize("handler", [send_users, send_stats])
 def test_admin_commands_ignore_non_admin(client, handler):
+    """Проверяет сценарий: admin commands ignore non admin."""
     message = FakeMessage(123)
 
     client.portal.call(handler, message)
@@ -179,6 +187,7 @@ def test_admin_commands_ignore_non_admin(client, handler):
 
 
 def test_admin_ids_are_separate_comma_separated_lists(monkeypatch):
+    """Проверяет сценарий: admin ids are separate comma separated lists."""
     monkeypatch.setattr(settings, "TELEGRAM_ADMIN_IDS", "11, 22")
     monkeypatch.setattr(settings, "VK_ADMIN_IDS", "33")
 
@@ -190,6 +199,7 @@ def test_admin_ids_are_separate_comma_separated_lists(monkeypatch):
 
 @pytest.mark.parametrize("handler", [send_users, send_stats])
 def test_telegram_admin_commands_ignore_group_chats(client, handler):
+    """Проверяет сценарий: telegram admin commands ignore group chats."""
     message = FakeMessage(1745772441, chat_type="group")
 
     client.portal.call(handler, message)
@@ -198,6 +208,7 @@ def test_telegram_admin_commands_ignore_group_chats(client, handler):
 
 
 def test_vk_admin_commands_require_private_chat(monkeypatch):
+    """Проверяет сценарий: vk admin commands require private chat."""
     monkeypatch.setattr(settings, "VK_ADMIN_IDS", "33")
 
     assert authorized_vk_message(SimpleNamespace(peer_id=33, from_id=33))
@@ -205,11 +216,13 @@ def test_vk_admin_commands_require_private_chat(monkeypatch):
 
 
 def test_vk_lifespan_yields_none_without_credentials(monkeypatch):
+    """Проверяет сценарий: vk lifespan yields none without credentials."""
     monkeypatch.setattr(settings, "VK_BOT_TOKEN", "")
     monkeypatch.setattr(settings, "VK_GROUP_ID", 0)
     monkeypatch.setattr(settings, "VK_APP_ID", 0)
 
     async def run():
+        """Запускает переданную асинхронную операцию."""
         async with vk_bot_lifespan() as api:
             assert api is None
 
