@@ -68,7 +68,10 @@ def test_changing_city_keeps_tracking_and_isolates_catalog(client, catalog, logi
     assert page["total"] == 4
     by_id = {product["id"]: product for product in page["items"]}
     assert set(by_id) == {
-        catalog["chocolate"], catalog["candy"], catalog["milk"], catalog["unknown"]
+        catalog["chocolate"],
+        catalog["candy"],
+        catalog["milk"],
+        catalog["unknown"],
     }
     assert by_id[catalog["chocolate"]]["current_price"] == "95"
     assert all(

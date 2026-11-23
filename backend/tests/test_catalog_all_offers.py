@@ -528,7 +528,11 @@ def test_location_endpoint_and_optional_location_filter(client, catalog, monkeyp
     chocolate = next(item for item in items if item["id"] == catalog["chocolate"])
     assert chocolate["price_location_id"] == location.id
     assert chocolate["current_price"] == "50"
-    assert all(item["current_price"] is None for item in items if item["id"] != catalog["chocolate"])
+    assert all(
+        item["current_price"] is None
+        for item in items
+        if item["id"] != catalog["chocolate"]
+    )
 
 
 def test_catalog_routes_reject_city_outside_pilot(client, monkeypatch):
