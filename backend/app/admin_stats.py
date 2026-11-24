@@ -56,22 +56,28 @@ def authorized_vk_message(message) -> bool:
     )
 
 
+def _login_activity(last_login: datetime, now: datetime) -> tuple[bool, bool]:
+    """Определяет активность пользователя за день и последние семь суток."""
+    is_today = last_login.astimezone(LOCAL_TIMEZONE).date() == now.astimezone(LOCAL_TIMEZONE).date()
+    is_within_week = last_login >= now - timedelta(days=7)
+    return is_today, is_within_week
+
+
 def _activity_counts(
     users: list[User], last_logins: dict[int, datetime]
 ) -> tuple[int, int]:
     """Считает входы за текущий день и последние семь суток."""
     now = datetime.now(timezone.utc)
-    today = now.astimezone(LOCAL_TIMEZONE).date()
-    cutoff = now - timedelta(days=7)
     active_today = 0
     active_week = 0
     for user in users:
         last_login = last_logins.get(user.id)
         if last_login is None:
             continue
-        if last_login.astimezone(LOCAL_TIMEZONE).date() == today:
+        is_today, is_within_week = _login_activity(last_login, now)
+        if is_today:
             active_today += 1
-        if last_login >= cutoff:
+        if is_within_week:
             active_week += 1
     return active_today, active_week
 
@@ -130,8 +136,6 @@ async def stats_report(html: bool = False) -> str:
     active_today_counts = {"telegram": 0, "vk": 0}
     active_week_counts = {"telegram": 0, "vk": 0}
     now = datetime.now(timezone.utc)
-    today = now.astimezone(LOCAL_TIMEZONE).date()
-    cutoff = now - timedelta(days=7)
     for user in users:
         if user.platform not in platform_totals:
             continue
@@ -139,9 +143,10 @@ async def stats_report(html: bool = False) -> str:
         last_login = last_logins.get(user.id)
         if last_login is None:
             continue
-        if last_login.astimezone(LOCAL_TIMEZONE).date() == today:
+        is_today, is_within_week = _login_activity(last_login, now)
+        if is_today:
             active_today_counts[user.platform] += 1
-        if last_login >= cutoff:
+        if is_within_week:
             active_week_counts[user.platform] += 1
     total_today = sum(active_today_counts.values())
     total_week = sum(active_week_counts.values())
