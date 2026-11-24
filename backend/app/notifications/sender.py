@@ -134,20 +134,6 @@ async def send_message(
         raise TemporaryError(type(exc).__name__) from None
 
 
-def _vk_app_url(product_id: int | None, notification_id: int | None) -> str | None:
-    """Формирует ссылку для уведомления VK с резервным адресом Telegram."""
-    base_url = getattr(settings, "VK_MINI_APP_URL", None) or settings.TELEGRAM_MINI_APP_URL
-    if base_url is None:
-        return None
-    parts = urlsplit(str(base_url))
-    route = f"/products/{product_id}" if product_id is not None else "/notifications"
-    query = [("notification_id", str(notification_id))] if product_id is not None and notification_id is not None else []
-    fragment = f"/{route.lstrip('/')}"
-    if query:
-        fragment += "?" + urlencode(query)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path.rstrip("/"), parts.query, fragment))
-
-
 async def send_vk_message(api, user_id: int, text: str, product_id: int | None = None, notification_id: int | None = None) -> None:
     """Отправляет обычный текст в VK с кнопкой перехода в приложение."""
     import json
