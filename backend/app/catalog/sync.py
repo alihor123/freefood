@@ -310,6 +310,51 @@ async def _save_catalog_state(
         state.last_success_at = state.updated_at
 
 
+async def _save_catalog_location(
+    location: StoreLocation,
+    items: dict[str, ProductData],
+    complete: bool,
+    *,
+    preview: bool,
+) -> None:
+    """Сохраняет предложения точки и соответствующие маркеры каталога."""
+    async with AsyncSessionLocal() as db:
+        if complete and not preview:
+            await db.execute(
+                update(ProductOffer)
+                .where(
+                    ProductOffer.location_id == location.id,
+                    ProductOffer.product_id.in_(
+                        select(Product.id).where(
+                            Product.store_id == location.store_id,
+                            Product.external_id.not_in(items),
+                        )
+                    ),
+                )
+                .values(
+                    in_stock=False,
+                    current_price_kopecks=None,
+                    previous_price_kopecks=None,
+                    discount_percent=None,
+                    quantity=None,
+                    last_checked=utc_now(),
+                )
+            )
+        await _save_offers(
+            db, location, items, [], defer_tracking=True, update_category=True
+        )
+        if preview:
+            await _save_catalog_state(
+                db, location.city_id, location.store_id, "partial"
+            )
+        elif complete:
+            saved_location = await db.get(StoreLocation, location.id)
+            if saved_location is not None:
+                saved_location.catalog_checked_at = utc_now()
+            await _save_catalog_state(db, location.city_id, location.store_id, "ready")
+        await db.commit()
+
+
 async def _refresh_city_catalog(
     locations: list[StoreLocation], *, preview: bool = False
 ) -> None:
@@ -339,58 +384,18 @@ async def _refresh_city_catalog(
                 )
                 continue
 
-            async with AsyncSessionLocal() as db:
-                if preview:
-                    await _save_offers(
-                        db, location, items, [], defer_tracking=True,
-                        update_category=True,
-                    )
-                    await _save_catalog_state(
-                        db, location.city_id, location.store_id, "partial"
-                    )
-                    await db.commit()
-                    logger.info(
-                        "Первые товары города %s сохранены: %s",
-                        location.city_id,
-                        len(items),
-                    )
-                    return
-                if complete:
-                    await db.execute(
-                        update(ProductOffer)
-                        .where(
-                            ProductOffer.location_id == location.id,
-                            ProductOffer.product_id.in_(
-                                select(Product.id).where(
-                                    Product.store_id == location.store_id,
-                                    Product.external_id.not_in(items),
-                                )
-                            ),
-                        )
-                        .values(
-                            in_stock=False,
-                            current_price_kopecks=None,
-                            previous_price_kopecks=None,
-                            discount_percent=None,
-                            quantity=None,
-                            last_checked=utc_now(),
-                        )
-                    )
-                await _save_offers(
-                    db, location, items, [], defer_tracking=True,
-                    update_category=True,
+            await _save_catalog_location(location, items, complete, preview=preview)
+            if preview:
+                logger.info(
+                    "Первые товары города %s сохранены: %s",
+                    location.city_id,
+                    len(items),
                 )
-                if complete:
-                    saved_location = await db.get(StoreLocation, location.id)
-                    if saved_location is not None:
-                        saved_location.catalog_checked_at = utc_now()
-                    has_complete_location = True
-                    await _save_catalog_state(
-                        db, location.city_id, location.store_id, "ready"
-                    )
-                else:
-                    has_partial_items = True
-                await db.commit()
+                return
+            if complete:
+                has_complete_location = True
+            else:
+                has_partial_items = True
             logger.info(
                 "Каталог Магнита обновлён из точки %s: %s",
                 location.external_id,
