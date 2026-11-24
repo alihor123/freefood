@@ -91,6 +91,13 @@ async def _city_is_expanded(city_id: int) -> bool:
     return bool(city_code and settings.is_expanded_city_code(city_code))
 
 
+async def _city_proxy(city_id: int) -> str | None:
+    """Возвращает прокси только для города расширенного режима."""
+    if await _city_is_expanded(city_id):
+        return settings.EXPANDED_MAGNIT_PROXY_URL or None
+    return None
+
+
 async def update_expanded_catalog() -> None:
     """Обновляет каталоги только городов с расширенным режимом."""
     for city_id in sorted(await _expanded_city_ids()):
@@ -138,7 +145,7 @@ async def _read_catalog(
         store_code=location.external_id,
         categories=categories,
         store_type=location.store_type,
-        proxy=(settings.EXPANDED_MAGNIT_PROXY_URL or None if await _city_is_expanded(location.city_id) else None),
+        proxy=await _city_proxy(location.city_id),
         **({"max_pages": max_pages} if max_pages is not None else {}),
         **(
             {"max_pages_per_category": max_pages_per_category}
@@ -660,7 +667,7 @@ async def _read_point_targets(
                 location.external_id,
                 external_id,
                 store_type=location.store_type,
-                proxy=(settings.EXPANDED_MAGNIT_PROXY_URL or None if await _city_is_expanded(location.city_id) else None),
+                proxy=await _city_proxy(location.city_id),
             )
             item = magnit.parse_point_offer(
                 raw, store_code=location.external_id, product_id=external_id
