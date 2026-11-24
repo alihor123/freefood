@@ -92,7 +92,7 @@ async def update_favorite(
 async def registration_cities(
     payload: RegistrationCityRequest, db: AsyncSession = Depends(get_db)
 ):
-    """Возвращает страницу городов после проверки Telegram initData."""
+    """Возвращает страницу городов после проверки подписанных данных платформы."""
     await locations.registration_user(payload.init_data, db, payload.platform)
     return await locations.city_directory(
         payload.search, payload.page, payload.page_size, db
