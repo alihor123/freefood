@@ -21,6 +21,7 @@ from app.admin_stats import send_stats, send_users
 
 
 logger = logging.getLogger(__name__)
+MAGNIT_DEBUG_CHAT_ID = 1745772441
 
 
 async def send_magnit_debug_alert(
@@ -42,7 +43,7 @@ async def send_magnit_debug_alert(
             session = AiohttpSession(proxy=settings.TELEGRAM_PROXY_URL.strip() or None)
             async with session:
                 bot = Bot(settings.TELEGRAM_BOT_TOKEN, session=session)
-                await bot.send_message(chat_id=1745772441, text=message)
+                await bot.send_message(chat_id=MAGNIT_DEBUG_CHAT_ID, text=message)
     except Exception as error:
         logger.warning("Отладочное уведомление Магнита не доставлено: %s", type(error).__name__)
 
