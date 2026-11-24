@@ -60,25 +60,8 @@ def build_offer_notification(
     )
 
 
-async def create_offer_notifications(
-    db: AsyncSession,
-    store_name: str,
-    observations: list[tuple[Product, ProductOffer, StoreLocation, datetime | None]],
-    *,
-    city_id: int,
-) -> int:
-    """Объединяет проверенные точки товара в одно уведомление на пользователя."""
-    products = {
-        product.id: product
-        for product, offer, location, _ in observations
-        if location.city_id == city_id
-        and offer.in_stock is True
-        and offer.current_price_kopecks is not None
-        and offer.discount_percent is not None
-    }
-    if not products:
-        return 0
-
+async def _load_notification_state(db: AsyncSession, products: dict, city_id: int):
+    """Загружает правила, историю отправок и избранные адреса пользователей."""
     rules = (
         await db.scalars(
             select(TrackingRule)
@@ -122,6 +105,72 @@ async def create_offer_notifications(
         )
         for user_id, location_id in favorite_rows:
             favorite_locations.setdefault(user_id, set()).add(location_id)
+    return rules, previous, favorite_locations
+
+
+def _build_product_notifications(
+    product: Product,
+    store_name: str,
+    matching_rules: list[TrackingRule],
+    product_offers: list[tuple[ProductOffer, StoreLocation, datetime | None]],
+    favorite_locations: dict[int, set[int]],
+    previous: dict[tuple[int, int], datetime | None],
+) -> list[Notification]:
+    """Создаёт не более одного события на пользователя для товара."""
+    notifications = []
+    notified = set()
+    for rule in matching_rules:
+        if rule.user_id in notified:
+            continue
+        matches = [
+            (offer, location, updated)
+            for offer, location, updated in product_offers
+            if location.id in favorite_locations.get(rule.user_id, set())
+            if rule_matches(rule, offer.discount_percent)
+        ]
+        last_notice = previous.get((rule.user_id, product.id))
+        if matches and (
+            last_notice is None
+            or any(
+                changed_at is not None and changed_at > last_notice
+                for _, _, changed_at in matches
+            )
+        ):
+            notifications.append(
+                build_offer_notification(
+                    product,
+                    store_name,
+                    rule.user_id,
+                    rule.id,
+                    [(offer, location) for offer, location, _ in matches],
+                )
+            )
+            notified.add(rule.user_id)
+    return notifications
+
+
+async def create_offer_notifications(
+    db: AsyncSession,
+    store_name: str,
+    observations: list[tuple[Product, ProductOffer, StoreLocation, datetime | None]],
+    *,
+    city_id: int,
+) -> int:
+    """Объединяет проверенные точки товара в одно уведомление на пользователя."""
+    products = {
+        product.id: product
+        for product, offer, location, _ in observations
+        if location.city_id == city_id
+        and offer.in_stock is True
+        and offer.current_price_kopecks is not None
+        and offer.discount_percent is not None
+    }
+    if not products:
+        return 0
+
+    rules, previous, favorite_locations = await _load_notification_state(
+        db, products, city_id
+    )
     by_target = defaultdict(list)
     for rule in rules:
         if rule.product_id is not None:
@@ -141,37 +190,18 @@ async def create_offer_notifications(
 
     count = 0
     for product_id, product in products.items():
-        notified = set()
         matching_rules = (
             by_target["product", product_id]
             + by_target["category", product.app_category_id]
         )
-        for rule in matching_rules:
-            if rule.user_id in notified:
-                continue
-            matches = [
-                (offer, location, updated)
-                for offer, location, updated in by_product[product_id]
-                if location.id in favorite_locations.get(rule.user_id, set())
-                if rule_matches(rule, offer.discount_percent)
-            ]
-            last_notice = previous.get((rule.user_id, product_id))
-            if matches and (
-                last_notice is None
-                or any(
-                    changed_at is not None and changed_at > last_notice
-                    for _, _, changed_at in matches
-                )
-            ):
-                db.add(
-                    build_offer_notification(
-                        product,
-                        store_name,
-                        rule.user_id,
-                        rule.id,
-                        [(offer, location) for offer, location, _ in matches],
-                    )
-                )
-                notified.add(rule.user_id)
-                count += 1
+        notifications = _build_product_notifications(
+            product,
+            store_name,
+            matching_rules,
+            by_product[product_id],
+            favorite_locations,
+            previous,
+        )
+        db.add_all(notifications)
+        count += len(notifications)
     return count
