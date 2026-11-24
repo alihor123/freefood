@@ -34,7 +34,7 @@ export class PlatformAuthRequiredError extends ApiError {
 export class RegistrationRequiredError extends ApiError {
   registration: RegistrationInfo
 
-  // Сохраняет данные для формы регистрации, полученные при входе Telegram.
+  // Сохраняет данные для формы регистрации после входа через Telegram или VK.
   constructor(registration: RegistrationInfo) {
     super("Необходимо завершить регистрацию", 202)
     this.name = "RegistrationRequiredError"
@@ -211,7 +211,7 @@ export class Api {
     throw new PlatformAuthRequiredError()
   }
 
-  // Начинает вход по подписанным данным Telegram и получает cookies сессии.
+  // Начинает вход по подписанным данным Telegram или VK.
   static async loginWithPlatform() {
     const platform = getPlatform()
     if (platform === "vk") {
@@ -262,7 +262,7 @@ export class Api {
     }
   }
 
-  // При отказе refresh повторяет Telegram-вход тем же способом, что при запуске.
+  // Если сессию не удалось обновить, повторяет вход через текущую платформу.
   private static async recoverSession() {
     if (await Api.runRefresh()) Api.sessionVersion += 1
     else await Api.loginWithPlatform()
