@@ -22,6 +22,17 @@ const citySchema = z.object({ id: z.number(), name: z.string(), region: z.string
 const cityPageSchema = z.object({ items: z.array(citySchema), total: z.number(), page: z.number(), pages: z.number() })
 type City = z.infer<typeof citySchema>
 
+async function fetchRegistrationCities(search: string, page: number) {
+  const response = await Api.fetchPost("/api/registration/cities", {
+    init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
+    platform: getPlatform() === "vk" ? "vk" : "telegram",
+    search: search.trim() || null,
+    page,
+    page_size: 30
+  }, {}, false, false)
+  return parseApiResponse(response, cityPageSchema)
+}
+
 // Отключает уходящий шаг на время короткого перехода.
 function StepPane({ children }: { children: ReactNode }) {
   const isPresent = useIsPresent()
@@ -59,11 +70,7 @@ export default function RegisterPage({ returnTo = "/" }: { returnTo?: string }) 
     setError(false)
     const timer = window.setTimeout(async function fetchCities() {
       try {
-        const response = await Api.fetchPost("/api/registration/cities", {
-          init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
-          platform: getPlatform() === "vk" ? "vk" : "telegram", search: query.trim() || null, page: 1, page_size: 30
-        }, {}, false, false)
-        const result = await parseApiResponse(response, cityPageSchema)
+        const result = await fetchRegistrationCities(query, 1)
         if (cityRequest.current !== requestId) return
         setCities(result.items)
         setPage(result.page)
@@ -102,11 +109,7 @@ export default function RegisterPage({ returnTo = "/" }: { returnTo?: string }) 
     loadingMoreRef.current = true
     setLoading(true)
     try {
-      const response = await Api.fetchPost("/api/registration/cities", {
-        init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
-        platform: getPlatform() === "vk" ? "vk" : "telegram", search: query.trim() || null, page: page + 1, page_size: 30
-      }, {}, false, false)
-      const result = await parseApiResponse(response, cityPageSchema)
+      const result = await fetchRegistrationCities(query, page + 1)
       if (cityRequest.current !== requestId || query.trim() !== requestedQuery) return
       setCities((current) => {
         const knownIds = new Set(current.map((item) => item.id))
