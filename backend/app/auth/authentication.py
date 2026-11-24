@@ -266,6 +266,19 @@ async def get_active_session(
     return session, user
 
 
+def _store_avatar(
+    user: User, avatar: tuple[bytes, str] | None, source_hash: str | None
+) -> None:
+    """Сохраняет аватар пользователя или очищает его поля."""
+    if avatar is None:
+        user.avatar_bytes = None
+        user.avatar_content_type = None
+        user.avatar_source_hash = None
+    else:
+        user.avatar_bytes, user.avatar_content_type = avatar
+        user.avatar_source_hash = source_hash
+
+
 async def login_with_telegram(
     init_data: str,
     device_id: str,
@@ -304,13 +317,7 @@ async def login_with_telegram(
     # UPDATE также упорядочивает одновременные входы одного пользователя.
     await db.execute(update(User).where(User.id == user.id).values(**user_fields))
     if not avatar_is_unchanged:
-        if avatar is None:
-            user.avatar_bytes = None
-            user.avatar_content_type = None
-            user.avatar_source_hash = None
-        else:
-            user.avatar_bytes, user.avatar_content_type = avatar
-            user.avatar_source_hash = source_hash
+        _store_avatar(user, avatar, source_hash)
     return await create_or_update_session(user, device_id, db)
 
 
@@ -346,13 +353,7 @@ async def login_with_vk(
     ))
     if source_hash != user.avatar_source_hash or (source_hash and not has_avatar_bytes):
         avatar = await _fetch_vk_avatar(photo_url)
-        if avatar is None:
-            user.avatar_bytes = None
-            user.avatar_content_type = None
-            user.avatar_source_hash = None
-        else:
-            user.avatar_bytes, user.avatar_content_type = avatar
-            user.avatar_source_hash = source_hash
+        _store_avatar(user, avatar, source_hash)
     return await create_or_update_session(user, device_id, db)
 
 
@@ -480,13 +481,7 @@ async def complete_registration(
     user.city = city
     user.onboarding_completed = True
     if not avatar_is_unchanged:
-        if avatar is None:
-            user.avatar_bytes = None
-            user.avatar_content_type = None
-            user.avatar_source_hash = None
-        else:
-            user.avatar_bytes, user.avatar_content_type = avatar
-            user.avatar_source_hash = source_hash
+        _store_avatar(user, avatar, source_hash)
 
     await replace_favorites(
         db,
