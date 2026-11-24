@@ -15,6 +15,8 @@ type CityPickerProps = {
   onOpenChange: (open: boolean) => void
 }
 
+const cityPageSchema = z.object({ items: z.array(citySchema), pages: z.number() })
+
 // Показывает список городов и сохраняет выбранный город.
 export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
   const { city, selectCity } = useCity()
@@ -36,6 +38,12 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
   // Предотвращает повторную загрузку страницы до обновления состояния React.
   const loadingMoreRef = useRef(false)
 
+  async function fetchCitiesPage(search: string, page: number) {
+    const params = new URLSearchParams({ search: search.trim(), page: String(page), page_size: "30" })
+    const response = await Api.fetchGet(`/api/cities?${params}`, {}, false, true, false)
+    return parseApiResponse(response, cityPageSchema)
+  }
+
   useEffect(function loadCitiesWhenOpened() {
     if (!open) return
     const id = requestId.current
@@ -46,10 +54,8 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
         setCities([])
         setPage(0)
         loadingMoreRef.current = false
-        const params = new URLSearchParams({ search: query.trim(), page: "1", page_size: "30" })
         try {
-          const response = await Api.fetchGet(`/api/cities?${params}`, {}, false, true, false)
-          const data = await parseApiResponse(response, z.object({ items: z.array(citySchema), pages: z.number() }))
+          const data = await fetchCitiesPage(query, 1)
           if (requestId.current !== id) return
           setCities(data.items)
           setPages(data.pages)
@@ -77,10 +83,8 @@ export default function CityPicker({ open, onOpenChange }: CityPickerProps) {
       setCitiesError(false)
       const nextPage = page + 1
       const id = requestId.current
-      const params = new URLSearchParams({ search: query.trim(), page: String(nextPage), page_size: "30" })
       try {
-        const response = await Api.fetchGet(`/api/cities?${params}`, {}, false, true, false)
-        const data = await parseApiResponse(response, z.object({ items: z.array(citySchema), pages: z.number() }))
+        const data = await fetchCitiesPage(query, nextPage)
         if (requestId.current !== id) return
         setCities((current) => [...current, ...data.items])
         setPage(nextPage)
