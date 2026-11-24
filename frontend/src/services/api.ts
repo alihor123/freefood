@@ -177,15 +177,12 @@ export class Api {
     })
   }
 
-  // Для FormData браузер сам добавляет Content-Type с границей частей.
-  private static getHeaders(requestType: "json" | "file" = "json"): Record<string, string> {
+  private static getHeaders(): Record<string, string> {
     const headers: Record<string, string> = {
-      "X-Device-Id": Api.getDeviceId()
+      "X-Device-Id": Api.getDeviceId(),
+      "Content-Type": "application/json"
     }
 
-    if (requestType === "json") {
-      headers["Content-Type"] = "application/json"
-    }
     if (Api.accessToken) headers.Authorization = `Bearer ${Api.accessToken}`
 
     return headers
@@ -290,7 +287,6 @@ export class Api {
     errors: Errors = {},
     errorsReplace = false,
     withAuth = true,
-    requestType: "json" | "file" = "json",
     notifyUnavailable = true
   ): Promise<Response> {
     const method = init.method ?? "GET"
@@ -302,7 +298,7 @@ export class Api {
       return fetch(path, {
         ...init,
         credentials: "same-origin",
-        headers: Api.getHeaders(requestType),
+        headers: Api.getHeaders(),
         signal: createTimeoutSignal(timeout)
       })
     }
@@ -349,7 +345,7 @@ export class Api {
     withAuth = true,
     notifyUnavailable = true
   ): Promise<Response> {
-    return Api.request(path, { method: "GET" }, errors, errorsReplace, withAuth, "json", notifyUnavailable)
+    return Api.request(path, { method: "GET" }, errors, errorsReplace, withAuth, notifyUnavailable)
   }
 
   // Отправляет JSON через POST.
@@ -364,17 +360,6 @@ export class Api {
       method: "POST",
       body: JSON.stringify(body)
     }, errors, errorsReplace, withAuth)
-  }
-
-  // Отправляет файлы и поля через FormData.
-  static async fetchPostFile(
-    path: string,
-    body: FormData,
-    errors: Errors = {},
-    errorsReplace = false,
-    withAuth = true
-  ): Promise<Response> {
-    return Api.request(path, { method: "POST", body }, errors, errorsReplace, withAuth, "file")
   }
 
   // Удаляет ресурс по его адресу.
