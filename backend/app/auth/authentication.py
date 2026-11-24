@@ -396,45 +396,28 @@ async def login_test_user(device_id: str, db: AsyncSession) -> AccessRefreshDTO:
     return await create_or_update_session(user, device_id, db)
 
 
-async def complete_registration(
-    body: RegistrationRequest,
-    device_id: str,
-    db: AsyncSession,
-) -> AccessRefreshDTO:
-    """Создаёт или завершает профиль после повторной проверки Telegram."""
+async def _registration_identity(body: RegistrationRequest) -> dict | None:
+    """Проверяет данные платформы и дополняет профиль VK."""
     if body.platform == "vk":
         identity = verify_vk_init_data(body.init_data)
-        if identity is not None:
-            identity = {
-                **identity,
-                **(await _fetch_vk_profile(identity["external_id"]) or {}),
-                "platform": "vk",
-            }
-    else:
-        identity = verify_telegram_init_data(body.init_data)
-        if identity is not None:
-            identity = {**identity, "platform": "telegram", "external_id": identity["telegram_id"]}
+        if identity is None:
+            return None
+        profile = await _fetch_vk_profile(identity["external_id"])
+        return {**identity, **(profile or {}), "platform": "vk"}
+
+    identity = verify_telegram_init_data(body.init_data)
     if identity is None:
-        provider = "VK" if body.platform == "vk" else "Telegram"
-        raise HTTPException(status_code=401, detail=f"Данные {provider} недействительны")
+        return None
+    return {**identity, "platform": "telegram", "external_id": identity["telegram_id"]}
 
-    city = await db.scalar(
-        select(City).where(City.id == body.city_id, city_has_locations())
-    )
-    if city is None:
-        raise HTTPException(status_code=404, detail="Город недоступен")
 
-    user = await db.scalar(select(User).where(
-        User.platform == identity["platform"], User.external_id == identity["external_id"]
-    ))
-    if user is not None and user.onboarding_completed:
-        # Повтор запроса после потерянного ответа не меняет выбор пользователя.
-        return await create_or_update_session(user, device_id, db)
-
-    photo_url = identity.get("photo_url")
-    user_fields = {key: value for key, value in identity.items() if key not in {"photo_url", "telegram_id"}}
-    if body.platform == "vk":
-        user_fields["notifications_enabled"] = False
+async def _registration_avatar(
+    user: User | None,
+    photo_url: str | None,
+    platform: str,
+    db: AsyncSession,
+) -> tuple[tuple[bytes, str] | None, str | None, bool]:
+    """Проверяет сохранённый аватар и загружает его при необходимости."""
     source_hash = (
         hashlib.sha256(photo_url.encode("utf-8")).hexdigest() if photo_url else None
     )
@@ -447,14 +430,20 @@ async def complete_registration(
             select(User.avatar_bytes.is_not(None)).where(User.id == user.id)
         )
     )
-    if not avatar_is_unchanged:
-        avatar = (
-            await _fetch_vk_avatar(photo_url)
-            if body.platform == "vk"
-            else await _fetch_telegram_avatar(photo_url)
-        )
-    else:
-        avatar = None
+    if avatar_is_unchanged:
+        return None, source_hash, True
+    avatar = (
+        await _fetch_vk_avatar(photo_url)
+        if platform == "vk"
+        else await _fetch_telegram_avatar(photo_url)
+    )
+    return avatar, source_hash, False
+
+
+async def _get_or_create_registration_user(
+    user: User | None, user_fields: dict, city: City, db: AsyncSession
+) -> tuple[User, int | None, bool]:
+    """Создаёт профиль либо находит его после конфликта параллельной регистрации."""
     previous_city_id = user.city_id if user else None
     if user is None:
         user = User(city=city, **user_fields)
@@ -464,12 +453,59 @@ async def complete_registration(
         except IntegrityError:
             await db.rollback()
             user = await db.scalar(
-                select(User).where(User.platform == identity["platform"], User.external_id == identity["external_id"])
+                select(User).where(
+                    User.platform == user_fields["platform"],
+                    User.external_id == user_fields["external_id"],
+                )
             )
             if user is None:
                 raise
-            if user.onboarding_completed:
-                return await create_or_update_session(user, device_id, db)
+            return user, previous_city_id, user.onboarding_completed
+    return user, previous_city_id, False
+
+
+async def complete_registration(
+    body: RegistrationRequest,
+    device_id: str,
+    db: AsyncSession,
+) -> AccessRefreshDTO:
+    """Создаёт или завершает профиль после повторной проверки Telegram."""
+    identity = await _registration_identity(body)
+    if identity is None:
+        provider = "VK" if body.platform == "vk" else "Telegram"
+        raise HTTPException(status_code=401, detail=f"Данные {provider} недействительны")
+
+    city = await db.scalar(
+        select(City).where(City.id == body.city_id, city_has_locations())
+    )
+    if city is None:
+        raise HTTPException(status_code=404, detail="Город недоступен")
+
+    user = await db.scalar(
+        select(User).where(
+            User.platform == identity["platform"],
+            User.external_id == identity["external_id"],
+        )
+    )
+    if user is not None and user.onboarding_completed:
+        # Повтор запроса после потерянного ответа не меняет выбор пользователя.
+        return await create_or_update_session(user, device_id, db)
+
+    user_fields = {
+        key: value
+        for key, value in identity.items()
+        if key not in {"photo_url", "telegram_id"}
+    }
+    if body.platform == "vk":
+        user_fields["notifications_enabled"] = False
+    avatar, source_hash, avatar_is_unchanged = await _registration_avatar(
+        user, identity.get("photo_url"), body.platform, db
+    )
+    user, previous_city_id, registration_already_completed = (
+        await _get_or_create_registration_user(user, user_fields, city, db)
+    )
+    if registration_already_completed:
+        return await create_or_update_session(user, device_id, db)
 
     # Запись блокирует параллельное завершение регистрации до применения выбора.
     await db.execute(update(User).where(User.id == user.id).values(id=User.id))
