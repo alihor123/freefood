@@ -3,7 +3,7 @@
 import asyncio
 import html
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -213,19 +213,9 @@ async def _send_group(
         )
 
 
-async def send_pending_notifications(bot: Bot | None = None, vk_api=None) -> None:
-    """Публикует сохранённые скидки и при необходимости отправляет их в чат."""
-    platforms = []
-    if bot is not None:
-        platforms.append("telegram")
-    if vk_api is not None:
-        platforms.append("vk")
-    if not platforms:
-        return
-
-    now = utc_now()
+async def _load_pending_batch(platforms: list[str], now: datetime):
+    """Загружает готовую пачку уведомлений и сохраняет условия её отбора."""
     retry_cutoff = now - MAX_AGE
-    # Дата первой попытки выставляется при создании. После ошибки она сдвигается.
     ready = (
         Notification.status == "pending",
         Notification.next_attempt_at <= now,
@@ -242,23 +232,34 @@ async def send_pending_notifications(bot: Bot | None = None, vk_api=None) -> Non
                 .limit(BATCH_SIZE)
             )
         ).all()
+    return ready, retry_cutoff, candidates
 
-    sent = postponed = 0
-    seen_categories = set()
-    for notification, platform, category_name in candidates:
-        ids = [notification.id]
-        expired = notification.created_at <= retry_cutoff
-        async with AsyncSessionLocal() as db:
-            if category_name is not None:
-                # Собираем всю готовую группу даже за границей первой сотни.
-                key = (
-                    notification.user_id, notification.rule_id,
-                    notification.store_name, notification.city_id, expired,
-                )
-                if key in seen_categories:
-                    continue
-                seen_categories.add(key)
-                group = (await db.scalars(
+
+async def _load_delivery_data(
+    notification: Notification,
+    category_name: str | None,
+    ready,
+    retry_cutoff: datetime,
+    expired: bool,
+    seen_categories: set[tuple],
+):
+    """Загружает события категории и проверяет актуальность получателя."""
+    ids = [notification.id]
+    async with AsyncSessionLocal() as db:
+        if category_name is not None:
+            # Собираем всю готовую группу даже за границей первой сотни.
+            key = (
+                notification.user_id,
+                notification.rule_id,
+                notification.store_name,
+                notification.city_id,
+                expired,
+            )
+            if key in seen_categories:
+                return None
+            seen_categories.add(key)
+            group = (
+                await db.scalars(
                     select(Notification)
                     .where(
                         *ready,
@@ -266,25 +267,54 @@ async def send_pending_notifications(bot: Bot | None = None, vk_api=None) -> Non
                         Notification.rule_id == notification.rule_id,
                         Notification.store_name == notification.store_name,
                         Notification.city_id == notification.city_id,
-                        Notification.created_at <= retry_cutoff if expired
+                        Notification.created_at <= retry_cutoff
+                        if expired
                         else Notification.created_at > retry_cutoff,
                     )
                     .order_by(Notification.id)
-                )).all()
-                if not group:
-                    continue
-                # Первый ID группы используется VK для защиты от повторной отправки.
-                notification = group[0]
-                ids = [item.id for item in group]
-            # Пользователь мог выключить отправку или сменить город, пока очередь шла.
-            recipient = (
-                await db.execute(
-                    select(User.external_id, User.notifications_enabled, User.city_id)
-                    .where(User.id == notification.user_id)
                 )
-            ).one_or_none()
-            if recipient is None or recipient.city_id != notification.city_id:
-                continue
+            ).all()
+            if not group:
+                return None
+            # Первый ID группы используется VK для защиты от повторной отправки.
+            notification = group[0]
+            ids = [item.id for item in group]
+        # Пользователь мог выключить отправку или сменить город, пока очередь шла.
+        recipient = (
+            await db.execute(
+                select(User.external_id, User.notifications_enabled, User.city_id)
+                .where(User.id == notification.user_id)
+            )
+        ).one_or_none()
+        if recipient is None or recipient.city_id != notification.city_id:
+            return None
+    return notification, ids, recipient
+
+
+async def send_pending_notifications(bot: Bot | None = None, vk_api=None) -> None:
+    """Публикует сохранённые скидки и при необходимости отправляет их в чат."""
+    platforms = []
+    if bot is not None:
+        platforms.append("telegram")
+    if vk_api is not None:
+        platforms.append("vk")
+    if not platforms:
+        return
+
+    now = utc_now()
+    # Дата первой попытки выставляется при создании. После ошибки она сдвигается.
+    ready, retry_cutoff, candidates = await _load_pending_batch(platforms, now)
+
+    sent = postponed = 0
+    seen_categories = set()
+    for notification, platform, category_name in candidates:
+        expired = notification.created_at <= retry_cutoff
+        delivery_data = await _load_delivery_data(
+            notification, category_name, ready, retry_cutoff, expired, seen_categories
+        )
+        if delivery_data is None:
+            continue
+        notification, ids, recipient = delivery_data
 
         attempt_at = None
         should_send = recipient.notifications_enabled and not expired
