@@ -79,6 +79,28 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
   selectedRef.current = selectedByStore
   queryKeyRef.current = `${cityId}:${activeStore?.id ?? ""}:${search.trim()}`
 
+  async function fetchLocationsPage(storeId: number, page: number, searchValue: string) {
+    const search = searchValue.trim()
+    if (registration) {
+      const response = await Api.fetchPost("/api/registration/locations", {
+        platform: getPlatform() === "vk" ? "vk" : "telegram",
+        init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
+        city_id: cityId,
+        store_id: storeId,
+        selected_location_ids: selectedRef.current[storeId] ?? [],
+        search: search || null,
+        page,
+        page_size: 30
+      }, {}, false, false)
+      return parseApiResponse(response, locationsSchema)
+    }
+
+    const params = new URLSearchParams({ store_id: String(storeId), page: String(page), page_size: "30" })
+    if (search) params.set("search", search)
+    const response = await Api.fetchGet(`/api/favorite-locations?${params}`)
+    return parseApiResponse(response, locationsSchema)
+  }
+
   useEffect(function clearClosedAddressSheet() {
     if (!addressSheet.open) setActiveStore(null)
   }, [addressSheet.open])
@@ -151,26 +173,16 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
       setLoadingMore(false)
       return
     }
+    const storeId = activeStore.id
     setLocations([])
     setPageInfo(null)
     setLoadingLocations(true)
     setError(false)
     const queryKey = queryKeyRef.current
     const timer = window.setTimeout(() => {
-      const params = new URLSearchParams({ store_id: String(activeStore.id), page: "1", page_size: "30" })
-      if (search.trim()) params.set("search", search.trim())
-      const registrationSearch = search.trim() || null
-      const request = registration
-        ? Api.fetchPost("/api/registration/locations", {
-            platform: getPlatform() === "vk" ? "vk" : "telegram",
-            init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
-            city_id: cityId, store_id: activeStore.id, selected_location_ids: selectedRef.current[activeStore.id] ?? [], search: registrationSearch, page: 1, page_size: 30
-          }, {}, false, false)
-        : Api.fetchGet(`/api/favorite-locations?${params}`)
       async function requestLocations() {
         try {
-          const response = await request
-          const data = await parseApiResponse(response, locationsSchema)
+          const data = await fetchLocationsPage(storeId, 1, search)
           if (requestId.current !== id || queryKeyRef.current !== queryKey) return
           setLocations(data.items)
           setPageInfo(data)
@@ -204,19 +216,8 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
     const currentQueryKey = queryKeyRef.current
     setLoadingMore(true)
     const nextPage = pageInfo.page + 1
-    const params = new URLSearchParams({ store_id: String(activeStore.id), page: String(nextPage), page_size: "30" })
-    if (search.trim()) params.set("search", search.trim())
-    const registrationSearch = search.trim() || null
-    const request = registration
-        ? Api.fetchPost("/api/registration/locations", {
-            platform: getPlatform() === "vk" ? "vk" : "telegram",
-            init_data: getPlatform() === "vk" ? getVkLaunchParams() : getTelegramInitData(),
-            city_id: cityId, store_id: activeStore.id, selected_location_ids: selectedRef.current[activeStore.id] ?? [], search: registrationSearch, page: nextPage, page_size: 30
-          }, {}, false, false)
-      : Api.fetchGet(`/api/favorite-locations?${params}`)
     try {
-      const response = await request
-      const data = await parseApiResponse(response, locationsSchema)
+      const data = await fetchLocationsPage(activeStore.id, nextPage, search)
       if (requestId.current !== currentRequestId || queryKeyRef.current !== currentQueryKey) return
       setLocations((current) => [...current, ...data.items])
       setPageInfo(data)
