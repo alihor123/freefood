@@ -689,15 +689,14 @@ async def _read_point_targets(
             )
 
 
-async def _update_city_offers(locations: list[StoreLocation]) -> None:
-    """Проверяет уникальные цели в каждой точке и объединяет адреса для уведомлений."""
+async def _collect_city_offer_checks(
+    locations: list[StoreLocation],
+    store_id: int,
+    city_id: int,
+    cutoff: datetime,
+) -> list[tuple[StoreLocation, dict[str, ProductData], set[str]]]:
+    """Собирает проверенные и свежие предложения по точкам города."""
     global _next_location_id
-    if not locations:
-        return
-    city_id = locations[0].city_id
-    store_id = locations[0].store_id
-    cutoff = utc_now() - timedelta(hours=settings.tracked_offer_max_age_hours)
-
     if _next_location_id is not None:
         # После ограничения начинаем с точки, на которой остановились.
         locations.sort(key=lambda point: (point.id < _next_location_id, point.id))
@@ -737,10 +736,19 @@ async def _update_city_offers(locations: list[StoreLocation]) -> None:
             break
     else:
         _next_location_id = None
+    return checked
 
-    # Все известные точки передаём вместе, чтобы уведомление содержало список адресов.
+
+async def _save_city_offer_checks(
+    store_id: int,
+    city_id: int,
+    checked: list[tuple[StoreLocation, dict[str, ProductData], set[str]]],
+    cutoff: datetime,
+) -> None:
+    """Сохраняет предложения и создаёт общие уведомления по городу."""
     async with AsyncSessionLocal() as db:
         store = await db.get(Store, store_id)
+        # Все известные точки передаём вместе, чтобы уведомление содержало список адресов.
         observations = []
         for location, items, reused in checked:
             observations.extend(
@@ -752,6 +760,17 @@ async def _update_city_offers(locations: list[StoreLocation]) -> None:
             if updated is not None:
                 offer.needs_tracking_check = False
         await db.commit()
+
+
+async def _update_city_offers(locations: list[StoreLocation]) -> None:
+    """Проверяет уникальные цели в каждой точке и объединяет адреса для уведомлений."""
+    if not locations:
+        return
+    city_id = locations[0].city_id
+    store_id = locations[0].store_id
+    cutoff = utc_now() - timedelta(hours=settings.tracked_offer_max_age_hours)
+    checked = await _collect_city_offer_checks(locations, store_id, city_id, cutoff)
+    await _save_city_offer_checks(store_id, city_id, checked, cutoff)
 
 
 async def _fresh_pending_product_ids(
