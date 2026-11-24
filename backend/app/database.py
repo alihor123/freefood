@@ -22,19 +22,20 @@ class UTCDateTime(TypeDecorator):
 
     def process_bind_param(self, value: datetime | None, _dialect) -> datetime | None:
         """Нормализует дату перед сохранением в базе данных."""
-        if value is None:
-            return None
-        if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
+        return _normalize_utc_datetime(value)
 
     def process_result_value(self, value: datetime | None, _dialect) -> datetime | None:
         """Нормализует дату, полученную из базы данных."""
-        if value is None:
-            return None
-        if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
+        return _normalize_utc_datetime(value)
+
+
+def _normalize_utc_datetime(value: datetime | None) -> datetime | None:
+    """Возвращает дату с часовым поясом UTC."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
 
 
 class Base(DeclarativeBase):
