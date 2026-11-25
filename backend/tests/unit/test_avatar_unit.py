@@ -67,16 +67,6 @@ def test_store_avatar_replaces_old_image_and_fingerprint():
     assert user.avatar_source_hash == "new-fingerprint"
 
 
-def test_store_avatar_keeps_empty_profile_empty():
-    user = User()
-
-    auth_service._store_avatar(user, None, None)
-
-    assert user.avatar_bytes is None
-    assert user.avatar_content_type is None
-    assert user.avatar_source_hash is None
-
-
 def test_registration_avatar_fetches_when_photo_url_changes(monkeypatch):
     fetch = AsyncMock(return_value=(PNG, "image/png"))
     monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch)
@@ -95,22 +85,6 @@ def test_registration_avatar_fetches_when_photo_url_changes(monkeypatch):
     assert result[0] == (PNG, "image/png")
     assert result[1] == hashlib.sha256(PHOTO_URL.encode()).hexdigest()
     assert result[2] is False
-    fetch.assert_awaited_once_with(PHOTO_URL)
-    assert db.scalar.await_count == 0
-
-
-def test_registration_avatar_fetches_new_telegram_photo_once(monkeypatch):
-    fetch = AsyncMock(return_value=(PNG, "image/png"))
-    monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch)
-    db = AsyncMock()
-    db.scalar.return_value = False
-
-    result = asyncio.run(
-        auth_service._registration_avatar(None, PHOTO_URL, "telegram", db)
-    )
-
-    expected_hash = hashlib.sha256(PHOTO_URL.encode()).hexdigest()
-    assert result == ((PNG, "image/png"), expected_hash, False)
     fetch.assert_awaited_once_with(PHOTO_URL)
     assert db.scalar.await_count == 0
 

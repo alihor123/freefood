@@ -11,11 +11,6 @@ WEST = timezone(timedelta(hours=-4))
 
 
 @pytest.mark.parametrize(
-    "method_name",
-    ["process_bind_param", "process_result_value"],
-    ids=["write", "read"],
-)
-@pytest.mark.parametrize(
     ("value", "expected"),
     [
         pytest.param(None, None, id="empty"),
@@ -56,12 +51,15 @@ WEST = timezone(timedelta(hours=-4))
         ),
     ],
 )
-def test_database_datetime_normalizes_to_utc(method_name, value, expected):
-    convert = getattr(UTCDateTime(), method_name)
+def test_database_datetime_normalizes_to_utc(value, expected):
+    database_type = UTCDateTime()
 
-    result = convert(value, None)
+    written = database_type.process_bind_param(value, None)
+    read = database_type.process_result_value(value, None)
 
-    assert result == expected
-    if result is not None:
+    assert written == expected
+    assert read == expected
+    if expected is not None:
         # Даты с разными поясами равны, если обозначают один момент.
-        assert result.utcoffset() == timedelta(0)
+        assert written.utcoffset() == timedelta(0)
+        assert read.utcoffset() == timedelta(0)
