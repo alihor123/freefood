@@ -52,6 +52,7 @@ WEST = timezone(timedelta(hours=-4))
     ],
 )
 def test_database_datetime_normalizes_to_utc(value, expected):
+    """Проверяет преобразование времени в UTC при записи и чтении."""
     database_type = UTCDateTime()
 
     written = database_type.process_bind_param(value, None)

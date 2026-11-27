@@ -26,6 +26,7 @@ PHOTO_URL = "https://t.me/avatar.png"
     ],
 )
 def test_store_avatar_saves_bytes_type_and_fingerprint(avatar, source_hash, expected):
+    """Проверяет, что сохраняются байты, тип и отпечаток источника аватара."""
     user = User()
 
     auth_service._store_avatar(user, avatar, source_hash)
@@ -39,6 +40,7 @@ def test_store_avatar_saves_bytes_type_and_fingerprint(avatar, source_hash, expe
 
 
 def test_store_avatar_clears_all_fields_when_image_is_missing():
+    """Проверяет, что без нового изображения все поля старого аватара очищаются."""
     user = User(
         avatar_bytes=PNG,
         avatar_content_type="image/png",
@@ -54,6 +56,7 @@ def test_store_avatar_clears_all_fields_when_image_is_missing():
 
 
 def test_store_avatar_replaces_old_image_and_fingerprint():
+    """Проверяет, что новый аватар полностью заменяет старый."""
     user = User(
         avatar_bytes=b"old-image",
         avatar_content_type="image/jpeg",
@@ -68,6 +71,7 @@ def test_store_avatar_replaces_old_image_and_fingerprint():
 
 
 def test_registration_avatar_fetches_when_photo_url_changes(monkeypatch):
+    """Проверяет, что при смене ссылки загрузчик вызывается один раз."""
     fetch = AsyncMock(return_value=(PNG, "image/png"))
     monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch)
     db = AsyncMock()
@@ -90,6 +94,7 @@ def test_registration_avatar_fetches_when_photo_url_changes(monkeypatch):
 
 
 def test_registration_avatar_skips_download_for_unchanged_source(monkeypatch):
+    """Проверяет, что сохранённый аватар с той же ссылкой повторно не загружается."""
     fetch = AsyncMock()
     monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch)
     db = AsyncMock()
@@ -111,6 +116,7 @@ def test_registration_avatar_skips_download_for_unchanged_source(monkeypatch):
 
 
 def test_registration_avatar_retries_if_matching_fingerprint_has_no_bytes(monkeypatch):
+    """Проверяет повторную загрузку, если ссылка та же, но байты не сохранены."""
     fetch = AsyncMock(return_value=(PNG, "image/png"))
     monkeypatch.setattr(auth_service, "_fetch_telegram_avatar", fetch)
     db = AsyncMock()
@@ -132,6 +138,7 @@ def test_registration_avatar_retries_if_matching_fingerprint_has_no_bytes(monkey
 
 
 def test_registration_avatar_uses_vk_loader_for_vk_identity(monkeypatch):
+    """Проверяет, что для профиля VK вызывается только загрузчик VK."""
     vk_fetch = AsyncMock(return_value=(PNG, "image/png"))
     telegram_fetch = AsyncMock()
     monkeypatch.setattr(auth_service, "_fetch_vk_avatar", vk_fetch)
