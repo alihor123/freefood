@@ -112,6 +112,8 @@ class ProductSummary(BaseModel):
     category_id: int | None = Field(default=None, gt=0)
     name: str = Field(min_length=1)
     image_url: str | None = None
+    loyalty_card: bool = False
+    price_unit: str | None = None
     current_price: Decimal | None = Field(default=None, ge=0)
     previous_price: Decimal | None = Field(default=None, ge=0)
     discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
@@ -172,6 +174,8 @@ class ProductOfferRead(BaseModel):
 
     location_id: int = Field(gt=0)
     address: str = Field(min_length=1)
+    loyalty_card: bool = False
+    price_unit: str | None = None
     current_price: Decimal | None = Field(default=None, ge=0)
     previous_price: Decimal | None = Field(default=None, ge=0)
     discount_percent: Decimal | None = Field(default=None, ge=0, le=100)

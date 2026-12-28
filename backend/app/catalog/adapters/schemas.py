@@ -20,3 +20,6 @@ class ProductData(BaseModel):
     discount_percent: Decimal | None = Field(default=None, ge=0, le=100)
     in_stock: bool | None = None
     quantity: Decimal | None = Field(default=None, ge=0)
+    # Условия цены передаются вместе с предложением конкретного магазина.
+    loyalty_card: bool = False
+    price_unit: str | None = Field(default=None, max_length=16)

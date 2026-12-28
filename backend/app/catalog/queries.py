@@ -65,6 +65,13 @@ def product_summary(product: Product) -> ProductSummary:
     )
 
 
+def _city_store_ids(city_id: int):
+    """Каталог общий для страны, но сети показываем только в городах их присутствия."""
+    return select(StoreLocation.store_id).where(
+        StoreLocation.city_id == city_id, StoreLocation.is_active
+    )
+
+
 async def list_stores(city_id: int, db: AsyncSession) -> StoreListResponse:
     """Возвращает активные магазины выбранного города."""
     query = (
@@ -122,7 +129,7 @@ async def list_categories(
     counts = (
         select(Product.app_category_id.label("category_id"), func.count(func.distinct(Product.id)).label("total"))
         .join(Store, Store.id == Product.store_id)
-        .where(Store.is_active)
+        .where(Store.is_active, Store.id.in_(_city_store_ids(city_id)))
     )
     if filters.store_id is not None:
         counts = counts.where(Product.store_id == filters.store_id)
@@ -161,6 +168,8 @@ def _location_observations(
             ProductOffer.previous_price_kopecks,
             ProductOffer.discount_percent,
             ProductOffer.quantity,
+            ProductOffer.loyalty_card,
+            ProductOffer.price_unit,
             case(
                 (ProductOffer.id.is_(None), False),
                 else_=ProductOffer.in_stock,
@@ -208,6 +217,8 @@ def _location_observations(
                 ProductOffer.previous_price_kopecks,
                 ProductOffer.discount_percent,
                 ProductOffer.quantity,
+                ProductOffer.loyalty_card,
+                ProductOffer.price_unit,
                 ProductOffer.in_stock,
                 ProductOffer.last_checked,
             )
@@ -266,6 +277,8 @@ def _catalog_summary(
         ),
         last_checked=offer.last_checked if offer else None,
         price_status=price_status,
+        loyalty_card=bool(offer.loyalty_card) if has_price else False,
+        price_unit=offer.price_unit if has_price else None,
         price_location_id=offer.location_id if has_price else None,
         price_location_address=offer.address if has_price else None,
     )
@@ -429,7 +442,7 @@ def _product_scope_status(effective_locations, cutoff: datetime):
     )
 
 
-def _filtered_products(filters: ProductFilters, best_offer, status_rows) -> Select:
+def _filtered_products(filters: ProductFilters, best_offer, status_rows, city_id: int) -> Select:
     """Применяет фильтры к глобальному каталогу и свежим адресным данным."""
     query = (
         select(Product, *best_offer.c, status_rows.c.has_in_stock.label("has_in_stock"))
@@ -439,7 +452,7 @@ def _filtered_products(filters: ProductFilters, best_offer, status_rows) -> Sele
             (best_offer.c.product_id == Product.id) & (best_offer.c.position == 1),
         )
         .outerjoin(status_rows, status_rows.c.product_id == Product.id)
-        .where(Store.is_active)
+        .where(Store.is_active, Store.id.in_(_city_store_ids(city_id)))
     )
     if filters.search is not None:
         query = query.where(
@@ -485,6 +498,8 @@ async def list_products(
             ProductOffer.previous_price_kopecks,
             ProductOffer.discount_percent,
             ProductOffer.quantity,
+            ProductOffer.loyalty_card,
+            ProductOffer.price_unit,
             ProductOffer.in_stock,
             ProductOffer.last_checked,
         )
@@ -514,7 +529,7 @@ async def list_products(
         .subquery()
     )
 
-    query = _filtered_products(filters, best_offer, status_rows)
+    query = _filtered_products(filters, best_offer, status_rows, city_id)
     offer = best_offer.c
     display_price = offer.current_price_kopecks
     display_discount = offer.discount_percent
@@ -600,7 +615,7 @@ async def get_product(
     product = await db.scalar(
         select(Product)
         .join(Store, Store.id == Product.store_id)
-        .where(Product.id == product_id, Store.is_active)
+        .where(Product.id == product_id, Store.is_active, Store.id.in_(_city_store_ids(city_id)))
     )
     if product is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
@@ -650,6 +665,8 @@ async def get_product(
             previous_price=kopecks_to_rubles(offer.previous_price_kopecks),
             discount_percent=offer.discount_percent,
             quantity=offer.quantity,
+            loyalty_card=bool(offer.loyalty_card),
+            price_unit=offer.price_unit,
             in_stock=offer.in_stock,
             last_checked=offer.last_checked,
         )
@@ -735,7 +752,7 @@ async def validate_product_location_ids(
         product = await db.execute(
             select(Product.store_id)
             .join(Store, Store.id == Product.store_id)
-            .where(Product.id == product_id, Store.is_active)
+            .where(Product.id == product_id, Store.is_active, Store.id.in_(_city_store_ids(city_id)))
         )
         store_id = product.scalar_one_or_none()
     if store_id is None:
