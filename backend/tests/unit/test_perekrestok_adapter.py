@@ -1,0 +1,105 @@
+from decimal import Decimal
+
+import httpx
+import pytest
+
+from app.catalog.adapters import perekrestok
+
+
+@pytest.fixture
+def product_raw():
+    return {
+        "id": 71,
+        "plu": 12345,
+        "title": "Молоко 2,5%",
+        "price": 12990,
+        "oldPrice": 14990,
+        "discountPercent": 13,
+        "image": {"url": "https://img.example/milk.jpg"},
+        "isAvailable": True,
+        "measure": "кг",
+    }
+
+
+def test_parse_product_maps_perekrestok_fields(product_raw):
+    product = perekrestok.parse_product(product_raw, {"id": "10", "name": "Молоко"})
+
+    assert product.external_id == "12345"
+    assert product.external_category_id == "10"
+    assert product.category_name == "Молоко"
+    assert product.name == "Молоко 2,5%"
+    assert product.current_price_kopecks == 12990
+    assert product.previous_price_kopecks == 14990
+    assert product.discount_percent == Decimal("13")
+    assert product.in_stock is True
+    assert product.price_unit == "кг"
+
+
+def test_parse_product_requires_identifier_and_name():
+    with pytest.raises(ValueError):
+        perekrestok.parse_product({"title": "Товар"})
+    with pytest.raises(ValueError):
+        perekrestok.parse_product({"plu": 1})
+
+
+def test_page_count_cache():
+    perekrestok._remember_page_count("shop-test", "cat-test", 4)
+
+    assert perekrestok.category_page_count("shop-test", "cat-test") == 4
+    assert perekrestok.category_page_count("shop-other", "cat-test") is None
+
+
+@pytest.mark.anyio
+async def test_request_selects_shop_and_yields_products(product_raw):
+    calls = []
+
+    async def handler(request):
+        calls.append((request.method, request.url.path))
+        if request.url.path == "/":
+            return httpx.Response(200, text="guest")
+        if request.url.path.endswith("/delivery/mode/pickup/shop-1"):
+            return httpx.Response(200, json={"content": {}})
+        if request.url.path.endswith("/catalog/tree"):
+            return httpx.Response(200, json={"content": {"items": [
+                {"category": {"id": 10, "title": "Молоко"}}
+            ]}})
+        if request.url.path.endswith("/catalog/product/feed"):
+            return httpx.Response(200, json={"content": {"items": [product_raw], "pagination": {"total": 1}}})
+        return httpx.Response(404)
+
+    pages = [page async for page in perekrestok.request(
+        "shop-1", categories=["10"], max_pages=1, transport=httpx.MockTransport(handler)
+    )]
+
+    assert len(pages) == 1
+    assert pages[0][0].external_id == "12345"
+    assert ("PUT", "/api/customer/1.4.1.0/delivery/mode/pickup/shop-1") in calls
+
+
+@pytest.mark.anyio
+async def test_429_is_http_status_error():
+    async def handler(request):
+        if request.url.path == "/":
+            return httpx.Response(200)
+        return httpx.Response(429, request=request)
+
+    with pytest.raises(httpx.HTTPStatusError):
+        async for _ in perekrestok.request("shop-1", transport=httpx.MockTransport(handler)):
+            pass
+
+
+@pytest.mark.anyio
+async def test_repeated_page_cannot_loop_forever(product_raw):
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/tree"):
+            return httpx.Response(200, json={"content": {"items": [
+                {"category": {"id": 10, "title": "Сыры"}}
+            ]}})
+        if path.endswith("/feed"):
+            return httpx.Response(200, json={"content": {"items": [product_raw], "total": 2}})
+        return httpx.Response(200, json={"content": {}})
+
+    with pytest.raises(ValueError, match="повторил"):
+        async for _ in perekrestok.request("1", transport=httpx.MockTransport(handler)):
+            pass

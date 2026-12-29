@@ -11,6 +11,7 @@ class ProductData(BaseModel):
     external_id: str = Field(min_length=1, max_length=128)
     external_category_id: str | None = Field(default=None, min_length=1, max_length=128)
     category_name: str | None = Field(default=None, min_length=1, max_length=255)
+    root_category_name: str | None = None
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
     image_url: str | None = None
