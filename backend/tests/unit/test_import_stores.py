@@ -136,6 +136,12 @@ def test_import_is_dry_by_default_idempotent_and_activation_is_explicit():
                 assert row.is_active is True
                 store = await db.scalar(select(Store))
                 assert store.is_active is True
+                with pytest.raises(ValueError, match="изменился адрес"):
+                    await import_points(
+                        db, store_code="pyaterochka", city_code="test-city",
+                        points=[_point(address="Другой дом")], apply=True,
+                    )
+                assert row.address == "ул. Тихая, 1"
 
             async with session_factory() as db:
                 await import_points(

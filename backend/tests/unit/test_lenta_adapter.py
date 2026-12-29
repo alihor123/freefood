@@ -131,9 +131,6 @@ async def test_fetch_product_returns_none_on_404():
     assert result is None
 
 
-
-
-
 @pytest.mark.anyio
 async def test_request_skips_empty_split_category_and_fails_if_all_empty():
     async def handler(request):
@@ -190,3 +187,22 @@ def test_point_price_is_per_kg_even_without_weight_flag(product_raw):
     item = adapter.parse_product(product_raw)
     assert item.current_price_kopecks == 20999 and item.price_unit == "кг"
     assert item.quantity is None
+
+
+@pytest.mark.anyio
+async def test_missing_category_does_not_hide_other_subscriptions(product_raw):
+    calls = []
+
+    def handler(request):
+        if request.url.path.endswith("/categories"):
+            return httpx.Response(200, json={"categories": [
+                {"id": 3, "parentId": 0, "name": "Молоко"},
+                {"id": 7, "parentId": 3, "name": "Молоко пастеризованное"},
+            ]})
+        calls.append(request.url.params["categoryId"])
+        return httpx.Response(200, json={"items": [product_raw], "total": 1})
+
+    pages = [page async for page in adapter.lenta.request(
+        "100", categories=["3", "7", "99"], transport=httpx.MockTransport(handler)
+    )]
+    assert len(pages) == 1 and calls == ["3"]

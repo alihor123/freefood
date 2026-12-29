@@ -101,6 +101,10 @@ async def test_failure_does_not_erase_prices_or_stop_another_chain(catalog, monk
         assert (await db.get(CityCatalogState, (1, 2))).status == "ready"
         page = await queries.list_products(ProductFilters(), 1, db, {11, 21})
         assert page.total == 2
+        filters = await queries.get_catalog_filters(1, db)
+        assert filters.locations is None
+        assert {store.code for store in filters.stores} == {"lenta", "monetka"}
+        assert [(c.code, c.product_count) for c in filters.categories] == [("dairy", 2)]
         assert {p.store_id: p.current_price for p in page.items} == {1: 61, 2: 51}
         assert all(p.loyalty_card for p in page.items)
 
@@ -112,6 +116,8 @@ async def test_expanded_catalog_tracking_and_manual_refresh(catalog):
     assert sources["lenta"].catalog_calls == ["1", "2"]
     assert sources["monetka"].catalog_calls == ["1", "2"]
     async with sessions() as db:
+        filters = await queries.get_catalog_filters(1, db)
+        assert {point.id for point in filters.locations} == {11, 12, 21, 22}
         page = await queries.list_products(ProductFilters(location_ids=[12]), 1, db, {11, 21})
         assert {p.store_id: p.current_price for p in page.items} == {1: 62, 2: 61}
         product = await db.scalar(select(Product).where(Product.store_id == 1))
@@ -180,3 +186,23 @@ async def test_favorites_stay_separate_across_chains(catalog):
         await replace_favorites(db, user, 1, [11, 22])
         await db.commit()
         assert set(await db.scalars(select(FavoriteLocation.location_id))) == {11, 22}
+
+
+@pytest.mark.anyio
+async def test_two_manual_checks_share_one_network_request(catalog):
+    sessions, sources = catalog
+    await sync.update_expanded_catalog()
+    async with sessions() as db:
+        product_id = await db.scalar(select(Product.id).where(Product.store_id == 1))
+        offer = await db.scalar(select(ProductOffer).where(ProductOffer.location_id == 11))
+        offer.last_checked = None
+        db.add(FavoriteLocation(user_id=1, location_id=11))
+        await db.commit()
+
+    async def open_product():
+        async with sessions() as db:
+            return await refresh_product_offer(product_id, 1, 0, 1, db)
+
+    results = await asyncio.gather(open_product(), open_product())
+    assert all(result.product.current_price == 61 for result in results)
+    assert sources["lenta"].point_calls == [("1", "42")]

@@ -31,8 +31,8 @@ def normalize_retail_id(value: object) -> str:
 
 def _validate_point(raw: dict[str, Any], city_code: str) -> dict[str, Any]:
     """Проверяет обязательные поля и явно подтверждённый продуктовый тип."""
-    external_id = str(raw.get("external_id", "")).strip()
-    address = str(raw.get("address", "")).strip()
+    external_id = str(raw.get("external_id") or "").strip()
+    address = str(raw.get("address") or "").strip()
     if not external_id or not address:
         raise ValueError("У каждой точки должны быть external_id и address")
     if raw.get("city_code") != city_code:
@@ -183,6 +183,8 @@ async def import_points(
         if row.city_id != city.id:
             raise ValueError(f"ID {external_id}: точка уже привязана к другому городу")
         address_was_reviewed = row.address == point["address"]
+        if row.is_active and not address_was_reviewed:
+            raise ValueError(f"ID {external_id}: изменился адрес активной точки, проверьте сопоставление")
         if apply:
             row.city_id = city.id
             row.address = point["address"]
@@ -213,13 +215,14 @@ async def main() -> None:
     args = parser.parse_args()
     try:
         async with AsyncSessionLocal() as db:
-            city = await db.scalar(select(City).where(City.code == args.city))
-            if city is None:
+            city_name = await db.scalar(select(City.name).where(City.code == args.city))
+            if city_name is None:
                 raise ValueError(f"Город с кодом {args.city} не найден")
+            await db.rollback()  # Не держим транзакцию во время запроса к сети.
             if args.file:
                 points = parse_file(args.file, args.city)
             elif args.store in LENTA_BRANDS:
-                points = await fetch_lenta_points(args.store, city.name)
+                points = await fetch_lenta_points(args.store, city_name)
                 points = [
                     {**point, "city_code": args.city, "is_grocery": True}
                     for point in points

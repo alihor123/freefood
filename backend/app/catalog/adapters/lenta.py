@@ -197,8 +197,10 @@ class CatalogAdapter:
                 ]
             else:
                 selected = [by_id[str(value)] for value in categories if str(value) in by_id]
-                if len(selected) != len(categories):
-                    raise ValueError("Одна или несколько категорий отсутствуют в дереве API")
+                # В одной точке может не быть части категорий сети.
+                # Если выбрана вся группа, её дочерние разделы уже войдут в обход.
+                requested = {str(item["id"]) for item in selected}
+                selected = [item for item in selected if str(item.get("parentId")) not in requested]
             if not selected:
                 raise ValueError("API не вернул подходящих корневых категорий")
 
