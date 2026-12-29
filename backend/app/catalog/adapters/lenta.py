@@ -250,7 +250,7 @@ class CatalogAdapter:
         proxy: str | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> ProductData | None:
-        """Получает одну карточку; 404 означает отсутствие товара."""
+        """Получает карточку товара для одной точки."""
         del store_type
         async with httpx.AsyncClient(
             base_url=BASE_URL, timeout=30, proxy=proxy, transport=transport
@@ -259,7 +259,9 @@ class CatalogAdapter:
                 f"/catalog/v1/items/{quote(external_id, safe='')}",
                 params=self._params(store_code, self.default_channel),
             )
-            if response.status_code == 404:
+            # У Монетки даже весь каталог точки может возвращать 404.
+            # Пропускаем такую проверку, чтобы не стереть последнюю цену.
+            if response.status_code == 404 and self.retail_brand != "mntk":
                 return None
             response.raise_for_status()
             raw = response.json()

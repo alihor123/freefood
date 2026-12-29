@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.auth.models import User
 from app.catalog import queries, sync
 from app.catalog.adapters import registry
+from app.catalog.adapters.lenta import monetka
 from app.catalog.adapters.schemas import ProductData
 from app.catalog.category_mapping import UNIVERSAL_CATEGORIES
 from app.catalog.models import AppCategory, Product, ProductOffer, Store, StoreLocation
@@ -206,3 +207,37 @@ async def test_two_manual_checks_share_one_network_request(catalog):
     results = await asyncio.gather(open_product(), open_product())
     assert all(result.product.current_price == 61 for result in results)
     assert sources["lenta"].point_calls == [("1", "42")]
+
+
+@pytest.mark.anyio
+async def test_monetka_missing_catalog_does_not_clear_saved_offer(catalog, monkeypatch):
+    sessions, sources = catalog
+    await sync.update_expanded_catalog()
+
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(404, json={"code": "NOT_FOUND", "message": "Товар не найден"})
+
+    async def fetch(store_code, external_id, **kwargs):
+        return await monetka.fetch_product(
+            store_code, external_id, transport=httpx.MockTransport(handler), **kwargs
+        )
+
+    monkeypatch.setattr(sources["monetka"], "fetch_product", fetch)
+    async with sessions() as db:
+        query = select(ProductOffer).where(ProductOffer.location_id == 21)
+        offer = await db.scalar(query)
+        product_id = offer.product_id
+        offer.last_checked = None
+        db.add(FavoriteLocation(user_id=1, location_id=21))
+        await db.commit()
+
+        result = await refresh_product_offer(product_id, 1, 0, 1, db)
+        assert [r.url.params["retailBrand"] for r in requests] == ["mntk"]
+        assert result.failed_locations == 1
+        await db.refresh(offer)
+        assert offer.in_stock is True
+        assert offer.current_price_kopecks == 6100
+        assert offer.last_checked is None
