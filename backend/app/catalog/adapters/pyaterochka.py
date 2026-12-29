@@ -11,7 +11,8 @@ from app.catalog.adapters.schemas import ProductData
 
 BASE_URL = "https://5d.5ka.ru/api"
 STORE_MODE = "store"
-PAGE_SIZE = 30
+# Верхняя граница клиента pyaterochka-api 0.2.2 не включает 500.
+PAGE_SIZE = 499
 _CACHE_LIMIT = 2_000
 _HEADERS = {
     "accept": "application/json, text/plain, */*",

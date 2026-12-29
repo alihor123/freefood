@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.auth.models import User
+from app.catalog.models import Store, StoreLocation
 from app.catalog.sync import update_catalog
 from app.cities.models import City, CityCatalogState
 from app.cities.schemas import CitySelection, CityStatus
@@ -38,23 +39,28 @@ async def _city_status(
     """Первый визит запускает одну общую загрузку для всех пользователей города."""
     if not city_is_enabled(city.code):
         return CityStatus(city=city, status="failed")
-    states = list(
-        await db.scalars(
-            select(CityCatalogState).where(CityCatalogState.city_id == city.id)
-        )
-    )
-    if any(state.last_success_at is not None for state in states):
-        return CityStatus(city=city, status="ready")
-    has_preview = any(state.status == "partial" for state in states)
-    if not await db.scalar(
-        select(City.id).where(City.id == city.id, city_has_locations())
-    ):
+    # Старая сеть уже готова, а у новой в этом городе ещё нет ни одной загрузки.
+    active_stores = set(await db.scalars(
+        select(Store.id).join(StoreLocation).where(
+            StoreLocation.city_id == city.id, StoreLocation.is_active, Store.is_active
+        ).distinct()
+    ))
+    if not active_stores:
         return CityStatus(city=city, status="failed")
+    states = list(await db.scalars(
+        select(CityCatalogState).where(
+            CityCatalogState.city_id == city.id, CityCatalogState.store_id.in_(active_stores)
+        )
+    ))
+    has_preview = any(state.status == "partial" or state.last_success_at for state in states)
+    missing = active_stores - {state.store_id for state in states}
+    if not missing and all(state.last_success_at for state in states):
+        return CityStatus(city=city, status="ready")
     jobs = request.app.state.city_catalog_jobs
     if city.id in jobs:
         return CityStatus(city=city, status="ready" if has_preview else "loading")
     if not settings.CATALOG_UPDATE_ENABLED or (
-        not retry and any(state.status == "failed" for state in states)
+        not retry and not missing and any(state.status == "failed" for state in states)
     ):
         return CityStatus(city=city, status="ready" if has_preview else "failed")
     jobs[city.id] = asyncio.create_task(_load_city_catalog(city.id, jobs))

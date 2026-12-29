@@ -60,6 +60,7 @@ def test_request_reads_sap_store_categories_and_products():
     assert pages[0][0].external_id == "777"
     assert pages[0][0].current_price_kopecks == 8990
     assert calls[0].url.params["mode"] == "store"
+    assert calls[1].url.params["limit"] == "499"
     assert "/stores/S105/" in str(calls[0].url)
     assert pyaterochka.category_page_count("S105", "9") == 1
 

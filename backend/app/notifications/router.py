@@ -65,18 +65,8 @@ async def list_notifications(
             price_kopecks=notification.price_kopecks,
             previous_price_kopecks=notification.previous_price_kopecks,
             discount_percent=notification.discount_percent,
-            loyalty_card=any(
-                offer.get("loyalty_card", False)
-                for offer in notification.offers or []
-            ),
-            price_unit=next(
-                (
-                    offer.get("price_unit")
-                    for offer in notification.offers or []
-                    if offer.get("price_unit")
-                ),
-                None,
-            ),
+            loyalty_card=notification.best_offer.get("loyalty_card", False),
+            price_unit=notification.best_offer.get("price_unit"),
             created_at=notification.created_at,
             read_at=notification.read_at,
             image_url=image_url,

@@ -69,11 +69,9 @@ def format_message(notification: Notification) -> str:
     if notification.price_kopecks is not None:
         value = Decimal(notification.price_kopecks) / 100
         price_text = f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
-        unit = (notification.offers or [{}])[0].get("price_unit")
+        unit = notification.best_offer.get("price_unit")
         suffix = f"/{html.escape(unit)}" if unit else ""
-        card = " по карте" if any(
-            offer.get("loyalty_card", False) for offer in notification.offers or []
-        ) else ""
+        card = " по карте" if notification.best_offer.get("loyalty_card") else ""
         price = f"\nЦена{card}: {price_text} ₽{suffix}"
     return (
         f"🔥 Скидка {discount}%\n<b>{product_name}</b>{price}\n\n"
@@ -196,12 +194,9 @@ async def _send_group(
         if category_name is None and notification.price_kopecks is not None:
             price = Decimal(notification.price_kopecks) / 100
             price_text = f"{price:.2f}".rstrip("0").rstrip(".").replace(".", ",")
-            unit = (notification.offers or [{}])[0].get("price_unit")
+            unit = notification.best_offer.get("price_unit")
             suffix = f"/{unit}" if unit else ""
-            card = " по карте" if any(
-                offer.get("loyalty_card", False)
-                for offer in notification.offers or []
-            ) else ""
+            card = " по карте" if notification.best_offer.get("loyalty_card") else ""
             title += f"\nЦена{card}: {price_text} ₽{suffix}"
         await send_vk_message(
             vk_api, external_id, f"{title}\n\nОткройте приложение, чтобы посмотреть подробности",

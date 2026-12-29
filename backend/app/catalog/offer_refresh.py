@@ -1,8 +1,8 @@
 """Проверка одной точки при открытой карточке товара."""
 
 import asyncio
+import logging
 from datetime import datetime, timedelta
-from decimal import InvalidOperation
 
 import httpx
 from fastapi import HTTPException
@@ -10,7 +10,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.catalog import sync
-from app.catalog.adapters import magnit
+from app.catalog.adapters.registry import SOURCES, fetch_point, pause_if_limited
 from app.catalog.adapters.schemas import ProductData
 from app.favorites.models import FavoriteLocation
 from app.catalog.models import Product, ProductOffer, Store, StoreLocation
@@ -62,9 +62,13 @@ def _unchecked_locations(
     )
 
 
-def _check_source_pause() -> None:
-    """Возвращает срок ожидания, пока действует общая пауза Магнита."""
-    retry_after = sync.source_retry_after()
+logger = logging.getLogger(__name__)
+
+
+def _check_source_pause(code: str) -> None:
+    if code not in SOURCES:
+        raise HTTPException(503, "Магазин временно недоступен")
+    retry_after = SOURCES[code].retry_after()
     if retry_after:
         raise HTTPException(
             429,
@@ -73,41 +77,26 @@ def _check_source_pause() -> None:
         )
 
 
-async def _fetch_offer(location: StoreLocation, external_id: str) -> tuple[ProductData | None, bool]:
-    """Принимает только известное наличие нужного товара в запрошенной точке."""
+async def _fetch_offer(
+    code: str, location: StoreLocation, external_id: str
+) -> tuple[ProductData | None, bool]:
+    """Не считаем сбой источника доказательством отсутствия товара."""
     try:
-        # Оставляем запас до 30-секундного таймаута фронтенда.
         async with asyncio.timeout(20):
-            raw = await magnit.fetch_product(
-                location.external_id,
-                external_id,
-                store_type=location.store_type,
-                proxy=await sync._city_proxy(location.city_id),
-            )
-        item = magnit.parse_point_offer(
-            raw, store_code=location.external_id, product_id=external_id
-        )
-        return item, False
-    except httpx.HTTPStatusError as error:
-        if error.response.status_code == 404:
+            proxy = await sync._city_proxy(location.city_id) if code == "magnit" else None
+            item = await fetch_point(code, location, external_id, proxy)
+            # У Магнита None означает неверную карточку. Остальные адаптеры
+            # возвращают None только при ответе 404 для выбранного товара.
+            return item, item is None and code != "magnit"
+    except Exception as exc:
+        if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code == 404:
             return None, True
-        return None, False
-    except magnit.MagnitRateLimitError as error:
-        sync.pause_source(error)
-        raise HTTPException(
-            429,
-            "Источник временно ограничил запросы",
-            headers={"Retry-After": str(sync.source_retry_after())},
-        ) from error
-    except (
-        httpx.HTTPError,
-        TimeoutError,
-        RuntimeError,
-        KeyError,
-        TypeError,
-        ValueError,
-        InvalidOperation,
-    ):
+        logger.warning(
+            "Сеть %s, город %s, точка %s: ручное обновление товара %s: %s",
+            code, location.city_id, location.external_id, external_id, exc,
+        )
+        if pause_if_limited(code, exc):
+            _check_source_pause(code)
         return None, False
 
 
@@ -123,13 +112,14 @@ async def refresh_product_offer(
 ) -> ProductOfferRefreshResponse:
     """Проверяет один адрес и возвращает карточку с новым прогрессом."""
     offer_since = utc_now() - timedelta(hours=settings.PRODUCT_OFFER_MAX_AGE_HOURS)
-    external_id = await db.scalar(
-        select(Product.external_id)
+    target_product = (await db.execute(
+        select(Product.external_id, Store.code)
         .join(Store, Store.id == Product.store_id)
         .where(Product.id == product_id, Store.is_active)
-    )
-    if external_id is None:
+    )).first()
+    if target_product is None:
         raise HTTPException(404, "Товар не найден")
+    external_id, code = target_product
     if scope == "selected" and not location_ids:
         raise HTTPException(422, "Для выбранного обхода укажите адреса")
 
@@ -163,14 +153,14 @@ async def refresh_product_offer(
         await db.rollback()
         # Плановый обход не задерживает ручную проверку выбранного адреса.
         # Перечитываем точку: другой запрос мог успеть сохранить свежий результат.
-        _check_source_pause()
+        _check_source_pause(code)
         location = await db.scalar(target.order_by(StoreLocation.id).limit(1))
         if location is not None:
             after_location_id = location.id
             # Отсоединяем точку, чтобы закрыть транзакцию на время HTTP-запроса.
             db.expunge(location)
             await db.rollback()
-            item, not_listed = await _fetch_offer(location, external_id)
+            item, not_listed = await _fetch_offer(code, location, external_id)
             if not_listed:
                 offer = await db.scalar(select(ProductOffer).where(ProductOffer.product_id == product_id, ProductOffer.location_id == location.id))
                 if offer is None:
@@ -180,7 +170,9 @@ async def refresh_product_offer(
                 offer.previous_price_kopecks = None
                 offer.discount_percent = None
                 offer.quantity = None
-                offer.in_stock = None
+                offer.in_stock = False
+                offer.loyalty_card = False
+                offer.price_unit = None
                 offer.last_checked = utc_now()
                 await db.commit()
             elif item is None:

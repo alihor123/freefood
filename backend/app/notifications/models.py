@@ -52,6 +52,11 @@ class Notification(Base):
     offers: Mapped[list[dict] | None] = mapped_column(JSON)
     read_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
 
+    @property
+    def best_offer(self) -> dict:
+        """При создании уведомления адреса сортируются по возрастанию цены."""
+        return self.offers[0] if self.offers else {}
+
 
 class NotificationOfferState(Base):
     """Последняя достоверная цена предложения для правила пользователя."""
