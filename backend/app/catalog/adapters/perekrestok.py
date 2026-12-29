@@ -59,7 +59,7 @@ async def _json(client: httpx.AsyncClient, method: str, path: str, **kwargs: Any
         raise ValueError(f"Перекрёсток вернул не JSON: {path}") from exc
 
 
-async def _session(client: httpx.AsyncClient, store_code: str) -> None:
+async def _session(client: httpx.AsyncClient, store_code: str) -> str:
     """Создаёт обычную гостевую сессию и выбирает точку самовывоза."""
     response = await client.get("/")
     if response.status_code == 403:
@@ -69,7 +69,13 @@ async def _session(client: httpx.AsyncClient, store_code: str) -> None:
             response=response,
         )
     response.raise_for_status()
-    await _json(client, "PUT", f"/delivery/mode/pickup/{store_code}")
+    path = f"/delivery/mode/pickup/{store_code}"
+    result = await _json(client, "PUT", path)
+    # Если выбор не применился, сайт может продолжить показывать магазин по умолчанию.
+    shop = _content(result, path).get("shop")
+    if not isinstance(shop, dict) or str(shop.get("id")) != store_code or not shop.get("sapId"):
+        raise ValueError("Перекрёсток не подтвердил выбранную точку")
+    return str(shop["sapId"])
 
 
 def _content(payload: Any, path: str) -> dict[str, Any]:
@@ -197,7 +203,7 @@ async def request(
     async with httpx.AsyncClient(
         base_url=BASE_URL, headers=_headers(), timeout=20, transport=transport, proxy=proxy
     ) as client:
-        await _session(client, store_code)
+        sap_id = await _session(client, store_code)
         tree = _category_tree(_content(await _json(client, "POST", "/catalog/tree"), "/catalog/tree"))
         if categories is not None:
             selected = {str(value) for value in categories}
@@ -225,6 +231,8 @@ async def request(
                     },
                 )
                 content = _content(payload, "/catalog/product/feed")
+                if str(content.get("sapId")) != sap_id:
+                    raise ValueError("Перекрёсток вернул каталог другой точки")
                 raw_items, total_items = _find_products(content)
                 # Сервер может вернуть 48 товаров даже при perPage=100.
                 next_page = (content.get("paginator") or {}).get("nextPageExists")

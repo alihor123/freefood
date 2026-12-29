@@ -184,12 +184,18 @@ async def request(
             params={"mode": STORE_MODE, "include_subcategories": "1", "include_restrict": "true"},
         )
         response.raise_for_status()
-        tree = _flatten_categories(_items(response.json(), "categories"))
+        # Весь раздел уже содержит товары его подразделов. Раскрываем
+        # дерево только для поиска конкретных ID из отслеживаний.
+        tree = _items(response.json(), "categories")
         if not tree:
             raise ValueError("Пятёрочка вернула пустой список категорий")
         if categories is not None:
             selected = {str(category_id) for category_id in categories}
-            tree = [item for item in tree if str(item["id"]) in selected]
+            tree = [item for item in _flatten_categories(tree) if str(item["id"]) in selected]
+        else:
+            # Подборка акций повторяет обычные разделы. Сначала сохраняем
+            # товар в его основной категории и только потом ищем новые PLU.
+            tree.sort(key=lambda item: "выручает" in item["name"].lower())
         if not tree:
             raise ValueError("Пятёрочка не вернула выбранные категории")
         pages = 0

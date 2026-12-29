@@ -58,13 +58,13 @@ async def test_request_selects_shop_and_yields_products(product_raw):
         if request.url.path == "/":
             return httpx.Response(200, text="guest")
         if request.url.path.endswith("/delivery/mode/pickup/shop-1"):
-            return httpx.Response(200, json={"content": {}})
+            return httpx.Response(200, json={"content": {"shop": {"id": "shop-1", "sapId": "A"}}})
         if request.url.path.endswith("/catalog/tree"):
             return httpx.Response(200, json={"content": {"items": [
                 {"category": {"id": 10, "title": "Молоко"}}
             ]}})
         if request.url.path.endswith("/catalog/product/feed"):
-            return httpx.Response(200, json={"content": {"items": [product_raw], "pagination": {"total": 1}}})
+            return httpx.Response(200, json={"content": {"sapId": "A", "items": [product_raw], "pagination": {"total": 1}}})
         return httpx.Response(404)
 
     pages = [page async for page in perekrestok.request(
@@ -97,8 +97,8 @@ async def test_repeated_page_cannot_loop_forever(product_raw):
                 {"category": {"id": 10, "title": "Сыры"}}
             ]}})
         if path.endswith("/feed"):
-            return httpx.Response(200, json={"content": {"items": [product_raw], "total": 2}})
-        return httpx.Response(200, json={"content": {}})
+            return httpx.Response(200, json={"content": {"sapId": "A", "items": [product_raw], "total": 2}})
+        return httpx.Response(200, json={"content": {"shop": {"id": 1, "sapId": "A"}}})
 
     with pytest.raises(ValueError, match="повторил"):
         async for _ in perekrestok.request("1", transport=httpx.MockTransport(handler)):
@@ -132,10 +132,10 @@ async def test_server_paginator_overrides_page_length(product_raw):
             import json
             page = json.loads(request.content)["page"]
             return httpx.Response(200, json={"content": {
-                "items": [{**product_raw, "plu": page}],
+                "sapId": "A", "items": [{**product_raw, "plu": page}],
                 "paginator": {"current": page, "nextPageExists": page == 1},
             }})
-        return httpx.Response(200, json={"content": {}})
+        return httpx.Response(200, json={"content": {"shop": {"id": 1, "sapId": "A"}}})
 
     pages = [page async for page in perekrestok.request("1", transport=httpx.MockTransport(handler))]
     assert [page[0].external_id for page in pages] == ["1", "2"]
@@ -149,3 +149,23 @@ def test_separate_conditional_price_leaves_single_item_price():
     })
     assert product.current_price_kopecks == 18499
     assert product.discount_percent == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("shop_id, sap_id", [(7, "B250"), (321, "2053"), (321, None)])
+async def test_rejects_another_or_unconfirmed_shop(shop_id, sap_id, product_raw):
+    def handler(request):
+        path = request.url.path
+        if path == "/":
+            return httpx.Response(200)
+        if path.endswith("/pickup/321"):
+            content = {"shop": {"id": shop_id, "sapId": "B250"}}
+        elif path.endswith("/tree"):
+            content = {"items": [{"category": {"id": 113, "title": "Сыры"}}]}
+        else:
+            content = {"sapId": sap_id, "items": [product_raw]}
+        return httpx.Response(200, json={"content": content})
+
+    with pytest.raises(ValueError, match="точк"):
+        async for _ in perekrestok.request("321", transport=httpx.MockTransport(handler)):
+            pytest.fail("Нельзя сохранять чужие цены")

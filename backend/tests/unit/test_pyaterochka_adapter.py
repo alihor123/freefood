@@ -178,3 +178,24 @@ def test_conditional_discount_is_not_the_price_of_one_item():
     }, store_code="39HZ")
     assert product.current_price_kopecks == 13499
     assert product.discount_percent == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("selection, expected", [(None, "parent"), (["child"], "child")])
+async def test_full_scan_does_not_repeat_subcategories(selection, expected):
+    def handler(request):
+        if request.url.path.endswith("/categories"):
+            return httpx.Response(200, json=[{
+                "id": "parent", "name": "Молочные продукты, яйца",
+                "categories": [{"id": "child", "name": "Молоко"}],
+            }])
+        assert request.url.path.endswith(f"/{expected}/products")
+        return httpx.Response(200, json={"products": [
+            {"plu": 1, "name": "Молоко", "prices": {"regular": 99}},
+        ]})
+
+    pages = [page async for page in pyaterochka.request(
+        "39HZ", categories=selection, transport=httpx.MockTransport(handler),
+    )]
+    assert len(pages) == 1
+    assert pages[0][0].external_category_id == expected
