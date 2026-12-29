@@ -34,6 +34,8 @@ class NotificationRead(BaseModel):
     price_kopecks: int | None
     previous_price_kopecks: int | None
     discount_percent: Decimal
+    loyalty_card: bool
+    price_unit: str | None
     created_at: datetime
     read_at: datetime | None
 

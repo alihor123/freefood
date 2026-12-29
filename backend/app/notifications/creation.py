@@ -4,14 +4,14 @@ from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.models import User
 from app.catalog.models import Product, ProductOffer, StoreLocation
 from app.database import utc_now
 from app.favorites.models import FavoriteLocation
-from app.notifications.models import Notification
+from app.notifications.models import Notification, NotificationOfferState
 from app.notifications.schemas import NotificationCreate
 from app.tracking.models import TrackingRule
 
@@ -41,7 +41,7 @@ def build_offer_notification(
         store_name=store_name,
         price_kopecks=best_offer.current_price_kopecks,
         previous_price_kopecks=best_offer.previous_price_kopecks,
-        discount_percent=max(offer.discount_percent for offer, _ in offers),
+        discount_percent=best_offer.discount_percent,
     )
     return Notification(
         **data.model_dump(),
@@ -54,6 +54,8 @@ def build_offer_notification(
                 "price_kopecks": offer.current_price_kopecks,
                 "previous_price_kopecks": offer.previous_price_kopecks,
                 "discount_percent": str(offer.discount_percent),
+                "loyalty_card": offer.loyalty_card,
+                "price_unit": offer.price_unit,
             }
             for offer, location in offers
         ],
@@ -61,7 +63,7 @@ def build_offer_notification(
 
 
 async def _load_notification_state(db: AsyncSession, products: dict, city_id: int):
-    """Загружает правила, историю отправок и избранные адреса пользователей."""
+    """Загружает правила, цены предложений и избранные адреса."""
     rules = (
         await db.scalars(
             select(TrackingRule)
@@ -80,22 +82,18 @@ async def _load_notification_state(db: AsyncSession, products: dict, city_id: in
             .order_by(TrackingRule.product_id.is_(None), TrackingRule.id)
         )
     ).all()
-    previous = {
-        (user_id, product_id): created_at
-        for user_id, product_id, created_at in await db.execute(
-            select(
-                Notification.user_id,
-                Notification.product_id,
-                func.max(Notification.created_at),
+    states = {}
+    if rules:
+        state_rows = await db.scalars(
+            select(NotificationOfferState).where(
+                NotificationOfferState.user_id.in_({rule.user_id for rule in rules}),
+                NotificationOfferState.product_id.in_(products),
             )
-            .where(
-                Notification.city_id == city_id,
-                Notification.user_id.in_({rule.user_id for rule in rules}),
-                Notification.product_id.in_(products),
-            )
-            .group_by(Notification.user_id, Notification.product_id)
         )
-    }
+        states = {
+            (state.user_id, state.product_id, state.location_id): state
+            for state in state_rows
+        }
     favorite_locations = {}
     if rules:
         favorite_rows = await db.execute(
@@ -105,47 +103,75 @@ async def _load_notification_state(db: AsyncSession, products: dict, city_id: in
         )
         for user_id, location_id in favorite_rows:
             favorite_locations.setdefault(user_id, set()).add(location_id)
-    return rules, previous, favorite_locations
+    return rules, states, favorite_locations
 
 
-def _build_product_notifications(
+async def _build_product_notifications(
     product: Product,
     store_name: str,
     matching_rules: list[TrackingRule],
     product_offers: list[tuple[ProductOffer, StoreLocation, datetime | None]],
     favorite_locations: dict[int, set[int]],
-    previous: dict[tuple[int, int], datetime | None],
+    states: dict[tuple[int, int, int], NotificationOfferState],
+    db: AsyncSession,
 ) -> list[Notification]:
     """Создаёт не более одного события на пользователя для товара."""
     notifications = []
-    notified = set()
+    rules_by_user = defaultdict(list)
     for rule in matching_rules:
-        if rule.user_id in notified:
-            continue
-        matches = [
-            (offer, location, updated)
-            for offer, location, updated in product_offers
-            if location.id in favorite_locations.get(rule.user_id, set())
-            if rule_matches(rule, offer.discount_percent)
-        ]
-        last_notice = previous.get((rule.user_id, product.id))
-        if matches and (
-            last_notice is None
-            or any(
-                changed_at is not None and changed_at > last_notice
-                for _, _, changed_at in matches
-            )
-        ):
+        rules_by_user[rule.user_id].append(rule)
+
+    for user_id, user_rules in rules_by_user.items():
+        favorite_ids = favorite_locations.get(user_id, set())
+        matches = []
+        selected_rule = None
+        has_event = False
+        for offer, location, _ in product_offers:
+            # Пропуск магазина или отсутствие товара не доказывают конец акции.
+            if location.id not in favorite_ids or offer.in_stock is not True:
+                continue
+            if not offer.current_price_kopecks:
+                continue
+            key = (user_id, product.id, location.id)
+            state = states.get(key)
+            rule = next((r for r in user_rules if rule_matches(r, offer.discount_percent)), None)
+            if rule is None:
+                if state is not None:
+                    await db.delete(state)
+                    states.pop(key)
+                continue
+            matches.append((offer, location))
+            if selected_rule is None or rule.product_id is not None:
+                selected_rule = rule
+            if state is None:
+                has_event = True
+                state = NotificationOfferState(
+                    user_id=user_id,
+                    product_id=product.id,
+                    location_id=location.id,
+                    price_kopecks=offer.current_price_kopecks,
+                    discount_percent=offer.discount_percent,
+                )
+                db.add(state)
+                states[key] = state
+                continue
+            if offer.discount_percent > state.discount_percent or (
+                offer.discount_percent == state.discount_percent
+                and offer.current_price_kopecks < state.price_kopecks
+            ):
+                has_event = True
+            state.price_kopecks = offer.current_price_kopecks
+            state.discount_percent = offer.discount_percent
+        if has_event and selected_rule is not None:
             notifications.append(
                 build_offer_notification(
                     product,
                     store_name,
-                    rule.user_id,
-                    rule.id,
-                    [(offer, location) for offer, location, _ in matches],
+                    user_id,
+                    selected_rule.id,
+                    matches,
                 )
             )
-            notified.add(rule.user_id)
     return notifications
 
 
@@ -163,12 +189,12 @@ async def create_offer_notifications(
         if location.city_id == city_id
         and offer.in_stock is True
         and offer.current_price_kopecks is not None
-        and offer.discount_percent is not None
+        and offer.current_price_kopecks > 0
     }
     if not products:
         return 0
 
-    rules, previous, favorite_locations = await _load_notification_state(
+    rules, states, favorite_locations = await _load_notification_state(
         db, products, city_id
     )
     by_target = defaultdict(list)
@@ -185,6 +211,7 @@ async def create_offer_notifications(
             and product.id in products
             and offer.in_stock is True
             and offer.current_price_kopecks is not None
+            and offer.current_price_kopecks > 0
         ):
             by_product[product.id].append((offer, location, updated))
 
@@ -194,13 +221,14 @@ async def create_offer_notifications(
             by_target["product", product_id]
             + by_target["category", product.app_category_id]
         )
-        notifications = _build_product_notifications(
+        notifications = await _build_product_notifications(
             product,
             store_name,
             matching_rules,
             by_product[product_id],
             favorite_locations,
-            previous,
+            states,
+            db,
         )
         db.add_all(notifications)
         count += len(notifications)

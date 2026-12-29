@@ -51,3 +51,21 @@ class Notification(Base):
     next_attempt_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     offers: Mapped[list[dict] | None] = mapped_column(JSON)
     read_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class NotificationOfferState(Base):
+    """Последняя достоверная цена предложения для правила пользователя."""
+
+    __tablename__ = "notification_offer_states"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="CASCADE"), primary_key=True
+    )
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("store_locations.id", ondelete="CASCADE"), primary_key=True
+    )
+    price_kopecks: Mapped[int] = mapped_column(Integer, nullable=False)
+    discount_percent: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
