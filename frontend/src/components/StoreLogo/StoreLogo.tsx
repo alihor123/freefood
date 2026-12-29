@@ -1,4 +1,5 @@
 import { useState } from "react"
+import MagnitLogo from "../../assets/magnit.svg?react"
 import styles from "./StoreLogo.module.css"
 
 type StoreLogoProps = {
@@ -37,6 +38,10 @@ export default function StoreLogo({ code, name, logoUrl, className }: StoreLogoP
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const brand = resolveBrand(code, name)
   const showImage = Boolean(logoUrl && failedUrl !== logoUrl)
+
+  if (!showImage && brand === brands.magnit) {
+    return <MagnitLogo className={className ?? styles.logo} aria-hidden="true" />
+  }
 
   return (
     <span className={`${styles.logo} ${className ?? ""}`} aria-hidden="true">

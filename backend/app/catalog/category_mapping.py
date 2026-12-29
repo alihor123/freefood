@@ -33,6 +33,11 @@ UNIVERSAL_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("electronics", "Техника и электроника"),
     ("health", "Аптечка"),
     ("other", "Другое"),
+    ("canned", "Консервация"),
+    ("auto", "Автотовары"),
+    ("garden", "Дача и сад"),
+    ("sport", "Спорт и отдых"),
+    ("stationery", "Канцтовары и творчество"),
 )
 
 # Соответствие названий категорий Магнита.
@@ -114,14 +119,123 @@ SOURCE_CATEGORY_CODES = {
     "Напитки": "drinks",
 }
 
+# Корневые товарные категории Ленты из catalog API.
+LENTA_SOURCE_CATEGORY_CODES = {
+    "Алкоголь": "alcohol",
+    "Готовая еда": "ready_meals",
+    "Овощи, фрукты": "produce",
+    "Рыба, икра, морепродукты": "fish",
+    "Мясо и птица": "meat",
+    "Молочные продукты, яйцо": "dairy",
+    "Колбаса, сосиски": "sausage",
+    "Сыры": "dairy",
+    "Заморозка": "frozen",
+    "Макароны, крупы, мука": "pantry",
+    "Хлеб и выпечка": "bakery",
+    "Кофе, чай, какао": "hot_drinks",
+    "Масло, майонез, соусы, специи": "condiments",
+    "Напитки": "drinks",
+    "Сладости": "sweets",
+    "Консервация": "canned",
+    "Снеки": "snacks",
+    "Здоровое питание": "pantry",
+    "Бытовая химия": "cleaning",
+    "Уход, гигиена": "personal_care",
+    "Товары для животных": "pet_supplies",
+    "Товары для детей": "baby_care",
+    "Детское питание": "baby_food",
+    "Спорт и отдых": "sport",
+    "Автотовары": "auto",
+    "Дача и сад": "garden",
+    "Кухня": "home",
+    "Бытовая техника": "electronics",
+    "Дом, интерьер": "home",
+    "Канцтовары, хобби, книги": "stationery",
+    "Цветы, растения": "garden",
+    "Энергетические напитки": "energy_drinks",
+    "Энергетики": "energy_drinks",
+    "Пиво": "alcohol",
+    "Пиво, коктейли": "alcohol",
+}
+
 # В смешанных подборках тип определяется по названию товара.
 # Сначала проверяются более точные признаки.
 _TITLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (
+        "auto",
+        (
+            r"автомобил",
+            r"автоаксессуар",
+            r"автохим",
+            r"стеклоомывател",
+            r"ароматизатор.*салон",
+            r"щетк.*стеклоочистител",
+            r"ламп.*автомоб",
+        ),
+    ),
+    (
+        "garden",
+        (
+            r"для дач",
+            r"садов",
+            r"семена",
+            r"рассад",
+            r"удобрени",
+            r"грунт для",
+            r"газон",
+            r"садов.*инструмент",
+            r"полив",
+            r"мангал",
+            r"уголь для мангал",
+        ),
+    ),
+    (
+        "sport",
+        (
+            r"спортивн",
+            r"для фитнес",
+            r"тренировочн",
+            r"туристическ",
+            r"кемпинг",
+            r"рыбалк",
+            r"велосипед",
+            r"мяч",
+            r"гантел",
+            r"эспандер",
+        ),
+    ),
+    (
+        "stationery",
+        (
+            r"канцеляр",
+            r"тетрад",
+            r"блокнот",
+            r"бумага для рисован",
+            r"альбом для рисован",
+            r"краски акварельные",
+            r"краски гуашь",
+            r"краски для рисован",
+            r"набор красок",
+            r"фломастер",
+            r"карандаш",
+            r"ручк.*шариков",
+            r"клей канцеляр",
+            r"пластилин",
+            r"набор для творчества",
+        ),
+    ),
     ("alcohol", (r"алкогол", r"вино", r"пиво", r"водка", r"коньяк", r"шампан")),
     ("baby_food", (r"детск.*(питан|смес|каша)", r"смесь.*молоч")),
     (
         "pet_supplies",
-        (r"для кош", r"для собак", r"корм.*(кош|собак)", r"наполнител.*кош"),
+        (
+            r"для кош",
+            r"для собак",
+            r"кошач.*консерв",
+            r"консерв.*(кош|собак)",
+            r"корм.*(кош|собак)",
+            r"наполнител.*кош",
+        ),
     ),
     ("electronics", (r"наушник", r"зарядн", r"кабель", r"батарейк", r"электрон")),
     ("health", (r"лекарств", r"витамин", r"медицин", r"пластыр")),
@@ -129,7 +243,7 @@ _TITLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("cleaning", (r"моющ", r"чистящ", r"стиральн", r"посудомоечн", r"отбеливател")),
     (
         "personal_care",
-        (r"шампун", r"гель для душа", r"зубн.*паст", r"дезодорант", r"крем для рук"),
+        (r"шампун", r"краска для волос", r"гель для душа", r"зубн.*паст", r"дезодорант", r"крем для рук"),
     ),
     ("paper_goods", (r"туалетн.*бумаг", r"салфетк", r"бумажн.*полотен")),
     ("home", (r"посуда", r"контейнер", r"пакет для мусор", r"домашн", r"хозяйственн")),
@@ -138,6 +252,7 @@ _TITLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         "dairy",
         (
             r"молок",
+            r"молоч",
             r"кефир",
             r"йогурт",
             r"творог",
@@ -220,7 +335,7 @@ _TITLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
             r"холодец",
         ),
     ),
-    ("energy_drinks", (r"энергет", r"energy", r"red bull", r"тонизир")),
+    ("energy_drinks", (r"энергет", r"напиток энергет", r"energy", r"red bull", r"тонизир")),
     ("hot_drinks", (r"кофе", r"чай", r"какао")),
     (
         "drinks",
@@ -284,6 +399,20 @@ _TITLE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
     (
+        "canned",
+        (
+            r"консерв",
+            r"тушенк",
+            r"шпрот",
+            r"рыбн.*консерв",
+            r"овощн.*консерв",
+            r"маринован.*(огур|томат|гриб)",
+            r"солен.*(огур|томат|гриб)",
+            r"кукуруз.*консерв",
+            r"горошек консерв",
+        ),
+    ),
+    (
         "pantry",
         (
             r"горошек",
@@ -321,24 +450,33 @@ def normalize_category_text(value: str) -> str:
     return re.sub(r"\s+", " ", normalized).strip()
 
 
+# Названия сети повторяются для тысяч карточек. Нормализуем ключи один раз.
+_MAGNIT_NAMES = {normalize_category_text(k): v for k, v in SOURCE_CATEGORY_CODES.items()}
+_COMMON_NAMES = {normalize_category_text(k): v for k, v in LENTA_SOURCE_CATEGORY_CODES.items()}
+_NEW_STORES = {"lenta", "monetka", "pyaterochka", "perekrestok"}
+
+
 def source_category_code(store_code: str, source_name: str) -> str:
-    """Неизвестная категория попадает в раздел «Другое»."""
-    if store_code != "magnit":
-        return "other"
+    """Сопоставляет категорию магазина с универсальным справочником."""
     name = normalize_category_text(source_name)
-    return next(
-        (
-            code
-            for title, code in SOURCE_CATEGORY_CODES.items()
-            if normalize_category_text(title) == name
-        ),
-        "other",
-    )
+    if store_code == "magnit":
+        return _MAGNIT_NAMES.get(name, "other")
+    if store_code in _NEW_STORES:
+        return _COMMON_NAMES.get(name) or classify_product_category(name)
+    return "other"
 
 
 def product_category_code(store_code: str, source_name: str, product_name: str) -> str:
     """Определяет тип товара в смешанной подборке магазина."""
     fallback = source_category_code(store_code, source_name)
+    if store_code in _NEW_STORES:
+        if fallback == "drinks":
+            specific = classify_product_category(product_name)
+            if specific in {"energy_drinks", "alcohol"}:
+                return specific
+        if fallback != "other":
+            return fallback
+        return classify_product_category(product_name, fallback)
     if store_code != "magnit":
         return fallback
     title = normalize_category_text(product_name)
