@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { motion } from "framer-motion"
 import { useLocation, useNavigate } from "react-router-dom"
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
-import MagnitLogo from "../../assets/magnit.svg?react"
+import StoreLogo from "../../components/StoreLogo/StoreLogo"
 import PageHeader from "../../components/PageHeader/PageHeader"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import TrackingEditor, { type TrackingTarget } from "./TrackingEditor"
@@ -58,7 +58,7 @@ export default function TrackingPage() {
                     {product?.image_url ? <img className={styles.image} src={product.image_url} alt="" /> : CategoryIcon && <CategoryIcon className={`${styles.image} ${styles.categoryImage}`} aria-hidden="true" />}
                     <span className={styles.cardContent}>
                       <span className={styles.targetName}>{product?.name ?? (isProduct ? "Товар" : category?.name ?? "Категория")}</span>
-                      {isProduct && rule.store && <span className={styles.storeMeta}>{rule.store.logo_url ? <img className={styles.storeLogo} src={rule.store.logo_url} alt="" /> : rule.store.code === "magnit" ? <MagnitLogo className={styles.storeLogo} aria-hidden="true" /> : null}{rule.store.name}</span>}
+                      {isProduct && rule.store && <span className={styles.storeMeta}><StoreLogo code={rule.store.code} name={rule.store.name} logoUrl={rule.store.logo_url} className={styles.storeLogo} />{rule.store.name}</span>}
                       <span className={styles.targetMeta}>Скидка от {rule.min_discount_percent}%</span>
                     </span>
                     <ChevronRightIcon className={styles.chevron} aria-hidden="true" />

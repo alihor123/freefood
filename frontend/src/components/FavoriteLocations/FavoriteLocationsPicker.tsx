@@ -9,7 +9,7 @@ import { useRouteSheet } from "../../hooks/useRouteSheet"
 import TelegramBackButtonController from "../TelegramBackButton/TelegramBackButtonController"
 import BottomLoader from "../Loading/BottomLoader"
 import { z } from "zod"
-import MagnitLogo from "../../assets/magnit.svg?react"
+import StoreLogo from "../StoreLogo/StoreLogo"
 import SearchIcon from "../../assets/icons/search.svg?react"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
@@ -277,7 +277,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
             } else addressSheet.setOpen(false)
           }}>
             <Button className={styles.storeButton}>
-              {store.logo_url ? <img className={styles.logo} src={store.logo_url} alt="" /> : <MagnitLogo className={styles.logo} aria-hidden="true" />}
+              <StoreLogo name={store.name} logoUrl={store.logo_url} className={styles.logo} />
               <span className={styles.storeName}>{store.name}</span>
               <span className={styles.storeCount}>{count} из {store.selection_limit}</span>
               <ChevronDownIcon className={styles.chevron} aria-hidden="true" />

@@ -8,6 +8,8 @@ const notificationSchema = z.object({
   product_name: z.string(),
   store_name: z.string(),
   price_kopecks: z.number().nullable(),
+  loyalty_card: z.boolean().optional().default(false),
+  price_unit: z.string().nullable().optional().default(null),
   discount_percent: z.union([z.number(), z.string()]).transform(Number),
   created_at: z.string(),
   image_url: z.string().nullable().default(null),

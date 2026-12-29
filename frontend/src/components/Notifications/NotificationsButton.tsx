@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react"
 import { Link, useLocation, useNavigate } from "react-router-dom"
 import ChevronIcon from "../../assets/icons/chevron-right.svg?react"
-import MagnitLogo from "../../assets/magnit.svg?react"
+import StoreLogo from "../StoreLogo/StoreLogo"
 import { useAuth } from "../../contexts/AuthContext"
 import { useNotifications } from "../../contexts/NotificationsContext"
 import { useDelayedLoading } from "../../hooks/useDelayedLoading"
@@ -30,11 +30,13 @@ function NotificationContent({ notification }: { notification: Notification }) {
         <span className={styles.title}>{notification.product_name}</span>
         <span className={styles.priceRow}>
           {notification.price_kopecks !== null && <span className={styles.price}>{priceFormatter.format(notification.price_kopecks / 100)} ₽</span>}
+          {notification.price_unit && <span className={styles.priceUnit}>за {notification.price_unit}</span>}
           {hasPreviousPrice && previousPrice !== null && <span className={styles.oldPrice}>{priceFormatter.format(previousPrice / 100)} ₽</span>}
           {notification.discount_percent > 0 && <span className={styles.discount}>−{priceFormatter.format(notification.discount_percent)}%</span>}
         </span>
+        {notification.loyalty_card && notification.price_kopecks !== null && <span className={styles.loyaltyCard}>Цена по карте</span>}
         <span className={styles.meta}>
-          {/магнит/i.test(notification.store_name) && <MagnitLogo className={styles.storeLogo} aria-hidden="true" />}
+          <StoreLogo name={notification.store_name} className={styles.storeLogo} />
           <span>{notification.store_name}</span>
           <time dateTime={notification.created_at}>{formatRelativeTime(notification.created_at)}</time>
         </span>

@@ -2,7 +2,7 @@ import { AnimatePresence, useIsPresent } from "framer-motion"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { useLocation, useNavigate, useParams } from "react-router-dom"
 import ChevronDownIcon from "../../assets/icons/chevron-down.svg?react"
-import MagnitLogo from "../../assets/magnit.svg?react"
+import StoreLogo from "../../components/StoreLogo/StoreLogo"
 import TopLoader from "../../components/Loading/TopLoader"
 import TelegramBackButtonController from "../../components/TelegramBackButton/TelegramBackButtonController"
 import { useRouteSheet } from "../../hooks/useRouteSheet"
@@ -86,8 +86,10 @@ function ProductOffersSection({
                 {offer.current_price !== null && offer.current_price > 0 && offer.discount_percent !== null && offer.discount_percent > 0 && (
                   <span className={styles.offerDiscount}>−{new Intl.NumberFormat("ru-RU").format(offer.discount_percent)}%</span>
                 )}
+                {offer.price_unit && <span className={styles.offerUnit}>за {offer.price_unit}</span>}
               </div>
             )}
+            {offer.loyalty_card && <div className={styles.offerLoyalty}>Цена по карте</div>}
           </div>
           <div className={styles.offerMeta}>
             <span className={styles.offerStock} data-available={offer.in_stock === true}>
@@ -344,13 +346,13 @@ export default function ProductPage() {
                 {discount !== null && discount > 0 && (
                   <span className={styles.discount}>−{new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(discount)}%</span>
                 )}
+                {priceSource?.price_unit && <span className={styles.priceUnit}>за {priceSource.price_unit}</span>}
               </div>
+              {priceSource?.loyalty_card && <div className={styles.loyaltyCard}>Цена по карте</div>}
             </div>
 
             <div className={styles.storeLine}>
-              {displayedStoreLogoUrl
-                ? <img className={styles.storeLogo} src={displayedStoreLogoUrl} alt="" />
-                : displayedStoreCode === "magnit" && <MagnitLogo className={styles.storeLogo} aria-hidden="true" />}
+              <StoreLogo code={displayedStoreCode} name={displayedStore} logoUrl={displayedStoreLogoUrl} className={styles.storeLogo} />
               {status === "loading" && !displayedStore
                 ? <div className={styles.skeletonLineShort} aria-hidden="true" />
                 : <span>{displayedStore || "Магазин не указан"}</span>}

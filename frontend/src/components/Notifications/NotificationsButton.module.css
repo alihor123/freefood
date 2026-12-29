@@ -183,6 +183,17 @@
   height: 16px;
 }
 
+.priceUnit {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.loyaltyCard {
+  color: #168344;
+  font-size: 11px;
+  font-weight: 600;
+}
+
 .footer {
   display: flex;
   height: 50px;

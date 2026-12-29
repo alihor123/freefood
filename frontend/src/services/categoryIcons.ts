@@ -27,6 +27,11 @@ import HomeIcon from "../assets/categories/custom/home.svg?react"
 import ElectronicsIcon from "../assets/categories/custom/electronics.svg?react"
 import HealthIcon from "../assets/categories/custom/health.svg?react"
 import OtherIcon from "../assets/categories/custom/other.svg?react"
+import CannedIcon from "../assets/categories/custom/canned.svg?react"
+import AutoIcon from "../assets/categories/custom/auto.svg?react"
+import GardenIcon from "../assets/categories/custom/garden.svg?react"
+import SportIcon from "../assets/categories/custom/sport.svg?react"
+import StationeryIcon from "../assets/categories/custom/stationery.svg?react"
 
 // Универсальные названия категорий из backend/app/catalog/category_mapping.py.
 export const categoryIcons: Partial<Record<string, ComponentType<SVGProps<SVGSVGElement>>>> = {
@@ -57,4 +62,9 @@ export const categoryIcons: Partial<Record<string, ComponentType<SVGProps<SVGSVG
   "Техника и электроника": ElectronicsIcon,
   "Аптечка": HealthIcon,
   "Другое": OtherIcon,
+  "Консервация": CannedIcon,
+  "Автотовары": AutoIcon,
+  "Дача и сад": GardenIcon,
+  "Спорт и отдых": SportIcon,
+  "Канцтовары и творчество": StationeryIcon,
 }

@@ -11,7 +11,7 @@ import { useAuth } from "../../contexts/AuthContext"
 import { useTrackingState } from "../../contexts/TrackingContext"
 import { createTracking, deleteTracking, updateTracking, type TrackingRule } from "./tracking.api"
 import styles from "./TrackingPage.module.css"
-import MagnitLogo from "../../assets/magnit.svg?react"
+import StoreLogo from "../../components/StoreLogo/StoreLogo"
 import ChevronRightIcon from "../../assets/icons/chevron-right.svg?react"
 
 export type TrackingTarget = {
@@ -135,9 +135,7 @@ export default function TrackingEditor({ open, onOpenChange, targets, rule, reac
             <div>
               <div className={styles.targetName}>{previewTarget.name}</div>
               {!isCategoryPreview && <div className={styles.targetMeta}>
-                {previewTarget.storeLogoUrl
-                  ? <img className={styles.storeLogo} src={previewTarget.storeLogoUrl} alt="" />
-                  : previewTarget.storeCode === "magnit" ? <MagnitLogo className={styles.storeLogo} aria-hidden="true" /> : null}
+                <StoreLogo code={previewTarget.storeCode} name={previewTarget.storeName} logoUrl={previewTarget.storeLogoUrl} className={styles.storeLogo} />
                 {previewTarget.storeName}
               </div>}
             </div>

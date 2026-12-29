@@ -9,6 +9,8 @@ const productOfferSchema = z.object({
   current_price: nullableNumber,
   previous_price: nullableNumber,
   discount_percent: nullableNumber,
+  loyalty_card: z.boolean().optional().default(false),
+  price_unit: z.string().nullable().optional().default(null),
   quantity: nullableNumber.default(null),
   in_stock: z.boolean().nullable(),
   last_checked: z.string().nullable()

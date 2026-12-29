@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence } from "framer-motion"
 import { useLocation, useNavigate } from "react-router-dom"
 import Logo from "../../assets/logo.svg?react"
-import MagnitLogo from "../../assets/magnit.svg?react"
+import StoreLogo from "../../components/StoreLogo/StoreLogo"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import FilterIcon from "../../assets/icons/filter.svg?react"
 import SearchIcon from "../../assets/icons/search.svg?react"
@@ -292,6 +292,7 @@ export default function CatalogPage() {
               const previousPrice = product.previous_price
               const discount = product.discount_percent
               const hasDiscount = discount !== null && discount > 0
+              const store = storeById.get(product.store_id)
               const storeName = storeNames.get(product.store_id) ?? "Магазин"
               return (
                 <div className={styles.card} key={product.id}>
@@ -324,11 +325,11 @@ export default function CatalogPage() {
                       {hasDiscount && (
                         <span className={styles.discount}>−{priceFormatter.format(discount)}%</span>
                       )}
+                      {product.price_unit && <span className={styles.priceUnit}>за {product.price_unit}</span>}
                     </div>
+                    {product.loyalty_card && <div className={styles.loyaltyCard}>Цена по карте</div>}
                     <div className={styles.store}>
-                      {storeName.toLocaleLowerCase("ru").includes("магнит") && (
-                        <MagnitLogo className={styles.catalogStoreLogo} aria-hidden="true" />
-                      )}
+                      <StoreLogo code={store?.code} name={storeName} logoUrl={store?.logo_url} className={styles.catalogStoreLogo} />
                       <span>{storeName}</span>
                     </div>
                   </div>
@@ -371,9 +372,7 @@ export default function CatalogPage() {
                   checked={draftFilters.storeIds.includes(store.id)}
                   onChange={() => changeStore(store.id)}
                 />
-                {store.name.toLocaleLowerCase("ru").includes("магнит") && (
-                  <MagnitLogo className={styles.storeLogo} aria-hidden="true" />
-                )}
+                <StoreLogo code={store.code} name={store.name} logoUrl={store.logo_url} className={styles.storeLogo} />
                 {store.name}
               </label>
             ))}
@@ -393,7 +392,10 @@ export default function CatalogPage() {
               <SearchCheckboxList
                 options={locations
                   .filter(({ store_id }) => draftFilters.storeIds.length === 0 || draftFilters.storeIds.includes(store_id))
-                  .map(({ id, address }) => ({ id, label: address }))}
+                  .map(({ id, address, store_id }) => ({
+                    id,
+                    label: `${storeNames.get(store_id) ?? stores.find((store) => store.id === store_id)?.name ?? "Магазин"} · ${address}`
+                  }))}
                 selectedIds={draftFilters.locationIds}
                 onSelectionChange={(locationIds) => setDraftFilters((current) => ({ ...current, locationIds }))}
                 searchLabel="Поиск по адресам"
