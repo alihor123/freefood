@@ -103,3 +103,49 @@ async def test_repeated_page_cannot_loop_forever(product_raw):
     with pytest.raises(ValueError, match="повторил"):
         async for _ in perekrestok.request("1", transport=httpx.MockTransport(handler)):
             pass
+
+
+def test_feed_uses_plu_price_tag_and_balance():
+    raw = {
+        "id": 13, "masterData": {"plu": "77", "unitName": "кг"}, "title": "Лук",
+        "priceTag": {"price": 9999, "grossPrice": 11999, "discountMinimumAmount": 0},
+        "balanceState": "many",
+    }
+    product = perekrestok.parse_product(raw)
+    assert product.external_id == "77" and product.price_unit == "кг"
+    assert product.in_stock and product.current_price_kopecks == 9999
+    assert product.discount_percent == 16
+    raw["priceTag"]["discountMinimumAmount"] = 2000
+    product = perekrestok.parse_product(raw)
+    assert product.current_price_kopecks == 11999 and product.discount_percent == 0
+
+
+@pytest.mark.anyio
+async def test_server_paginator_overrides_page_length(product_raw):
+    def handler(request):
+        path = request.url.path
+        if path.endswith("/tree"):
+            return httpx.Response(200, json={"content": {"items": [
+                {"category": {"id": 3, "title": "Молоко"}}
+            ]}})
+        if path.endswith("/feed"):
+            import json
+            page = json.loads(request.content)["page"]
+            return httpx.Response(200, json={"content": {
+                "items": [{**product_raw, "plu": page}],
+                "paginator": {"current": page, "nextPageExists": page == 1},
+            }})
+        return httpx.Response(200, json={"content": {}})
+
+    pages = [page async for page in perekrestok.request("1", transport=httpx.MockTransport(handler))]
+    assert [page[0].external_id for page in pages] == ["1", "2"]
+
+
+def test_separate_conditional_price_leaves_single_item_price():
+    product = perekrestok.parse_product({
+        "masterData": {"plu": 77}, "title": "Сыр",
+        "priceTag": {"price": 18499, "discountMinimumAmount": 2000,
+                     "unitPriceWithConditionalDiscount": 15724, "grossPrice": None},
+    })
+    assert product.current_price_kopecks == 18499
+    assert product.discount_percent == 0

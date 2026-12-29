@@ -93,10 +93,24 @@ def parse_product(raw: dict, *, store_code: str, category: dict | None = None) -
     if product_id is None or not isinstance(name, str) or not name.strip():
         raise ValueError("Пятёрочка вернула карточку без id или названия")
 
-    prices = raw.get("prices") if isinstance(raw.get("prices"), dict) else {}
+    prices = raw.get("prices") or {}
+    if isinstance(prices, list):
+        # У карточки отдельная строка для каждой цены, в каталоге приходит словарь.
+        prices = {
+            row["placement_type"].removesuffix("_primary").removesuffix("_secondary"): row["value"]
+            for row in prices if row.get("placement_type") and row.get("value") is not None
+        }
     regular = prices.get("regular", prices.get("price"))
     discount = prices.get("discount")
-    card_price = prices.get("cpd_promo_price")
+    # В карточке даже цена «от 2 шт.» называется promotional_primary.
+    # В списке она вынесена в cpd_promo_price, её тоже не берём за одну штуку.
+    if discount is None and not raw.get("promo"):
+        discount = prices.get("promotional")
+    # В cpd_promo_price встречаются и «1+1», и акции от нескольких штук.
+    # До подтверждения условий показываем обычную цену одной единицы.
+    card_price = prices.get("loyalty_price")
+    if raw.get("loyalty_card") is True and not raw.get("promo"):
+        card_price = prices.get("cpd_promo_price", card_price)
     markdown = prices.get("markdown")
     current_price = raw.get("price")
     if current_price is None:
@@ -107,6 +121,10 @@ def parse_product(raw: dict, *, store_code: str, category: dict | None = None) -
     if previous_price is None and regular is not None and current_price is not None:
         if Decimal(str(regular)) > Decimal(str(current_price)):
             previous_price = regular
+
+    if previous_price is not None and current_price is not None:
+        if Decimal(str(previous_price)) <= Decimal(str(current_price)):
+            previous_price = None
 
     image_links = raw.get("image_links") if isinstance(raw.get("image_links"), dict) else {}
     media = raw.get("media") if isinstance(raw.get("media"), dict) else {}

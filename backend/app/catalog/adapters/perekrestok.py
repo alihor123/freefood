@@ -125,7 +125,9 @@ def _find_products(content: dict[str, Any]) -> tuple[list[dict[str, Any]], int |
 
 def parse_product(raw: dict[str, Any], category: dict[str, str] | None = None) -> ProductData:
     """Преобразует товар каталога в общую схему приложения."""
-    product_id = raw.get("plu")
+    # В ленте id — внутренний номер. Отдельная карточка открывается по PLU.
+    master = raw.get("masterData") or {}
+    product_id = raw.get("plu") or master.get("plu")
     if product_id is None:
         raise ValueError("У товара Перекрёстка нет идентификатора")
     product_id = str(product_id).removeprefix("plu")
@@ -133,32 +135,36 @@ def parse_product(raw: dict[str, Any], category: dict[str, str] | None = None) -
     if not isinstance(name, str) or not name.strip():
         raise ValueError(f"У товара {product_id} нет названия")
 
-    price = _as_int(raw.get("price"))
-    old_price = _as_int(raw.get("oldPrice") or raw.get("regularPrice"))
-    if isinstance(raw.get("price"), dict):
-        price = _as_int(raw["price"].get("value", raw["price"].get("amount")))
-    if isinstance(raw.get("oldPrice"), dict):
-        old_price = _as_int(raw["oldPrice"].get("value", raw["oldPrice"].get("amount")))
-    discount = raw.get("discountPercent") or raw.get("discount") or 0
+    tag = raw.get("priceTag") or {}
+    price = _as_int(tag.get("price", raw.get("price")))
+    old_price = _as_int(tag.get("grossPrice") or raw.get("oldPrice") or raw.get("regularPrice"))
+    discount = raw.get("discountPercent") or raw.get("discount")
     if isinstance(discount, dict):
-        discount = discount.get("percent") or discount.get("value") or 0
-    try:
-        discount_value = Decimal(str(discount))
-    except InvalidOperation:
-        discount_value = Decimal(0)
+        discount = discount.get("percent")
+    # Цена «от 2 шт.» не должна вызывать уведомление о скидке за одну штуку.
+    if tag.get("discountMinimumAmount") and tag.get("unitPriceWithConditionalDiscount") is None:
+        price, old_price, discount = old_price, None, 0
+    elif discount is None and old_price and price and old_price > price:
+        # В витрине процент округляется вниз до целого.
+        discount = (old_price - price) * 100 // old_price
+    discount_value = Decimal(str(discount or 0))
 
-    image = raw.get("image") or raw.get("imageUrl")
+    image = raw.get("image") or raw.get("primaryImage") or raw.get("imageUrl")
+    if not image and raw.get("images"):
+        image = raw["images"][0]
     if isinstance(image, dict):
-        image = image.get("url")
-    if not image:
-        images = raw.get("images") or []
-        if images and isinstance(images[0], dict):
-            image = images[0].get("url")
-    category_id = (category or {}).get("id") or raw.get("categoryId")
-    category_name = (category or {}).get("name") or raw.get("categoryName")
-    measure = raw.get("measure") or raw.get("unit")
+        template = image.get("cropUrlTemplate") or ""
+        image = image.get("publicUrl") or image.get("url") or template.replace("%s", "450x450-fit")
+    primary = raw.get("primaryCategory") or {}
+    category_id = (category or {}).get("id") or raw.get("categoryId") or primary.get("id")
+    category_name = (category or {}).get("name") or raw.get("categoryName") or primary.get("title")
+    measure = master.get("unitName") or raw.get("measure") or raw.get("unit")
     is_weighted = raw.get("isWeighted") is True or str(measure).lower() in {"кг", "kg", "килограмм"}
     availability = raw.get("available", raw.get("isAvailable"))
+    if availability is None and raw.get("balanceStock") is not None:
+        availability = raw["balanceStock"] > 0
+    if availability is None:
+        availability = {"many": True, "few": True, "none": False}.get(raw.get("balanceState"))
 
     return ProductData(
         external_id=product_id,
@@ -220,7 +226,9 @@ async def request(
                 )
                 content = _content(payload, "/catalog/product/feed")
                 raw_items, total_items = _find_products(content)
-                if not raw_items and (total_items is None or total_items > 0):
+                # Сервер может вернуть 48 товаров даже при perPage=100.
+                next_page = (content.get("paginator") or {}).get("nextPageExists")
+                if not raw_items and (next_page or (next_page is None and total_items != 0)):
                     raise ValueError(f"Пустая или неполная страница категории {category['id']}")
                 products = [parse_product(raw, category) for raw in raw_items]
                 ids = {item.external_id for item in products}
@@ -235,7 +243,10 @@ async def request(
                     return
                 if max_pages_per_category is not None and category_pages >= max_pages_per_category:
                     break
-                if total_items is not None:
+                if isinstance(next_page, bool):
+                    if not next_page:
+                        break
+                elif total_items is not None:
                     if len(seen) >= total_items:
                         break
                 elif len(raw_items) < PAGE_SIZE:

@@ -14,6 +14,7 @@ def test_parse_product_maps_price_card_discount_and_weight_unit():
             "name": "Яблоки",
             "unit": "кг",
             "prices": {"regular": 199.90, "cpd_promo_price": 149.50},
+            "loyalty_card": True,
             "image_links": {"normal": "https://img.example/apple.jpg"},
             "is_available": True,
         },
@@ -133,3 +134,47 @@ def test_request_rejects_repeated_pages():
 
     with pytest.raises(ValueError, match="повторила страницу"):
         asyncio.run(run())
+
+
+def test_point_price_rows_and_bundle_price():
+    raw = {"plu": 55, "name": "Кофе", "is_available": True}
+    detail = pyaterochka.parse_product(
+        {**raw, "prices": [{"placement_type": "regular_primary", "value": "999.99"}]},
+        store_code="S105",
+    )
+    assert detail.current_price_kopecks == 99999
+    bundle = pyaterochka.parse_product(
+        {**raw, "prices": {"regular": "119.98", "cpd_promo_price": "59.99"},
+         "promo": {"n_plus_m": {"units_to_activate": 1, "units_to_add": 1}}},
+        store_code="S105",
+    )
+    assert bundle.current_price_kopecks == 11998
+    assert bundle.discount_percent == 0 and not bundle.loyalty_card
+
+
+def test_promotion_matches_list_and_detail():
+    raw = {"plu": 3671633, "name": "Сливки", "is_available": True}
+    listing = pyaterochka.parse_product(
+        {**raw, "prices": {"regular": "374.99", "discount": "289.99"}}, store_code="39HZ",
+    )
+    detail = pyaterochka.parse_product(
+        {**raw, "prices": [
+            {"placement_type": "promotional_primary", "value": "289.99"},
+            {"placement_type": "regular_secondary", "value": "374.99"},
+        ]}, store_code="39HZ",
+    )
+    assert detail == listing
+    assert detail.current_price_kopecks == 28999
+    assert detail.previous_price_kopecks == 37499
+
+
+def test_conditional_discount_is_not_the_price_of_one_item():
+    product = pyaterochka.parse_product({
+        "plu": 12, "name": "Молоко", "promo": {"rebate": {"units_to_activate": 2}},
+        "prices": [
+            {"placement_type": "promotional_primary", "value": "121.49", "price_signature": "от 2 шт"},
+            {"placement_type": "regular_secondary", "value": "134.99"},
+        ],
+    }, store_code="39HZ")
+    assert product.current_price_kopecks == 13499
+    assert product.discount_percent == 0
