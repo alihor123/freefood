@@ -69,6 +69,7 @@ class LocationRead(BaseModel):
 
     id: int = Field(gt=0)
     address: str = Field(min_length=1)
+    is_active: bool = True
     store_id: int = Field(gt=0)
 
 

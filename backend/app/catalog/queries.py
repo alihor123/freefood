@@ -90,17 +90,23 @@ async def list_stores(city_id: int, db: AsyncSession) -> StoreListResponse:
 async def list_locations(
     city_id: int, db: AsyncSession, store_ids: list[int] | None = None
 ) -> LocationListResponse:
-    """Возвращает активные точки выбранного города для фильтра каталога."""
+    """Справочные адреса видны в списке, но у них нельзя запросить цены."""
     query = (
         select(StoreLocation)
         .join(Store, Store.id == StoreLocation.store_id)
-        .where(StoreLocation.city_id == city_id, StoreLocation.is_active, Store.is_active)
+        .where(
+            StoreLocation.city_id == city_id, Store.is_active,
+            StoreLocation.is_active | (StoreLocation.store_type == "directory"),
+        )
     )
     if store_ids:
         query = query.where(StoreLocation.store_id.in_(store_ids))
     locations = (await db.scalars(query.order_by(Store.name, StoreLocation.address, StoreLocation.id))).all()
     items = [
-        LocationRead(id=location.id, address=location.address, store_id=location.store_id)
+        LocationRead(
+            id=location.id, address=location.address, store_id=location.store_id,
+            is_active=location.is_active,
+        )
         for location in locations
     ]
     return LocationListResponse(items=items, total=len(items))

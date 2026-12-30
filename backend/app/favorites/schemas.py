@@ -20,6 +20,7 @@ class StoreDirectoryResponse(BaseModel):
 class LocationItem(BaseModel):
     id: int
     address: str
+    is_active: bool = True
     is_selected: bool
 
 

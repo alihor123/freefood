@@ -1,0 +1,122 @@
+{
+  "directory_source": "https://rting.ru/hanty-mansijsk/filial/pyaterochka/57657",
+  "points": [
+    {
+      "external_id": "39HZ",
+      "address": "г Ханты-Мансийск, ул Мира, д 51",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "3A3Y",
+      "address": "г Ханты-Мансийск, ул Промышленная, д 2а",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "J947",
+      "address": "г Ханты-Мансийск, ул Заводская, зд 11а",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "37A6",
+      "address": "г Ханты-Мансийск, ул Пионерская, д 114",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "3A64",
+      "address": "г Ханты-Мансийск, ул Рябиновая, д 13",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "3APS",
+      "address": "г Ханты-Мансийск, ул Объездная, д 59",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "3BT5",
+      "address": "г Ханты-Мансийск, ул Ямская, д 10А",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "3BXH",
+      "address": "г Ханты-Мансийск, Тобольский тракт, д 2",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "3CML",
+      "address": "г Ханты-Мансийск, ул Гагарина, д 194",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775309",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Ленина, д 36",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775311",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Объездная, д 67",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775326",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Энгельса, д 44",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775327",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Объездная, д 61",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775331",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Комсомольская, д 65",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775333",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Рознина, д 125",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775335",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Мира, д 46",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:775337",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Строителей, д 111",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    },
+    {
+      "external_id": "rting:5299304",
+      "store_type": "directory",
+      "address": "г Ханты-Мансийск, ул Чехова, д 82, к 1",
+      "city_code": "khanty-mansiysk",
+      "is_grocery": true
+    }
+  ]
+}

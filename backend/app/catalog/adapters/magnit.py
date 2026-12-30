@@ -295,11 +295,22 @@ async def fetch_product(
 def parse_product(raw: dict) -> ProductData:
     """Преобразует одну карточку из request в ProductData.
 
-    Акция «По карте» приходит без процента и старой цены, её скидка считается 0%.
+    Признак цены по карте берётся из явного текста бейджа, а не из полей
+    акции: Магнит может отдавать карточную цену вместе с обычной скидкой.
     """
     promotion = raw.get("promotion") or {}
     discount = promotion.get("discountPercent")
     has_discount = bool(discount)
+    badges = raw.get("badges")
+    loyalty_card = any(
+        isinstance(badge, dict)
+        and isinstance(badge.get("text"), str)
+        and (
+            badge["text"].strip().casefold() == "по карте"
+            or badge["text"].strip().casefold().endswith(" по карте")
+        )
+        for badge in badges
+    ) if isinstance(badges, list) else False
     quantity = raw.get("quantity")
     images = [
         item["url"]
@@ -327,6 +338,7 @@ def parse_product(raw: dict) -> ProductData:
         if raw.get("isMissing") is True
         else (quantity > 0 if quantity is not None else None),
         quantity=Decimal(str(quantity)) if quantity is not None and quantity >= 0 else None,
+        loyalty_card=loyalty_card,
     )
 
 

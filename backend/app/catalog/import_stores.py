@@ -191,7 +191,10 @@ async def import_points(
             row.latitude = point["latitude"]
             row.longitude = point["longitude"]
             row.store_type = point["store_type"]
-            if activate_reviewed and address_was_reviewed:
+            # У справочных адресов нет кода магазина для запросов цен.
+            if row.store_type == "directory":
+                row.is_active = False
+            elif activate_reviewed and address_was_reviewed:
                 row.is_active = True
                 activated += 1
     if activate_reviewed and activated:

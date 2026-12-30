@@ -98,19 +98,20 @@ async def location_page(
     selected_ids: list[int] | None = None,
 ) -> dict:
     """Возвращает страницу активных точек сети с отмеченным избранным."""
-    conditions = [
+    common = [
         StoreLocation.city_id == city_id,
         StoreLocation.store_id == store_id,
-        StoreLocation.is_active,
         Store.is_active,
         city_is_enabled_query(),
     ]
-    base_conditions = conditions.copy()
+    # Неподключённые адреса показываем для справки, без учёта в лимите.
+    base_conditions = [*common, StoreLocation.is_active]
+    conditions = [*common, StoreLocation.is_active | (StoreLocation.store_type == "directory")]
     total_locations = await db.scalar(
         select(func.count(StoreLocation.id))
         .join(Store)
         .join(City, City.id == StoreLocation.city_id)
-        .where(*conditions)
+        .where(*base_conditions)
     ) or 0
     if search:
         # SQLite не меняет регистр кириллицы, поэтому сравниваем нормализованные адреса.
@@ -150,7 +151,7 @@ async def location_page(
     )
     rows = (
         await db.execute(
-            select(StoreLocation.id, StoreLocation.address)
+            select(StoreLocation.id, StoreLocation.address, StoreLocation.is_active)
             .join(Store)
             .join(City, City.id == StoreLocation.city_id)
             .where(*conditions)
@@ -168,6 +169,7 @@ async def location_page(
             {
                 "id": row.id,
                 "address": row.address,
+                "is_active": row.is_active,
                 "is_selected": row.id in selected_ids,
             }
             for row in rows
