@@ -34,7 +34,7 @@
 }
 
 .headerTitle {
-  color: var(--text-primary, #18202b);
+  color: var(--text-main);
   font-size: 17px;
   font-weight: 700;
 }
@@ -81,13 +81,15 @@
   place-items: center;
   overflow: hidden;
   border-radius: 18px;
-  background: #ffffff;
+  background: var(--surface-soft);
+  padding: 20px;
 }
 
 .image {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  mix-blend-mode: multiply;
 }
 
 .titleBlock {
@@ -97,8 +99,9 @@
 }
 
 .name {
-  color: var(--text-primary, #18202b);
+  color: var(--text-main);
   font-size: 21px;
+  letter-spacing: -0.03em;
   font-weight: 700;
   line-height: 1.25;
 }
@@ -117,12 +120,13 @@
 
 .currentPrice {
   color: var(--text-main);
-  font-size: 25px;
+  font-size: 27px;
+  letter-spacing: -0.035em;
   font-weight: 700;
 }
 
 .salePrice {
-  color: var(--danger, #b82432);
+  color: var(--sale);
 }
 
 .oldPrice {
@@ -134,8 +138,8 @@
 .discount {
   padding: 3px 7px;
   border-radius: 7px;
-  background: #e5f5eb;
-  color: #168344;
+  background: var(--sale-soft);
+  color: var(--sale);
   font-size: 13px;
   font-weight: 700;
 }
@@ -147,7 +151,7 @@
 
 .loyaltyCard,
 .offerLoyalty {
-  color: #168344;
+  color: var(--text-accent);
   font-size: 12px;
   font-weight: 600;
 }
@@ -156,7 +160,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-primary, #18202b);
+  color: var(--text-main);
   font-size: 14px;
 }
 
@@ -186,8 +190,8 @@
   min-height: 48px;
   border: 0;
   border-radius: 14px;
-  background: #f1f3f5;
-  color: var(--text-main);
+  background: var(--accent-soft);
+  color: var(--text-accent);
   font: inherit;
   font-weight: 700;
   cursor: pointer;
@@ -205,7 +209,7 @@
 }
 
 .sectionTitle {
-  color: var(--text-primary, #18202b);
+  color: var(--text-main);
   font-size: 17px;
   font-weight: 700;
 }
@@ -261,7 +265,7 @@
 }
 
 .offerAddress {
-  color: var(--text-primary, #18202b);
+  color: var(--text-main);
   font-size: 14px;
   font-weight: 600;
 }
@@ -291,7 +295,7 @@
 }
 
 .offerCurrentPrice {
-  color: var(--danger, #b82432);
+  color: var(--sale);
   font-size: 14px;
   font-weight: 700;
 }
@@ -305,8 +309,8 @@
 .offerDiscount {
   padding: 2px 5px;
   border-radius: 6px;
-  background: #e5f5eb;
-  color: #168344;
+  background: var(--accent-soft);
+  color: var(--text-accent);
   font-size: 11px;
   font-weight: 700;
 }

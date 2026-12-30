@@ -9,9 +9,9 @@
   flex-shrink: 0;
   width: 100%;
   padding: 12px 44px 12px 12px;
-  border: 1px solid var(--border, #e1e5e8);
+  border: 1px solid transparent;
   border-radius: 12px;
-  background: var(--surface, #f4f6f6);
+  background: var(--surface-soft);
   font: inherit;
   font-size: 16px;
   appearance: none;
@@ -58,7 +58,7 @@
   flex: 0 0 auto;
   border: 0;
   border-radius: 12px;
-  background: #f4f6f6;
+  background: var(--surface-soft);
 }
 
 .city {
@@ -81,7 +81,7 @@
 
 .city[aria-pressed="true"] {
   color: #008544;
-  background: #e4f4eb;
+  background: var(--accent-soft);
 }
 
 .region, .state {

@@ -4,15 +4,17 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: var(--surface-soft);
   padding: 0 5px 0 10px;
 }
 
 .search {
   width: auto;
   min-width: 0;
-  min-height: 38px;
+  min-height: 42px;
+  font-weight: 400;
   flex: 1 1 auto;
   border: 0;
   padding: 0;
@@ -45,7 +47,8 @@
 .viewport { flex: 0 0 auto; overflow: hidden; overflow-anchor: none; }
 .viewport::-webkit-scrollbar { display: none; }
 .options { display: flex; flex-direction: column; }
-.checkbox { display: flex; min-height: 38px; align-items: center; gap: 10px; font-weight: 400; }
+.checkbox { display: flex; padding-block: 6px; line-height: 1.4; min-height: 38px; align-items: center; gap: 10px; font-weight: 400; }
+.checkbox:has(input:disabled) { color: var(--text-muted); }
 .checkbox input { display: grid; width: 20px; height: 20px; flex: 0 0 auto; place-items: center; appearance: none; border: 1px solid var(--border); border-radius: 6px; margin: 0; background: var(--surface); }
 .checkbox input:checked { border-color: var(--accent, #b82432); background: var(--accent, #b82432); }
 .checkbox input:checked::after { width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; content: ""; transform: rotate(45deg) translate(-1px, -1px); }

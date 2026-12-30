@@ -8,6 +8,7 @@ import styles from "./SearchCheckboxList.module.css"
 export type SearchCheckboxOption = {
   id: number
   label: string
+  disabled?: boolean
 }
 
 type SearchCheckboxListProps = {
@@ -127,6 +128,7 @@ export default function SearchCheckboxList({
             <label className={styles.checkbox} key={option.id}>
               <input
                 type="checkbox"
+                disabled={option.disabled}
                 checked={selectedIds.includes(option.id)}
                 onChange={() => toggleOption(option.id)}
               />

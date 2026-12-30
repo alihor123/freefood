@@ -27,7 +27,7 @@
   max-height: calc(100dvh * 0.9);
   flex-direction: column;
   gap: 8px;
-  border-radius: 20px 20px 0 0;
+  border-radius: 24px 24px 0 0;
   padding: 0 max(16px, var(--app-safe-area-right))
     max(16px, var(--app-safe-area-bottom)) max(16px, var(--app-safe-area-left));
   background: var(--surface);
@@ -46,7 +46,7 @@
 }
 
 .handle {
-  width: 40px;
+  width: 34px;
   height: 4px;
   flex-shrink: 0;
   align-self: center;

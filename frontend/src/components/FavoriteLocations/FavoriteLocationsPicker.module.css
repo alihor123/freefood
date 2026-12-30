@@ -14,9 +14,9 @@
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
-  border: 1px solid var(--border);
+  border: 0;
   border-radius: 16px;
-  background: var(--surface);
+  background: var(--surface-soft);
   color: var(--text-main);
   text-align: left;
   cursor: pointer;
@@ -79,7 +79,8 @@
   display: flex;
   min-width: 0;
   flex: 1;
-  height: 38px;
+  height: 44px;
+  background: var(--surface-soft);
   align-items: center;
   gap: 8px;
   padding: 0 9px;

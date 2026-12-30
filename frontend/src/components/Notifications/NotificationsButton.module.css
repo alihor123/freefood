@@ -63,7 +63,7 @@
   align-content: start;
   min-height: 0;
   flex: 1;
-  gap: 8px;
+  gap: 10px;
   overflow-y: auto;
   padding-block: 4px;
 }
@@ -81,10 +81,10 @@
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid transparent;
+  border-radius: 16px;
   padding: 12px;
-  background: var(--surface);
+  background: var(--surface-soft);
   color: var(--text-main);
   text-align: left;
   text-decoration: none;
@@ -120,7 +120,7 @@
   overflow: hidden;
   padding: 4px;
   border-radius: 8px;
-  background: var(--surface-muted, #f4f4f4);
+  background: var(--surface);
 }
 
 .thumbnail img {
@@ -167,8 +167,8 @@
 .discount {
   border-radius: 5px;
   padding: 2px 5px;
-  background: #fff0f0;
-  color: #d52b32;
+  background: var(--sale-soft);
+  color: var(--sale);
   font-size: 12px;
   font-weight: 700;
 }
@@ -189,7 +189,7 @@
 }
 
 .loyaltyCard {
-  color: #168344;
+  color: var(--text-accent);
   font-size: 11px;
   font-weight: 600;
 }

@@ -9,6 +9,7 @@ import { useRouteSheet } from "../../hooks/useRouteSheet"
 import TelegramBackButtonController from "../TelegramBackButton/TelegramBackButtonController"
 import BottomLoader from "../Loading/BottomLoader"
 import { z } from "zod"
+import { storeAddress } from "../../services/storeAddress"
 import StoreLogo from "../StoreLogo/StoreLogo"
 import SearchIcon from "../../assets/icons/search.svg?react"
 import CloseIcon from "../../assets/icons/close.svg?react"
@@ -19,7 +20,7 @@ import styles from "./FavoriteLocationsPicker.module.css"
 
 const storeSchema = z.object({ id: z.number(), name: z.string(), logo_url: z.string().nullable().optional(), selected_location_ids: z.array(z.number()), total_locations: z.number(), selection_limit: z.number() })
 const storesSchema = z.object({ items: z.array(storeSchema), limit: z.number() })
-const locationSchema = z.object({ id: z.number(), address: z.string(), is_selected: z.boolean() })
+const locationSchema = z.object({ id: z.number(), address: z.string(), is_active: z.boolean().default(true), is_selected: z.boolean() })
 const locationsSchema = z.object({
   items: z.array(locationSchema), total: z.number(), page: z.number(), page_size: z.number(),
   pages: z.number(), limit: z.number(), selection_limit: z.number(), selected_count: z.number()
@@ -295,14 +296,15 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
                   <ListBox aria-label="Адреса магазинов" selectionMode="none" className={styles.locationOptions}>
                   {locations.map((location) => {
                     const selected = (selectedByStore[store.id] ?? []).includes(location.id)
-                    const disabled = !selected && (selectedByStore[store.id]?.length ?? 0) >= store.selection_limit
+                    const atLimit = !selected && (selectedByStore[store.id]?.length ?? 0) >= store.selection_limit
+                    const disabled = !location.is_active || atLimit
                     return <ListBoxItem key={location.id} id={location.id} textValue={location.address} isDisabled={disabled || pendingIds.includes(location.id)} className={`${styles.location} ${selected ? styles.selected : ""} ${disabled ? styles.limitReached : ""}`} onPointerDown={() => { searchWasFocusedRef.current = document.activeElement === searchInputRef.current }}
                       onAction={() => {
                         void toggleLocation(location)
                         if (searchWasFocusedRef.current) searchInputRef.current?.focus({ preventScroll: true })
                         searchWasFocusedRef.current = false
                       }}>
-                      <span>{location.address}</span>{selected ? <SelectedStar className={styles.star} aria-label="Выбрано" /> : <UnselectedStar className={styles.star} aria-label="Не выбрано" />}
+                      <span>{storeAddress(location.address, location.is_active)}</span>{selected ? <SelectedStar className={styles.star} aria-label="Выбрано" /> : <UnselectedStar className={styles.star} aria-label="Не выбрано" />}
                     </ListBoxItem>
                   })}
                   </ListBox>

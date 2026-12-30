@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { AnimatePresence } from "framer-motion"
 import { useLocation, useNavigate } from "react-router-dom"
+import LocationIcon from "../../assets/icons/location.svg?react"
 import Logo from "../../assets/logo.svg?react"
+import { storeAddress } from "../../services/storeAddress"
 import StoreLogo from "../../components/StoreLogo/StoreLogo"
 import CloseIcon from "../../assets/icons/close.svg?react"
 import FilterIcon from "../../assets/icons/filter.svg?react"
@@ -234,7 +236,7 @@ export default function CatalogPage() {
       <div className={styles.heading}>
         <PageHeader title="Продукты Даром" brand leading={<Logo className={styles.logo} aria-hidden="true" />} />
         <div className={styles.cityRow}>
-          <span>{city?.name ?? "Город"}</span>
+          <span><LocationIcon aria-hidden="true" />{city?.name ?? "Город"}</span>
           <button className={styles.cityButton} type="button" onClick={() => navigate("/profile")}>
             Изменить
           </button>
@@ -303,6 +305,9 @@ export default function CatalogPage() {
                     aria-label={`Открыть товар ${product.name}`}
                   >
                     <div className={styles.imageFrame}>
+                      {hasDiscount && (
+                        <span className={styles.discount}>−{priceFormatter.format(discount)}%</span>
+                      )}
                       {product.image_url && (
                         <img
                           className={styles.productImage}
@@ -321,9 +326,6 @@ export default function CatalogPage() {
                       </span>
                       {hasDiscount && previousPrice !== null && price !== null && previousPrice > price && (
                         <span className={styles.oldPrice}>{priceFormatter.format(previousPrice)} ₽</span>
-                      )}
-                      {hasDiscount && (
-                        <span className={styles.discount}>−{priceFormatter.format(discount)}%</span>
                       )}
                       {product.price_unit && <span className={styles.priceUnit}>за {product.price_unit}</span>}
                     </div>
@@ -392,9 +394,10 @@ export default function CatalogPage() {
               <SearchCheckboxList
                 options={locations
                   .filter(({ store_id }) => draftFilters.storeIds.length === 0 || draftFilters.storeIds.includes(store_id))
-                  .map(({ id, address, store_id }) => ({
+                  .map(({ id, address, store_id, is_active }) => ({
                     id,
-                    label: `${storeNames.get(store_id) ?? stores.find((store) => store.id === store_id)?.name ?? "Магазин"} · ${address}`
+                    disabled: !is_active,
+                    label: `${storeNames.get(store_id) ?? stores.find((store) => store.id === store_id)?.name ?? "Магазин"} · ${storeAddress(address, is_active)}`
                   }))}
                 selectedIds={draftFilters.locationIds}
                 onSelectionChange={(locationIds) => setDraftFilters((current) => ({ ...current, locationIds }))}

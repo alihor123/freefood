@@ -42,6 +42,7 @@ export const productSchema = z.object({
 const locationSchema = z.object({
   id: z.number(),
   address: z.string(),
+  is_active: z.boolean().default(true),
   store_id: z.number()
 })
 const productsResponseSchema = z.object({
