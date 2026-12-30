@@ -160,7 +160,8 @@ def parse_product(raw: dict[str, Any], category: dict[str, str] | None = None) -
         image = raw["images"][0]
     if isinstance(image, dict):
         template = image.get("cropUrlTemplate") or ""
-        image = image.get("publicUrl") or image.get("url") or template.replace("%s", "450x450-fit")
+        # CDN X5 принимает только поддерживаемые размеры. Для 450x450-fit он возвращает 404.
+        image = image.get("publicUrl") or image.get("url") or template.replace("%s", "400x400-fit")
     primary = raw.get("primaryCategory") or {}
     category_id = (category or {}).get("id") or raw.get("categoryId") or primary.get("id")
     category_name = (category or {}).get("name") or raw.get("categoryName") or primary.get("title")

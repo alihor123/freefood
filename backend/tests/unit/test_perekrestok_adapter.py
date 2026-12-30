@@ -35,6 +35,12 @@ def test_parse_product_maps_perekrestok_fields(product_raw):
     assert product.price_unit == "кг"
 
 
+def test_image_uses_supported_cdn_size(product_raw):
+    product_raw["image"] = {"cropUrlTemplate": "https://tsx.x5static.net/i/%s/xdelivery/files/milk.jpg"}
+    product = perekrestok.parse_product(product_raw)
+    assert product.image_url == "https://tsx.x5static.net/i/400x400-fit/xdelivery/files/milk.jpg"
+
+
 def test_parse_product_requires_identifier_and_name():
     with pytest.raises(ValueError):
         perekrestok.parse_product({"title": "Товар"})
