@@ -60,6 +60,8 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
   const [pageInfo, setPageInfo] = useState<LocationsPage | null>(null)
   // Хранит состояние загрузки списка и следующих страниц.
   const [loadingLocations, setLoadingLocations] = useState(false)
+  // Во время поиска сохраняем высоту списка до прихода новых адресов.
+  const [loadingHeight, setLoadingHeight] = useState(0)
   const [loadingMore, setLoadingMore] = useState(false)
   // Хранит адреса с ожидающим сохранением.
   const [pendingIds, setPendingIds] = useState<number[]>([])
@@ -273,6 +275,8 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
           <DialogTrigger key={store.id} isOpen={addressSheet.open && activeStore?.id === store.id} onOpenChange={(open) => {
             if (open) {
               setActiveStore(store)
+              setLoadingLocations(true)
+              setLoadingHeight(store.total_locations * 44 + 1)
               setSearch("")
               addressSheet.setOpen(true)
             } else addressSheet.setOpen(false)
@@ -291,13 +295,20 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
             <Popover className={styles.popover} placement="bottom" containerPadding={16} shouldFlip scrollRef={listRef} shouldCloseOnInteractOutside={() => true}>
               <Dialog aria-label={`Магазины ${store.name}`} className={styles.dialog}>
                 <div className={styles.header}>
-                  <SearchField aria-label="Поиск адреса" className={styles.search} value={search} onChange={setSearch}>
+                  <SearchField aria-label="Поиск адреса" className={styles.search} value={search} onChange={(value) => {
+                    setLoadingHeight(listRef.current?.clientHeight ?? 0)
+                    setSearch(value)
+                  }}>
                     <SearchIcon aria-hidden="true" />
                     <Input ref={searchInputRef} placeholder="Поиск адреса" />
                     <Button className={styles.clearSearch} aria-label="Очистить поиск"><CloseIcon aria-hidden="true" /></Button>
                   </SearchField>
                 </div>
-                <div className={styles.locationList} ref={listRef}>
+                <div
+                  className={styles.locationList}
+                  ref={listRef}
+                  style={{ height: loadingLocations ? loadingHeight : undefined }}
+                >
                   <ListBox aria-label="Адреса магазинов" selectionMode="none" className={styles.locationOptions}>
                   {locations.map((location) => {
                     const selected = (selectedByStore[store.id] ?? []).includes(location.id)
@@ -314,7 +325,7 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
                   })}
                   </ListBox>
                   <div ref={endRef} className={styles.endMarker} />
-                  {loadingLocations && <div className={styles.message}>Загружаем адреса…</div>}
+                  {loadingLocations && <div className={styles.loading} role="status">Загружаем адреса…</div>}
                   {loadingMore && <BottomLoader />}
                   {error && <div className={styles.message}>Не удалось загрузить адреса</div>}
                   {!loadingLocations && !error && locations.length === 0 && <div className={styles.message}>Адреса не найдены</div>}

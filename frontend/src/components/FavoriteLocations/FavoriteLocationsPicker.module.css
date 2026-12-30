@@ -57,9 +57,13 @@
 }
 
 .popover {
-  width: min(420px, calc(100vw - 24px));
-  height: var(--popover-available-height, calc(100dvh - 32px));
-  max-height: calc(100dvh - 32px);
+  --offset-y: -7px;
+  transform-origin: top center;
+  width: min(420px, var(--trigger-width, calc(100vw - 32px)));
+  /* React Aria задаёт верхнюю границу высоты с учётом положения кнопки. */
+  display: flex;
+  flex-direction: column;
+  max-height: min(var(--popover-available-height, 100dvh), calc(100dvh - 32px));
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -70,7 +74,7 @@
 
 .dialog {
   display: flex;
-  height: 100%;
+  min-height: 0;
   flex-direction: column;
   outline: none;
 }
@@ -144,8 +148,8 @@
 .locationList {
   scrollbar-width: none;
   min-height: 0;
-  flex: 1;
-  overflow: auto;
+  flex: 0 1 auto;
+  overflow-y: auto;
   overscroll-behavior: contain;
 }
 
@@ -189,6 +193,7 @@
 }
 
 .star {
+  color: #a4afaa;
   width: 22px;
   height: 22px;
   flex: 0 0 auto;
@@ -198,9 +203,43 @@
   height: 1px;
 }
 
+.loading {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
 .message {
   padding: 16px;
   color: var(--text-muted);
   font-size: 14px;
   text-align: center;
+}
+
+.location:last-child {
+  border-bottom: 0;
+}
+
+.popover[data-placement="top"] {
+  --offset-y: 7px;
+  transform-origin: bottom center;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .popover[data-entering] {
+    animation: openList 220ms cubic-bezier(.2, .8, .2, 1);
+  }
+}
+
+@keyframes openList {
+  from {
+    opacity: 0;
+    transform: translateY(var(--offset-y)) scale(.975);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
