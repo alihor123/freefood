@@ -30,6 +30,11 @@
   flex-shrink: 0;
 }
 
+.button .bellIcon {
+  width: 25px;
+  height: 25px;
+}
+
 .bellIcon {
   background-color: currentColor;
   mask: url("../../assets/icons/bell.svg") center / contain no-repeat;
