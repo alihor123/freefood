@@ -41,16 +41,18 @@ async def list_stores(
                 Store.name,
                 Store.logo_url,
                 func.count(StoreLocation.id).label("total_locations"),
+                func.count(StoreLocation.id).filter(StoreLocation.is_active).label("active_locations"),
             )
             .join(StoreLocation, StoreLocation.store_id == Store.id)
             .join(City, City.id == StoreLocation.city_id)
             .where(
                 StoreLocation.city_id == city_id,
-                StoreLocation.is_active,
+                StoreLocation.is_active | (StoreLocation.store_type == "directory"),
                 Store.is_active,
                 city_is_enabled_query(),
             )
             .group_by(Store.id, Store.name, Store.logo_url)
+            .having(func.count(StoreLocation.id).filter(StoreLocation.is_active) > 0)
             .order_by(Store.name)
         )
     ).all()
@@ -79,7 +81,8 @@ async def list_stores(
                 "logo_url": row.logo_url,
                 "selected_location_ids": selected_by_store.get(row.id, []),
                 "total_locations": row.total_locations,
-                "selection_limit": await _selection_limit_for_city(city_id, row.total_locations, db),
+                "active_locations": row.active_locations,
+                "selection_limit": await _selection_limit_for_city(city_id, row.active_locations, db),
             }
             for row in rows
         ],
@@ -157,6 +160,7 @@ async def location_page(
             .where(*conditions)
             .order_by(
                 case((StoreLocation.id.in_(selected_ids), 0), else_=1),
+                StoreLocation.is_active.desc(),
                 StoreLocation.address,
                 StoreLocation.id,
             )

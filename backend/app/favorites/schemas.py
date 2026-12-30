@@ -9,6 +9,7 @@ class StoreDirectoryItem(BaseModel):
     logo_url: str | None = None
     selected_location_ids: list[int] = Field(default_factory=list)
     total_locations: int
+    active_locations: int
     selection_limit: int
 
 

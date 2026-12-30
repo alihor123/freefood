@@ -246,7 +246,7 @@ async def test_monetka_missing_catalog_does_not_clear_saved_offer(catalog, monke
 @pytest.mark.anyio
 async def test_directory_only_locations_are_visible_but_not_polled(catalog):
     from app.catalog.import_stores import import_points
-    from app.favorites.locations import location_page
+    from app.favorites.locations import list_stores, location_page
 
     sessions, sources = catalog
     async with sessions() as db:
@@ -262,6 +262,10 @@ async def test_directory_only_locations_are_visible_but_not_polled(catalog):
         page = await location_page(1, 1, db, search="Тестовая", page=1, page_size=20)
         assert page["items"][0]["is_active"] is False
         assert page["selection_limit"] == 2
+        directory = await list_stores(1, db)
+        chain = next(item for item in directory["items"] if item["id"] == 1)
+        assert chain["total_locations"] == 3
+        assert chain["active_locations"] == chain["selection_limit"] == 2
 
     await sync.update_expanded_catalog()
     assert sources["lenta"].catalog_calls == ["1", "2"]

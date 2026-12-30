@@ -101,7 +101,9 @@ async def list_locations(
     )
     if store_ids:
         query = query.where(StoreLocation.store_id.in_(store_ids))
-    locations = (await db.scalars(query.order_by(Store.name, StoreLocation.address, StoreLocation.id))).all()
+    locations = (await db.scalars(query.order_by(
+        Store.name, StoreLocation.is_active.desc(), StoreLocation.address, StoreLocation.id
+    ))).all()
     items = [
         LocationRead(
             id=location.id, address=location.address, store_id=location.store_id,

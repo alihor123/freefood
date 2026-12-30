@@ -18,7 +18,7 @@ import SelectedStar from "../../assets/icons/star-selected.svg?react"
 import UnselectedStar from "../../assets/icons/star-unselected.svg?react"
 import styles from "./FavoriteLocationsPicker.module.css"
 
-const storeSchema = z.object({ id: z.number(), name: z.string(), logo_url: z.string().nullable().optional(), selected_location_ids: z.array(z.number()), total_locations: z.number(), selection_limit: z.number() })
+const storeSchema = z.object({ id: z.number(), name: z.string(), logo_url: z.string().nullable().optional(), selected_location_ids: z.array(z.number()), total_locations: z.number(), active_locations: z.number().optional(), selection_limit: z.number() })
 const storesSchema = z.object({ items: z.array(storeSchema), limit: z.number() })
 const locationSchema = z.object({ id: z.number(), address: z.string(), is_active: z.boolean().default(true), is_selected: z.boolean() })
 const locationsSchema = z.object({
@@ -279,7 +279,12 @@ export default function FavoriteLocationsPicker({ cityId, registration = false, 
           }}>
             <Button className={styles.storeButton}>
               <StoreLogo name={store.name} logoUrl={store.logo_url} className={styles.logo} />
-              <span className={styles.storeName}>{store.name}</span>
+              <span className={styles.storeName}>
+                {store.name}
+                {store.active_locations !== undefined && store.active_locations < store.total_locations && (
+                  <span className={styles.coverage}>Всего {store.total_locations} · доступно {store.active_locations}</span>
+                )}
+              </span>
               <span className={styles.storeCount}>{count} из {store.selection_limit}</span>
               <ChevronDownIcon className={styles.chevron} aria-hidden="true" />
             </Button>
