@@ -48,6 +48,8 @@ export default function CatalogPage() {
   const [searchValue, setSearchValue] = useState(filters.search)
   const [trackingProduct, setTrackingProduct] = useState<Product | null>(null)
   const { open: isTrackingOpen, setOpen: setTrackingOpen } = useRouteSheet("tracking")
+  // Панель движется внутри списка без перерисовки карточек на каждом пикселе.
+  const toolbarRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const endRef = useRef<HTMLDivElement>(null)
   const canLoadAfterEndExitRef = useRef(true)
@@ -63,6 +65,7 @@ export default function CatalogPage() {
     if (!root) return
 
     root.scrollTop = scrollPositionRef.current
+    if (toolbarRef.current) toolbarRef.current.style.setProperty("--offset", -root.scrollTop + "px")
   }, [scrollPositionRef])
 
   // После успешной страницы разрешаем догрузку, даже если маркер ещё в области видимости.
@@ -187,9 +190,24 @@ export default function CatalogPage() {
     })
   }
 
+  // При движении вниз уводим панель вместе с товарами, при движении вверх возвращаем.
+  function scrollCatalog(root: HTMLDivElement) {
+    const top = Math.max(0, Math.min(root.scrollTop, root.scrollHeight - root.clientHeight))
+    const panel = toolbarRef.current
+    if (panel && top !== scrollPositionRef.current) {
+      const reveal = top < scrollPositionRef.current
+      // На старте сдвиг совпадает с прокруткой, дальше плавно меняем направление.
+      const height = panel.offsetHeight
+      panel.toggleAttribute("data-animate", reveal || top > height)
+      panel.style.setProperty("--offset", reveal ? "0px" : -Math.min(top, height) + "px")
+    }
+    scrollPositionRef.current = top
+  }
+
   // Сбрасывает прокрутку перед сменой состава каталога.
   function resetCatalogScroll() {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
+    toolbarRef.current?.style.removeProperty("--offset")
     scrollPositionRef.current = 0
     canLoadAfterEndExitRef.current = true
   }
@@ -235,38 +253,40 @@ export default function CatalogPage() {
     <div className={styles.page}>
       <div className={styles.heading}>
         <PageHeader title="Продукты Даром" brand leading={<Logo className={styles.logo} aria-hidden="true" />} />
-        <div className={styles.cityRow}>
-          <span><LocationIcon aria-hidden="true" />{city?.name ?? "Город"}</span>
-          <button className={styles.cityButton} type="button" onClick={() => navigate("/profile")}>
-            Изменить
-          </button>
-        </div>
-        <div className={styles.searchRow}>
-          <form className={styles.search} onSubmit={submitSearch} role="search">
-            <button type="submit" className={styles.clearSearch} aria-label="Найти" disabled={cityStatus !== "ready"}>
-              <SearchIcon className={styles.searchIcon} aria-hidden="true" />
-            </button>
-            <input value={searchValue} onChange={changeSearch} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} disabled={cityStatus !== "ready"} />
-            {searchValue && <button type="button" className={styles.clearSearch} onClick={clearSearch} aria-label="Очистить поиск">
-              <CloseIcon className={styles.searchIcon} aria-hidden="true" />
-            </button>}
-          </form>
-          <button className={styles.filterButton} type="button" onClick={openFilters} aria-label="Открыть фильтры" disabled={cityStatus !== "ready"}>
-            <FilterIcon aria-hidden="true" />
-          </button>
-        </div>
-        <div className={styles.topLoaderArea}>
-          <AnimatePresence>{showLoading && <TopLoader />}</AnimatePresence>
-        </div>
       </div>
 
       <div
         className={styles.catalogBody}
         ref={scrollRef}
-        onScroll={(event) => { scrollPositionRef.current = event.currentTarget.scrollTop }}
+        onScroll={(event) => { scrollCatalog(event.currentTarget) }}
         role="region"
         aria-label="Каталог"
       >
+        <div className={styles.toolbar} ref={toolbarRef}>
+          <div className={styles.cityRow}>
+            <span><LocationIcon aria-hidden="true" />{city?.name ?? "Город"}</span>
+            <button className={styles.cityButton} type="button" onClick={() => navigate("/profile")}>
+              Изменить
+            </button>
+          </div>
+          <div className={styles.searchRow}>
+            <form className={styles.search} onSubmit={submitSearch} role="search">
+              <button type="submit" className={styles.clearSearch} aria-label="Найти" disabled={cityStatus !== "ready"}>
+                <SearchIcon className={styles.searchIcon} aria-hidden="true" />
+              </button>
+              <input value={searchValue} onChange={changeSearch} placeholder="Поиск товаров" aria-label="Поиск товаров" enterKeyHint="search" maxLength={200} disabled={cityStatus !== "ready"} />
+              {searchValue && <button type="button" className={styles.clearSearch} onClick={clearSearch} aria-label="Очистить поиск">
+                <CloseIcon className={styles.searchIcon} aria-hidden="true" />
+              </button>}
+            </form>
+            <button className={styles.filterButton} type="button" onClick={openFilters} aria-label="Открыть фильтры" disabled={cityStatus !== "ready"}>
+              <FilterIcon aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div className={styles.topLoaderArea}>
+          <AnimatePresence>{showLoading && <TopLoader />}</AnimatePresence>
+        </div>
         {showLoading && <div className={styles.grid} aria-label="Загружаем товары" aria-busy="true">
           {Array.from({ length: 8 }, (_, index) => <div className={styles.card} key={index} aria-hidden="true">
             <div className={`${styles.imageFrame} ${styles.skeletonImage}`} />

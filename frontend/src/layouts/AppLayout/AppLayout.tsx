@@ -1,5 +1,5 @@
-import { AnimatePresence, motion, useIsPresent } from 'framer-motion'
-import type { ReactNode } from 'react'
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'framer-motion'
+import { useState, type ReactNode } from 'react'
 import { useLocation, useOutlet } from 'react-router-dom'
 import CityPicker from '../../components/CityPicker'
 import FullScreenSheet from '../../components/FullScreenSheet/FullScreenSheet'
@@ -8,19 +8,35 @@ import { useCity } from '../../contexts/CityContext'
 import Footer from './Footer/Footer'
 import styles from './AppLayout.module.css'
 
+const tabs = ["/", "/tracking", "/profile"]
+
+// Выходящий экран получает направление от AnimatePresence уже после смены вкладки.
+const slide = {
+  enter: (direction: number) => ({ x: direction * 100 + "%" }),
+  center: { x: "0%" },
+  exit: (direction: number) => ({ x: direction * -100 + "%" })
+}
+
 // Собирает страницу приложения, область маршрутов и нижнюю навигацию.
 export default function AppLayout() {
   const location = useLocation()
   const outlet = useOutlet()
   const routeKey = location.pathname
+  const tab = tabs.indexOf(routeKey)
+  // Запоминаем только направление. Переход через вкладку тоже занимает один экран.
+  const [transition, setTransition] = useState({ tab, direction: 0 })
+  if (tab !== transition.tab) {
+    setTransition({ tab, direction: Math.sign(tab - transition.tab) })
+  }
+  const direction = transition.direction
   const { pickerOpen, setPickerOpen, favoritesOpen, setFavoritesOpen, city, refreshFavorites } = useCity()
 
   return (
     <div className={styles.app}>
       <main className={styles.main}>
         <div className={styles.content}>
-          <AnimatePresence initial={false} mode="sync">
-            <RoutePane key={routeKey} outlet={outlet} />
+          <AnimatePresence initial={false} mode="sync" custom={direction}>
+            <RoutePane key={routeKey} outlet={outlet} direction={direction} />
           </AnimatePresence>
         </div>
       </main>
@@ -35,24 +51,25 @@ export default function AppLayout() {
 
 type RoutePaneProps = {
   outlet: ReactNode
+  direction: number
 }
 
 // Показывает текущий маршрут с переходом между страницами.
-function RoutePane({ outlet }: RoutePaneProps) {
+function RoutePane({ outlet, direction }: RoutePaneProps) {
   const isPresent = useIsPresent()
+  const reducedMotion = useReducedMotion()
 
   return (
     <motion.section
       className={styles.routePane}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{
-        opacity: [1, 1, 0],
-        transition: { duration: 0.29, times: [0, 0.99, 1], ease: "linear" },
-      }}
+      custom={direction}
+      variants={slide}
+      initial="enter"
+      animate="center"
+      exit="exit"
       inert={!isPresent}
       data-exiting={!isPresent || undefined}
-      transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: reducedMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
     >
       {outlet}
     </motion.section>

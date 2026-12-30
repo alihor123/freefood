@@ -3,12 +3,6 @@
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  animation: pageEnter 180ms ease-out both;
-}
-
-@keyframes pageEnter {
-  from { opacity: .82; }
-  to { opacity: 1; }
 }
 
 .tabs {
