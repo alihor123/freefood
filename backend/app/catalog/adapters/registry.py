@@ -10,7 +10,7 @@ from math import ceil
 import httpx
 
 from app.catalog.adapters import magnit, perekrestok, pyaterochka
-from app.catalog.adapters.lenta import lenta, monetka
+from app.catalog.adapters.lenta import lenta
 from app.catalog.adapters.schemas import ProductData
 from app.catalog.models import StoreLocation
 from app.database import utc_now
@@ -20,7 +20,6 @@ logger = logging.getLogger(__name__)
 ADAPTERS = {
     "magnit": magnit,
     "lenta": lenta,
-    "monetka": monetka,
     "pyaterochka": pyaterochka,
     "perekrestok": perekrestok,
 }

@@ -1,4 +1,4 @@
-"""Безопасный ручной импорт точек четырёх торговых сетей."""
+"""Безопасный ручной импорт точек поддерживаемых торговых сетей."""
 
 import argparse
 import asyncio
@@ -16,8 +16,7 @@ from app.cities.models import City
 from app.database import AsyncSessionLocal, engine
 
 
-STORE_CODES = {"lenta", "monetka", "pyaterochka", "perekrestok"}
-LENTA_BRANDS = {"lenta": "lo", "monetka": "mntk"}
+STORE_CODES = {"lenta", "pyaterochka", "perekrestok"}
 LENTA_GROCERY_TYPES = {"hypermarket", "supermarket", "AL", "EC"}
 
 
@@ -90,13 +89,12 @@ def parse_file(path: Path, city_code: str) -> list[dict[str, Any]]:
     return list(seen.values())
 
 
-async def fetch_lenta_points(store_code: str, city_name: str) -> list[dict[str, Any]]:
-    """Получает продуктовые точки Ленты/Монетки и сверяет название города."""
-    brand = LENTA_BRANDS[store_code]
+async def fetch_lenta_points(city_name: str) -> list[dict[str, Any]]:
+    """Получает продуктовые точки Ленты и сверяет название города."""
     async with httpx.AsyncClient(timeout=30) as client:
         response = await client.get(
             "https://integration.api.lenta.com/v1/stores",
-            params={"retailBrand": brand},
+            params={"retailBrand": "lo"},
         )
         response.raise_for_status()
         data = response.json()
@@ -105,9 +103,8 @@ async def fetch_lenta_points(store_code: str, city_name: str) -> list[dict[str, 
         raise ValueError("API Ленты вернул ответ без списка stores")
 
     points = []
-    allowed_types = {"MM"} if store_code == "monetka" else LENTA_GROCERY_TYPES
     for item in stores:
-        if not isinstance(item, dict) or item.get("type") not in allowed_types:
+        if not isinstance(item, dict) or item.get("type") not in LENTA_GROCERY_TYPES:
             continue
         if item.get("cityName") != city_name:
             continue
@@ -149,7 +146,7 @@ async def import_points(
     by_id: dict[str, dict[str, Any]] = {}
     for point in normalized:
         external_id = point["external_id"]
-        if store_code in LENTA_BRANDS:
+        if store_code == "lenta":
             external_id = normalize_retail_id(external_id)
         if external_id in by_id and by_id[external_id] != point:
             raise ValueError(f"Неоднозначные данные для ID {external_id}")
@@ -224,8 +221,8 @@ async def main() -> None:
             await db.rollback()  # Не держим транзакцию во время запроса к сети.
             if args.file:
                 points = parse_file(args.file, args.city)
-            elif args.store in LENTA_BRANDS:
-                points = await fetch_lenta_points(args.store, city_name)
+            elif args.store == "lenta":
+                points = await fetch_lenta_points(city_name)
                 points = [
                     {**point, "city_code": args.city, "is_grocery": True}
                     for point in points
