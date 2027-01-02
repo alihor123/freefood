@@ -7,10 +7,11 @@ from contextlib import aclosing
 import httpx
 
 from app.catalog.adapters.registry import ADAPTERS
+from app.catalog.adapters.schemas import ProductData
 from app.catalog.import_stores import STORE_CODES
 
 
-async def check_store(code: str, location: str, category: str | None = None) -> None:
+async def confirmed_product(code: str, location: str, category: str | None = None) -> ProductData:
     """Сравниваем цену и единицу измерения в выдаче и отдельной карточке."""
     adapter = ADAPTERS[code]
     categories = [category] if category else None
@@ -26,8 +27,12 @@ async def check_store(code: str, location: str, category: str | None = None) -> 
         detail.current_price_kopecks, detail.price_unit, detail.loyalty_card
     ):
         raise ValueError("Цена, единица измерения или условие по карте различаются")
-    print(f"{code}, точка {location}. Товаров на странице: {len(page)}")
-    print(f"{product.name} — {product.current_price_kopecks / 100:.2f} ₽")
+    return detail
+
+
+async def check_store(code: str, location: str, category: str | None = None) -> None:
+    product = await confirmed_product(code, location, category)
+    print(f"{code}, точка {location}. {product.name} — {product.current_price_kopecks / 100:.2f} ₽")
 
 
 async def main() -> None:
